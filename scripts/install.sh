@@ -383,13 +383,13 @@ volume_exists() {
 # reference. AIR-GAPPED, a digest reference does not survive `docker save`/`docker load` on Docker's classic image
 # store (the image arrives untagged, with no repository digest), so the bundle also carries the plain tag, the
 # air-gapped override runs the tag, and the loaded image's id must be one of CADDY_IMAGE_IDS. The ids, read from the
-# Docker Hub registry API on 2026-10-17 for the index below: on the classic store an image's id is its platform's
-# config digest (linux/amd64 sha256:f77f856a..., linux/arm64 sha256:f6a22072...); on the containerd image store it
-# is the index digest (sha256:d8542f48...), or the platform manifest digest when only one platform was pulled
-# (linux/amd64 sha256:173b2630..., linux/arm64 sha256:84058f1a...). Re-pin with docker-compose.yml and
+# Docker Hub registry API on 2026-11-28 for the index below: on the classic store an image's id is its platform's
+# config digest (linux/amd64 sha256:5813f7eb..., linux/arm64 sha256:6e5bf6e6...); on the containerd image store it
+# is the index digest (sha256:003a9780...), or the platform manifest digest when only one platform was pulled
+# (linux/amd64 sha256:fc9cbc10..., linux/arm64 sha256:9ee99810...). Re-pin with docker-compose.yml and
 # scripts/build-image-bundle.sh together.
-CADDY_IMAGE="caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f"
-CADDY_TAG="caddy:2.11.7-alpine"
+CADDY_IMAGE="caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
+CADDY_TAG="caddy:2.11.9-alpine"
 # ADR-0258: the Anubis image (profile `anubis`, only with --anubis), carried the same way as Caddy. Ids read from the
 # ghcr.io registry API on 2026-11-07 for the v1.28.2 index sha256:5fcbce70...: config digests linux/amd64
 # sha256:77ec8a8d..., linux/arm64 sha256:b2840ef9... (classic store); the index digest, and the platform manifests
@@ -397,7 +397,7 @@ CADDY_TAG="caddy:2.11.7-alpine"
 # and scripts/build-image-bundle.sh together.
 ANUBIS_TAG="ghcr.io/techarohq/anubis:v1.28.2"
 ANUBIS_IMAGE_IDS="sha256:77ec8a8d7915eef8a9a8633d5918d221ca99b1cc18e3820e1fcffc2fdf5c730c sha256:b2840ef91910b533ab4d10db28196ca1a5e6c7f1f286127e08f20e2634e6bccb sha256:5fcbce70ee6168be5b226d19bec90111d0acd0daf13028fa06b044cf3ebbbd5f sha256:7be540e764715f583f2c6a429e94075a79942b935c2a96c462111c380bd12c21 sha256:4dc4d9361874eb9aca785979ad6100836746dcd3772052388047b4ed1b43153d"
-CADDY_IMAGE_IDS="sha256:f77f856a30f0004200b36b322d61da17fade31e24875699d77fb968399b9eb77 sha256:f6a2207268b0f0914df9d3569e1824d6adcfa7b59fbffe0f3cbc5d2d60423f71 sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f sha256:173b26306d711395accaeba8b67afcaad2a085ccb1e6bf26010bfe8c095a5229 sha256:84058f1a0e5beb97664a9b79dcfd267b594c033d5bb88d8463cdfb59c0779197"
+CADDY_IMAGE_IDS="sha256:5813f7eb9b94fac4970f9f576695fe1ed1d53d41586fd3eaa350caf7c4627d9c sha256:6e5bf6e6409f03049c41cf4b4c29fbd27b21c8551a900bdbceef3c3a5890b9df sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424 sha256:9ee998103a2bc0d4392bbe9738b4069da1562d6920b3cd8088cfd098a8270120"
 
 image_present() {
   docker_up || return 1
