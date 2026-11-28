@@ -30,15 +30,15 @@
 # ONE reference for every Caddy service (the public `caddy` front, the
 # executor's `executor-front` and its `executor-front-ca` copier).
 # scripts/build-image-bundle.sh and scripts/install.sh name the same string.
-# The tag is the Caddy release the digest was read from (the `2-alpine` and
-# `2.11.7-alpine` tags named this same OCI index on 2026-10-17, resolved
-# against the Docker Hub registry API); the digest is what is run. An
+# The tag is the Caddy release the digest was read from (the `2.11.9-alpine`
+# tag named this OCI index on 2026-11-28, resolved against the Docker Hub
+# registry API); the digest is what is run. An
 # air-gapped install runs the plain tag instead, checked against pinned image
 # ids (scripts/install.sh). Re-pin the three files together. A mapping anchor
 # (`<<: *caddy` in each service) keeps an `image:` line an image updater can
 # rewrite.
 x-caddy: &caddy
-  image: caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f
+  image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
 # ONE reference for both Postgres services (`db` and the sso profile's
 # `keycloak-db-init`). The tag is unchanged; the digest is the `postgres:16` OCI
@@ -166,12 +166,12 @@ services:
   # against this exact release, run the way this service runs (see
   # internal/product/PENDING.md, "Dev/CI object store after MinIO").
   objectstore:
-    # The official image, pinned by DIGEST (the multi-arch index of tag 4.50,
-    # resolved 2026-11-06), so a re-pushed tag cannot change what a fresh clone runs.
+    # The official image, pinned by DIGEST (the multi-arch index of tag 4.55,
+    # resolved 2026-11-28), so a re-pushed tag cannot change what a fresh clone runs.
     # CI starts THIS service (ci.yml, build-and-test), so CI tests exactly what
     # a `docker compose up` runs. Override with REGULAIT_OBJECTSTORE_IMAGE for
     # another SeaweedFS build that has the same /entrypoint.sh.
-    image: ${REGULAIT_OBJECTSTORE_IMAGE:-chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860}
+    image: ${REGULAIT_OBJECTSTORE_IMAGE:-chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9}
     # `server` runs master + volume + filer + S3 gateway in one process. The
     # image's entrypoint prepends `-dir=/data -master.volumeSizeLimitMB=1024`
     # (and `-volume.max=0` unless one is given); later flags win.
@@ -280,7 +280,7 @@ services:
     # The server image again: it carries curl, whose built-in SigV4 signing
     # (`--aws-sigv4`) speaks the three S3 calls this needs, so no separate
     # client image has to be pulled and pinned.
-    image: ${REGULAIT_OBJECTSTORE_IMAGE:-chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860}
+    image: ${REGULAIT_OBJECTSTORE_IMAGE:-chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9}
     depends_on:
       objectstore:
         condition: service_healthy
@@ -1273,9 +1273,9 @@ services:
         ipv4_address: 192.168.255.250
 
   cloudflared:
-    # pinned: cloudflare/cloudflared:2026.10.7 (Apache-2.0), the OCI index digest
-    # resolved against Docker Hub on 2026-11-06. infra/THIRD_PARTY.md.
-    image: cloudflare/cloudflared:2026.10.7@sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba
+    # pinned: cloudflare/cloudflared:2026.11.1 (Apache-2.0), the OCI index digest
+    # resolved against Docker Hub on 2026-11-28. infra/THIRD_PARTY.md.
+    image: cloudflare/cloudflared:2026.11.1@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
     profiles: ["tunnel"]
     depends_on:
       - caddy-tunnel
