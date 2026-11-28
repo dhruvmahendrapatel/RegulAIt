@@ -2060,6 +2060,6 @@ Where an open PR shares a file, release one and have the other merge main before
 
 `merge-loop.sh` read a commit's check runs with one `per_page=100` request and treated a total above the page size as an
 error. #1272 (the libzstd1 CVE fix, which unblocked every PR) had 101 check runs, so the loop skipped it as "checks
-unavailable" and main stayed red for about 15 minutes longer. The loop now reads every page with `gh api --paginate`.
+unavailable" and main stayed red for about 15 minutes longer. This PR makes the tracked `scripts/master/merge-loop.sh` read every page with `gh api --paginate` (the running copy was patched the same way on 2026-11-25).
 
 Rule: any GitHub list that a gate or release decision reads must paginate. Never assume one page holds everything.
