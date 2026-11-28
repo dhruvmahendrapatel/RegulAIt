@@ -2045,3 +2045,21 @@ never go green: every build and test job was skipped behind `ci / scope`, and a 
 
 Rule: work from a sub-agent or worktree comes back by `git cherry-pick`, never by `git merge`. Before opening a PR, run
 `node scripts/preflight-branch-merges.mjs origin/main HEAD --main origin/main` and open it only when that passes.
+
+### M-124 (2026-11-24) - Released a PR without checking shared files against another open PR
+
+The master released #969 while #1259 was still open. Both changed the same Dockerfiles: #969 kept main's
+`--max-old-space-size=6144` and #1259 was mid-change on the same lines. The shared-file check was run only against the
+other PRs released in that batch, not against every open PR. The master merged main into #1259 and aligned it to 6144,
+so nothing was lost, but the two PRs were never tested together before the first one landed.
+
+Rule: before releasing a PR, compare its changed files with every open in-flight PR, not only the PRs released with it.
+Where an open PR shares a file, release one and have the other merge main before its next approval.
+
+### M-125 (2026-11-25) - The merge loop read only the first page of check runs
+
+`merge-loop.sh` read a commit's check runs with one `per_page=100` request and treated a total above the page size as an
+error. #1272 (the libzstd1 CVE fix, which unblocked every PR) had 101 check runs, so the loop skipped it as "checks
+unavailable" and main stayed red for about 15 minutes longer. This PR makes the tracked `scripts/master/merge-loop.sh` read every page with `gh api --paginate` (the running copy was patched the same way on 2026-11-25).
+
+Rule: any GitHub list that a gate or release decision reads must paginate. Never assume one page holds everything.
