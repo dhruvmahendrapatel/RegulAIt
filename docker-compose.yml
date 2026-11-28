@@ -925,11 +925,11 @@ services:
     networks: [regulait]
 
   keycloak:
-    # pinned: keycloak/keycloak:26.8.1-1, the OCI index digest resolved against the
-    # Docker Hub registry API on 2026-11-06 (26.8.0 was sha256:27b3230f... on
-    # 2026-10-23). The digest is what
+    # pinned: keycloak/keycloak:26.8.2-3, the OCI index digest resolved against the
+    # Docker Hub registry API on 2026-11-28 (26.8.1-1 was sha256:a78d6b79... on
+    # 2026-11-06; 26.8.0 was sha256:27b3230f... on 2026-10-23). The digest is what
     # is run. Upgrade deliberately (docs/deployment/SSO_KEYCLOAK.md § Upgrades).
-    image: ${REGULAIT_KC_IMAGE:-keycloak/keycloak:26.8.1-1@sha256:a78d6b79572168cb25886b80a8b5b8d4ed4390743e3eecb810538683e209dd6b}
+    image: ${REGULAIT_KC_IMAGE:-keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3}
     profiles: ["sso"]
     depends_on:
       keycloak-db-init:
