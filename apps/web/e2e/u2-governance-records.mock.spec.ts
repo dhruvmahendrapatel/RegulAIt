@@ -540,7 +540,7 @@ test.describe("U2: governance records", () => {
     await page.goto("/ui/admin/scheduler");
     // I-2 (#453): a job's full history is in its expanded row
     await page.getByRole("button", { name: "Details: approval-sla" }).click();
-    await page.getByRole("button", { name: "Show the full run history of approval-sla" }).click();
+    await page.getByRole("button", { name: "Full history of approval-sla", exact: true }).click();
     const history = page.getByTestId("scheduler-history-approval-sla");
     await expect(history).toContainText("database unreachable");
     await expect(history).toContainText("gw-2");

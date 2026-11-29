@@ -21,7 +21,7 @@
 # headless shell build is linux64).
 
 # ---- stage 1: the runner, built and deployed with production dependencies ---------------------------------------
-FROM --platform=linux/amd64 node:22-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098bee509230174d72fb768c6 AS shim
+FROM --platform=linux/amd64 node:22-trixie-slim@sha256:68c76cfad89921b927eae28ba21407475e29d0ce450afcdbe70c1532db042b64 AS shim
 RUN corepack enable
 WORKDIR /src
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json tsconfig.base.json ./
@@ -30,7 +30,7 @@ COPY apps ./apps
 COPY scripts/engine-images-normalise.mjs ./scripts/engine-images-normalise.mjs
 COPY engines/robot-runner/licence-gate.mjs engines/robot-runner/licence-allow.json /gate/
 ARG SOURCE_DATE_EPOCH
-RUN NODE_OPTIONS=--max-old-space-size=3072 pnpm install --frozen-lockfile \
+RUN NODE_OPTIONS=--max-old-space-size=6144 pnpm install --frozen-lockfile \
  && pnpm --filter "@regulait/robot-runner..." build \
  && pnpm --filter @regulait/robot-runner deploy --prod --legacy /out \
  && node scripts/engine-images-normalise.mjs modules-yaml /out/node_modules/.modules.yaml \
@@ -38,7 +38,7 @@ RUN NODE_OPTIONS=--max-old-space-size=3072 pnpm install --frozen-lockfile \
  && node -e "const v=require('/out/node_modules/playwright-core/package.json').version; if (v !== '1.65.1') { console.error('expected playwright-core 1.65.1, got ' + v); process.exit(1); }"
 
 # ---- stage 2: the browser, from Playwright's own installer at build time ---------------------------------------
-FROM --platform=linux/amd64 node:22-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098bee509230174d72fb768c6 AS browser
+FROM --platform=linux/amd64 node:22-trixie-slim@sha256:68c76cfad89921b927eae28ba21407475e29d0ce450afcdbe70c1532db042b64 AS browser
 COPY --from=shim /out/node_modules/playwright-core /pw/playwright-core
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN node /pw/playwright-core/cli.js install --only-shell chromium \
@@ -47,7 +47,7 @@ RUN node /pw/playwright-core/cli.js install --only-shell chromium \
  && ls /ms-playwright
 
 # ---- stage 3: runtime -------------------------------------------------------------------------------------------
-FROM --platform=linux/amd64 node:22-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098bee509230174d72fb768c6 AS runtime
+FROM --platform=linux/amd64 node:22-trixie-slim@sha256:68c76cfad89921b927eae28ba21407475e29d0ce450afcdbe70c1532db042b64 AS runtime
 LABEL org.opencontainers.image.title="regulait-engine-robot-runner" \
       org.regulait.engine="robot-runner" \
       org.regulait.engine-version="playwright-core-1.65.1"
@@ -58,8 +58,10 @@ COPY --from=shim /out /app
 # So is fontconfig's system cache (/var/cache/fontconfig): fc-cache writes different bytes on every build (measured: two
 # installs of the same packages, every cache file differs). With a read-only root, fontconfig builds its cache under
 # HOME (/work, the run's tmpfs) when the browser starts.
+# CVE-2026-124851 (libzstd1, HIGH, 2026-11-25): the same treatment. Neither the pinned base digest nor the
+# newest published one ships the fix; trixie-security has 1.5.7+dfsg-1+deb13u1. Remove with the zlib1g pin.
 RUN apt-get update \
- && apt-get install -y --only-upgrade --no-install-recommends zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
+ && apt-get install -y --only-upgrade --no-install-recommends zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 libzstd1=1.5.7+dfsg-1+deb13u1 \
  && node /app/node_modules/playwright-core/cli.js install-deps chromium-headless-shell \
  && rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache \
           /var/cache/apt/*.bin /var/cache/fontconfig/*

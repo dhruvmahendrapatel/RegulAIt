@@ -187,7 +187,8 @@ export function RenamePasskeyButton(props: { passkey: { id: string; label: strin
 
 // ---- external scorers ---------------------------------------------------------
 
-// ADR-0220: the three guardrail kinds a trained-detector service serves
+// ADR-0220: the three guardrail kinds a trained-detector service serves; ADR-0353: the routing classifier kind;
+// ADR-0352: the local embedder the meaning-based cache tier uses (the server only accepts it claimed alone)
 export const SCORER_KINDS: readonly Choice[] = [
   "llm_as_judge",
   "groundedness_judge",
@@ -195,12 +196,14 @@ export const SCORER_KINDS: readonly Choice[] = [
   "guardrail_pii",
   "guardrail_prompt_injection",
   "guardrail_harm",
+  "routing_complexity",
+  "text_embedding",
 ].map((k) => ({ value: k, label: k }));
 
 export const EXTERNAL_SCORER_FIELDS: readonly PatchField[] = [
   { key: "name", label: "Name", kind: "text", maxLength: 120, required: true },
   { key: "baseUrl", label: "Endpoint URL", kind: "text", maxLength: 2048, required: true, help: "Moving the endpoint disables the scorer until a fresh connection test passes; the egress guard checks the new host first." },
-  { key: "scorerKinds", label: "Claims to serve", kind: "multi", options: SCORER_KINDS, min: 1, max: 6 },
+  { key: "scorerKinds", label: "Claims to serve", kind: "multi", options: SCORER_KINDS, min: 1, max: 7 },
   {
     key: "allowPlaintextHttp",
     label: "Plaintext http",
