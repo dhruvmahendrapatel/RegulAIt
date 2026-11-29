@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 import { plural } from "../../../api/format";
+import { VisuallyHidden } from "../../../ui/kit";
 import { clip, splitDifference, type DiffLine, type DifferenceSplit } from "./mcpPinningModel";
 import v from "../../views.module.css";
 import m from "./mcpPinning.module.css";
@@ -71,10 +72,10 @@ export function DiffLineItem({ line }: { line: DiffLine }) {
       <details className={m.full} onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary className={m.fullSummary}>
           {open ? "Hide full values" : "Show full values"}
-          <span className={m.srOnly}>
+          <VisuallyHidden>
             {" "}
             of {line.action.toLowerCase()} {line.path}
-          </span>
+          </VisuallyHidden>
         </summary>
         {open && <FullValues line={line} split={split} />}
       </details>
