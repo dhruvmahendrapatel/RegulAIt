@@ -1,7 +1,7 @@
 -- ADR-0353 part 1 — governed MCP tools from an OpenAPI document or a REST endpoint list. Hand-authored (never
 -- drizzle-kit generate).
 --
--- 1. `mcp_servers` gains the `openapi` transport: an in-process upstream whose url is the `openapi:<name>` sentinel
+-- 1. `mcp_servers` gains the `openapi` transport (keeping 0381_robots' `first_party`): an in-process upstream whose url is the `openapi:<name>` sentinel
 --    (like `stdio:<name>`, never a destination). `mcp_servers_openapi_shape` ties the transport to the sentinel both
 --    ways, so no other row can carry it and no openapi row can carry a real URL.
 -- 2. The org's upstream transport list may now name `openapi`. Its DEFAULT is unchanged (`["streamable_http"]`), so
@@ -17,7 +17,7 @@
 
 ALTER TABLE "mcp_servers" DROP CONSTRAINT IF EXISTS "mcp_servers_transport_check";
 --> statement-breakpoint
-ALTER TABLE "mcp_servers" ADD CONSTRAINT "mcp_servers_transport_check" CHECK ("transport" IN ('streamable_http', 'sse', 'stdio', 'openapi'));
+ALTER TABLE "mcp_servers" ADD CONSTRAINT "mcp_servers_transport_check" CHECK ("transport" IN ('streamable_http', 'sse', 'stdio', 'first_party', 'openapi'));
 --> statement-breakpoint
 ALTER TABLE "mcp_servers" DROP CONSTRAINT IF EXISTS "mcp_servers_openapi_shape";
 --> statement-breakpoint

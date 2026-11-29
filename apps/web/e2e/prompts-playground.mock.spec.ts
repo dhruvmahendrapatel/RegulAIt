@@ -13,7 +13,8 @@ test.describe("ADR-0173 2b: prompts", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Prompts" })).toBeVisible();
     const list = page.getByRole("list", { name: "Prompts" });
     await expect(list.getByRole("listitem")).toHaveCount(2);
-    await expect(list.getByRole("link", { name: "Open prompt use-case-summary" })).toContainText("prod");
+    // each card's one link is the prompt's name (WCAG 2.5.3: its name is its visible text); the card holds the rest
+    await expect(list.getByRole("listitem").filter({ has: page.getByRole("link", { name: "use-case-summary", exact: true }) })).toContainText("prod");
     await page.getByRole("radio", { name: "Only mine" }).check();
     await expect(list.getByRole("listitem")).toHaveCount(1);
     await page.getByRole("radio", { name: "All I can see" }).check();
@@ -103,7 +104,7 @@ test.describe("ADR-0173 2b: prompts", () => {
   test("someone else's prompt is read-only, and archiving my own returns to the list", async ({ page }) => {
     const st = await installPromptsMock(page, { isAdmin: false });
     await page.goto("/ui/builder/prompts");
-    await page.getByRole("link", { name: "Open prompt vendor-brief" }).click();
+    await page.getByRole("link", { name: "vendor-brief", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "vendor-brief" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Move a tag/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Archive" })).toHaveCount(0);

@@ -18,7 +18,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../../api/client";
 import { PageHeader } from "../../../shell/AppShell";
-import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, InfoButton, Input, Modal, Select, SkeletonBlock, Table, TabPanel, Tabs, Textarea } from "../../../ui/kit";
+import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, InfoButton, Input, Modal, Select, SkeletonBlock, Table, TabPanel, Tabs, Textarea, VisuallyHidden } from "../../../ui/kit";
 import { useToast } from "../../../ui/toast";
 import { orgSettingsQuery, useAgents, useConnectors, useRoles, useServers, useServerTools, useUserPicker } from "../adminKit";
 import type { OrgSettingsResponse } from "../../../api/adminTypes";
@@ -1253,8 +1253,9 @@ export function GrantProposals(props: { identity: WorkloadIdentityDetailView; bu
             : ""}
         </h2>
         {props.preview && data && (
-          <Link to={`/admin/workload-identities/${encodeURIComponent(props.identity.id)}/proposals`} aria-label="View all proposals and accept">
-            View all and accept →
+          <Link to={`/admin/workload-identities/${encodeURIComponent(props.identity.id)}/proposals`}>
+            {/* named by its text (WCAG 2.5.3): "View all proposals and accept" */}
+            View all<VisuallyHidden> proposals</VisuallyHidden> and accept <span aria-hidden>→</span>
           </Link>
         )}
         <Button disabled={props.busy || proposals.isFetching} onClick={() => (requested ? void proposals.refetch() : setRequested(true))}>
@@ -1394,8 +1395,8 @@ function CreateIdentityDialog(props: { onClose: () => void; onSave: (body: Creat
               setError(null);
             }}
           >
-            {/* an endpoint agent's identity is made by the agent's own registration (ADR-0195 SD4b), never here */}
-            {WORKLOAD_IDENTITY_KINDS.filter((k) => k !== "endpoint_agent").map((k) => (
+            {/* an endpoint agent's or browser extension's identity is made by its own registration (ADR-0195 SD4b, ADR-0334), never here */}
+            {WORKLOAD_IDENTITY_KINDS.filter((k) => k !== "endpoint_agent" && k !== "browser_extension").map((k) => (
               <option key={k} value={k}>
                 {workloadKindLabels[k]}
               </option>

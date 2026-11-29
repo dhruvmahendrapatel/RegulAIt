@@ -285,11 +285,19 @@ function SetDialog(props: {
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const summaryRef = useRef<HTMLDListElement>(null);
+  // set when a refused record() sends the dialog back to the edit step; the effect below moves focus once the value
+  // input is mounted again. A requestAnimationFrame could run before React commits that render, find no input and
+  // leave focus on the page.
+  const focusValueAfterRefusal = useRef(false);
   const { toast } = useToast();
   const label = PROPERTY_LABEL[property];
 
   useEffect(() => {
     if (step === "confirm") summaryRef.current?.focus();
+    if (step === "edit" && focusValueAfterRefusal.current) {
+      focusValueAfterRefusal.current = false;
+      inputRef.current?.focus();
+    }
   }, [step]);
 
   const review = () => {
@@ -319,9 +327,10 @@ function SetDialog(props: {
       props.onClose();
     } catch (e) {
       setRefusal(refusalSentence(property, e));
+      // focus returns to the value, the thing to change, after the edit step is back on screen (the effect above);
+      // the refusal is announced by the live region
+      focusValueAfterRefusal.current = true;
       setStep("edit");
-      // focus returns to the value, the thing to change; the refusal is announced by the live region
-      requestAnimationFrame(() => inputRef.current?.focus());
     } finally {
       setBusy(false);
     }

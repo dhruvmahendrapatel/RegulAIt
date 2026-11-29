@@ -129,11 +129,17 @@ export default function BuilderAgentsPage() {
         <ul className={s.agentGrid} aria-label="Agents" style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {list.map((a) => (
             <li key={a.id} style={{ display: "flex" }}>
-              <Link to={`/builder/agents/${a.id}`} className={`${s.glass} ${s.agentCard}`} style={{ flex: 1 }} aria-label={`Open ${a.name}`}>
+              {/* the link sits on the name, so its accessible name is the visible name (WCAG 2.5.3); its ::after
+                  stretches over the card, so the whole card stays one click target with one tab stop */}
+              <div className={`${s.glass} ${s.agentCard}`} style={{ flex: 1 }}>
                 <div className={s.agentHead}>
                   <AgentAvatar name={a.name} color={a.color} size={40} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <h2 className={s.agentName}>{a.name}</h2>
+                    <h2 className={s.agentName}>
+                      <Link to={`/builder/agents/${a.id}`} className={s.agentLink}>
+                        {a.name}
+                      </Link>
+                    </h2>
                     <div className={s.small}>
                       {a.ownerName ?? "Unknown owner"} · updated {ago(a.updatedAt)}
                     </div>
@@ -159,7 +165,7 @@ export default function BuilderAgentsPage() {
                 <div className={s.agentFoot}>
                   <SpendLine agent={a} />
                 </div>
-              </Link>
+              </div>
             </li>
           ))}
         </ul>
@@ -168,8 +174,9 @@ export default function BuilderAgentsPage() {
           <Table<BuilderAgentSummary>
             rows={list}
             rowKey={(a) => a.id}
-            onRowClick={(a) => navigate(`/builder/agents/${a.id}`)}
-            rowLabel={(a) => `Open ${a.name}`}
+            rowHref={(a) => `/builder/agents/${a.id}`}
+            // no rowLabel: the name cell (avatar initials are decorative) names the row's link, which an "Open …"
+            // label would replace (WCAG 2.5.3)
             columns={[
               {
                 key: "name",

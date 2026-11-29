@@ -110,17 +110,25 @@ test("Appearance: the card passes axe in every palette, light and dark", async (
 test("Appearance: a stored palette whose module fails to load still renders the app, in Aurora", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.addInitScript(() => localStorage.setItem("regulait.palette", "harbor"));
-  // the palette module fails on the first visit only. Chrome keeps that failure for the whole document, so the Account
-  // chunk (which shares the module) shows the reload notice; the shell around it renders, in Aurora.
+  // the palette module is down for this whole visit. Chromium no longer keeps a failed module fetch for the life of
+  // the document (Chrome for Testing 159, Playwright 1.65): the Account chunk, which shares the module, fetches it again,
+  // and that fetch fails too. So the Account screen shows the reload notice; the shell around it renders, in Aurora.
+  let moduleDown = true;
   let fetches = 0;
-  await page.route("**/src/theme/palette.ts*", (route) => (fetches++ === 0 ? route.abort() : route.continue()));
+  await page.route("**/src/theme/palette.ts*", (route) => {
+    fetches++;
+    return moduleDown ? route.abort() : route.continue();
+  });
   await page.goto("/ui/account?section=appearance");
   await expect(page.getByRole("complementary", { name: "Primary navigation" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reload" })).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-palette", /./);
   expect(await token(page, "--rg-signal-700")).toBe("#005c70");
-  expect(fetches).toBe(1);
+  // the shell's boot and the Account chunk each asked once, and neither got the module
+  expect(fetches).toBe(2);
 
   // the module is back: a reload applies the stored palette, and the picker shows it
+  moduleDown = false;
   await page.getByRole("button", { name: "Reload" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-palette", "harbor");
   await expect(page.getByRole("group", { name: "Theme" }).getByRole("radio", { name: /^Harbor/ })).toBeChecked();

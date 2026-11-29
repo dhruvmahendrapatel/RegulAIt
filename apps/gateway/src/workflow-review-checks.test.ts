@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { agents, and, auditLog, createDb, eq, runMigrations, workflowArtifacts, type Db } from "@regulait/db";
+import { ALL_INTERNATIONAL_CATEGORIES, detectPII } from "@regulait/shared";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
 import {
   blockingFindings,
@@ -45,6 +46,29 @@ const CANNED: Array<[string, string]> = [
   ["<<rv-prose>>", "I reviewed it and it seems fine to me."],
   ["<<rv-clean>>", CLEAN],
 ];
+
+// #1121: the review evidence carries the instance id, which workflows.ts takes
+// from node:crypto's randomUUID. A random UUID's digit runs can form a
+// Luhn-valid PAN (about 0.2% of UUIDs), and the PII guard on the dispatch then
+// refuses the review, so a test failed at random. The guard stays as it is;
+// the ids are made deterministic instead: the n-th id is sha256 of a fixed label
+// and n, with every digit written as a letter a-f, except the version nibble
+// (4) and the variant nibble (8). A UUID with at most two single digits, each
+// between letters, cannot hold the 13-digit run a PAN needs.
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  let n = 0;
+  const panFreeUuid = (): `${string}-${string}-${string}-${string}-${string}` => {
+    n += 1;
+    const h = actual
+      .createHash("sha256")
+      .update(`rv-test-id:${n}`)
+      .digest("hex")
+      .replace(/[0-9]/g, (d) => "abcdef".charAt(Number(d) % 6));
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  };
+  return { ...actual, default: { ...actual, randomUUID: panFreeUuid }, randomUUID: panFreeUuid };
+});
 
 vi.mock("@regulait/model-provider", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@regulait/model-provider")>();
@@ -314,8 +338,12 @@ describe("ADR-0260 review-bound check at the automated-checks stage", () => {
   it("a clean review (only a nit) PASSES and the pipeline advances", async () => {
     globalThis.__rvProviderCalls = [];
     const id = await start(erinAuth, "<<rv-clean>>");
+    // #1121: the instance id in the evidence comes from the PAN-free generator above
+    expect(id).toMatch(/^[a-f]{8}-[a-f]{4}-4[a-f]{3}-8[a-f]{3}-[a-f]{12}$/);
+    expect(detectPII(id, ALL_INTERNATIONAL_CATEGORIES)).toEqual([]);
     const inst = await view(id);
-    expect(inst.status).toBe("blocked_on_approval");
+    // the check result names why a clean review did not pass (a refused dispatch, an unusable answer), so a failure here is diagnosable
+    expect(inst.status, JSON.stringify(inst.context["checks:checks"])).toBe("blocked_on_approval");
     const [r] = inst.context["checks:checks"] as Result[];
     expect(r).toMatchObject({ check: "code_review", status: "passed", severity: null });
     expect((r!.review!.findings as Array<{ id: string }>).map((f) => f.id)).toEqual(["F1"]);
