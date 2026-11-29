@@ -1,5 +1,5 @@
 /**
- * ADR-0188 slice S5 — the slice of `oidc-provider` 9.12.2 (MIT, untyped) the
+ * ADR-0188 slice S5 — the slice of `oidc-provider` 9.15.1 (MIT, untyped) the
  * token endpoint uses. Declared narrowly on purpose: everything else in the
  * provider is unused and switched off. `oauth/provider-contract.test.ts`
  * fails the build if these shapes or the pre-claim hook order change.

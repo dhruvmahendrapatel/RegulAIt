@@ -1991,3 +1991,93 @@ released in parallel.
 Superseded by the computed counter (2026-11-19, ADR-0252 addendum): `KNOWN_UI_GAPS_MAX` and its pin are gone, and each
 ADR and lane's gaps are a file of their own in `scripts/known-ui-gaps/`, so census PRs no longer share a line. The rule
 still holds for any other shared hand-edited file.
+
+### M-119 (2026-11-21) - REPEAT: subscribed to the wrong PR number after opening a PR
+
+Lane E17 opened #1130 and subscribed to #1133, a PR it does not own. The same slip happened earlier in the lane
+(#1117 instead of #1111). Both times the subscribe call was sent in the same response as the create call, with a guessed
+number, before the create call had returned its URL.
+
+Rule: subscribe only after the create call has returned, using the number in the URL it returned; never send the two in
+the same response.
+
+### M-120 (2026-11-22) - REPEAT of M-117: the master cited reserved, unwritten ADR numbers as ADR-NNNN
+
+The master's DecisionLog row D-2026-11-22-03 (#1199) wrote the reserved numbers 0380 and 0381 in ADR-NNNN form, although it had only
+reserved them for lane CX. Neither file exists, so `scripts/adr-index.test.mjs` failed `build-and-test` on main from about
+07:17 to 09:48 and on every PR rebuilt in that window. #1201 fixed it. The PR itself looked green because CI scope skips
+`build-and-test` (and so the adr-index test) for docs-only changes. The test was not run locally before the push.
+
+Rule: never write `ADR-NNNN` for an ADR that has no file in `internal/decisions/` on main. A reserved number is written
+as "ADR number NNNN (reserved, not written yet)". Before pushing any change to `internal/`, `.github/`, `scripts/` or
+CLAUDE.md, run `npx vitest run scripts/adr-index.test.mjs` as its own step and read the result, even for docs-only PRs,
+because CI will not run it for them.
+
+### M-121 (2026-11-22) - REPEAT of M-117: cited a reserved, not-yet-written ADR by its number
+
+Lane CX recorded the owner's two reserved ADR numbers (0380 for C-01, 0381 for P-07) in the `ADR-` form in `internal/reviews/codexreviews-response.md`
+on #1194. Neither file exists yet, so `scripts/adr-index.test.mjs` failed `build-and-test`. The adr-index test was not run
+before the push, because the change looked like prose only.
+
+Rule: any edit under `internal/`, `scripts/` or `.github/` that writes `ADR-` followed by four digits runs
+`pnpm exec vitest run --dir scripts adr-index` before the push. A reserved or unmerged ADR is written as "ADR number NNNN
+(reserved)" or by its PR, never as `ADR-NNNN`.
+
+### M-122 (2026-11-23) - Released a UI PR whose browser journeys never ran on the PR
+
+The master released #1227 (row semantics) with every PR check green. `spa-journeys`, the real-gateway Playwright
+journeys, was skipped on the PR, because ADR-0262 runs it only in the full suite (merge queue, push to main, nightly,
+manual), and this user-owned repository has no merge queue. The check first ran on main after the merge and failed on two
+specs, so main was red from about 10:05 to 15:50 and four other PRs went red with it. The fix PR #1230 was itself first
+approved with the check skipped. The master held it, dispatched `ci.yml` by hand on its branch, and released it only
+after `spa-journeys` passed. #1236 now runs the check on UI and gateway PRs.
+
+Rule: before releasing a PR, compare the checks that ran on it with the checks main runs. A check that main runs and the
+PR skipped blocks the release until it has passed on the PR's head, if necessary through a dispatched `ci.yml` run on the
+branch. "All checks green" includes checking that none of them was skipped.
+
+### M-123 (2026-11-18) - A sub-agent's worktree branch was merged into a lane branch
+
+Lane E27 built the fairlearn engine package in a sub-agent worktree (`builder/e27-fairlearn-engine-pkg`) and brought it
+back with `git merge` (1875afb2 merging fe343996) before opening #996. The branch-merge preflight refuses any merge of a
+non-main branch, a revert does not remove the merge from `base..head`, and the rules forbid a force-push. So #996 could
+never go green: every build and test job was skipped behind `ci / scope`, and a linear replacement branch was needed.
+
+Rule: work from a sub-agent or worktree comes back by `git cherry-pick`, never by `git merge`. Before opening a PR, run
+`node scripts/preflight-branch-merges.mjs origin/main HEAD --main origin/main` and open it only when that passes.
+
+### M-124 (2026-11-24) - Released a PR without checking shared files against another open PR
+
+The master released #969 while #1259 was still open. Both changed the same Dockerfiles: #969 kept main's
+`--max-old-space-size=6144` and #1259 was mid-change on the same lines. The shared-file check was run only against the
+other PRs released in that batch, not against every open PR. The master merged main into #1259 and aligned it to 6144,
+so nothing was lost, but the two PRs were never tested together before the first one landed.
+
+Rule: before releasing a PR, compare its changed files with every open in-flight PR, not only the PRs released with it.
+Where an open PR shares a file, release one and have the other merge main before its next approval.
+
+### M-125 (2026-11-25) - The merge loop read only the first page of check runs
+
+`merge-loop.sh` read a commit's check runs with one `per_page=100` request and treated a total above the page size as an
+error. #1272 (the libzstd1 CVE fix, which unblocked every PR) had 101 check runs, so the loop skipped it as "checks
+unavailable" and main stayed red for about 15 minutes longer. This PR makes the tracked `scripts/master/merge-loop.sh` read every page with `gh api --paginate` (the running copy was patched the same way on 2026-11-25).
+
+Rule: any GitHub list that a gate or release decision reads must paginate. Never assume one page holds everything.
+
+### M-126 (2026-11-29) - Changed a shared kit component for every table when only two tables were flagged
+
+Lane B-A11Y saw axe 4.14 flag two clickable table rows (`label-content-name-mismatch`) and changed the kit's
+`rowControl` so that every table's `rowLabel` was read after the cell text. About 20 tables whose labels already
+contained the visible text got new accessible names, and about 20 specs broke for no accessibility gain. The kit change
+was reverted on the same branch (#1317), and only the flagged rows were fixed.
+
+Rule: before changing a shared kit component to fix a finding, list every place the finding occurs, and change the kit
+only when the cause is in the kit itself rather than in how the callers use it. Otherwise fix the callers and document
+the contract on the kit prop.
+
+### M-127 (2026-11-29) - Subscribed to PR activity on a guessed PR number
+
+Lane B-A11Y subscribed to #1307 before reading the number back from `create_pull_request`, which returned #1317. It
+unsubscribed and subscribed to #1317 within the same turn.
+
+Rule: take the PR number from the create call's result, never from a guess, before subscribing or posting.

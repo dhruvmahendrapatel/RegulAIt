@@ -115,7 +115,7 @@ test("FS-4: a sortable header is reached with Tab and sorts with Enter", async (
 
 test("FS-15: the success toast sits left of an open side drawer, not over its pinned action row (G5 Acknowledge)", async ({ page }) => {
   await page.goto("/ui/admin/governance/alerts");
-  await page.getByRole("link", { name: /Credit-limit assistant inherits/ }).click();
+  await page.getByRole("button", { name: /Credit-limit assistant inherits/ }).click();
   const detail = page.getByTestId("alert-detail");
   await detail.getByLabel("Acknowledgement note — required and audited").fill("Avery owns the response.");
   await detail.getByRole("button", { name: "Acknowledge" }).click();
@@ -132,6 +132,26 @@ test("FS-15: with no drawer open the toast keeps its corner", async ({ page }) =
   // the region is the aria-live channel; with nothing to say it is empty, so read its edge from the stylesheet
   const right = await page.locator("[aria-live=polite]").last().evaluate((el) => getComputedStyle(el).right);
   expect(parseFloat(right)).toBeLessThan(64);
+});
+
+test("shell-home-account-01: Tab out of the user menu closes it even when nothing on the page can take focus yet", async ({ page }) => {
+  // the use-case list never answers, so the page body stays in its loading state with nothing tabbable after the menu:
+  // Tab from the last item takes focus out of the document, and the menu must still close
+  await page.route("**/v1/use-cases*", () => {});
+  await page.goto("/ui/admin/use-cases");
+  const button = page.getByRole("button", { name: "Avery Admin" });
+  await button.click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await menu.getByRole("menuitem", { name: "Sign out" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(menu).toHaveCount(0);
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  // Shift+Tab out of the first item closes it too
+  await button.click();
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(menu).toHaveCount(0);
 });
 
 test("shell-home-account-01: the user menu takes focus, moves with the arrows, closes on Escape and on Tab out", async ({ page }) => {
@@ -174,7 +194,7 @@ test("shell-home-account-03: the Inbox badge counts a status=pending request, na
   approvals = [decided, pending("P1", "team-17 support: monthly budget 112% used"), pending("P2", "team-18 support: monthly budget 104% used")];
   await page.goto("/ui/inbox");
   const nav = page.getByRole("complementary", { name: "Primary navigation" });
-  await expect(nav.getByRole("link", { name: "Inbox, 2 pending approvals" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Inbox 2 pending approvals" })).toBeVisible();
   // the server-filtered pending queue, oldest first (the badge shares the Inbox's read); never the unfiltered page
   expect(approvalUrls).toContain("?status=pending&order=asc");
   expect(approvalUrls).not.toContain("");
@@ -184,12 +204,12 @@ test("shell-home-account-03: the Inbox badge counts a status=pending request, na
   // the success toast (a status badge now reads "Approved" too)
   await expect(page.locator('[aria-live="polite"]').getByText("Approved", { exact: true })).toBeVisible();
   // the decide path invalidates ["approvals"], under which the badge's pending-queue key falls
-  await expect(nav.getByRole("link", { name: "Inbox, 1 pending approvals" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Inbox 1 pending approvals" })).toBeVisible();
 });
 
 test("shell-home-account-03: a full page of pending rows reads 99+, not an exact total", async ({ page }) => {
   approvals = Array.from({ length: 100 }, (_, i) => pending(`P${i}`, `Request ${i}`));
   await page.goto("/ui/inbox");
-  const link = page.getByRole("complementary", { name: "Primary navigation" }).getByRole("link", { name: "Inbox, 99+ pending approvals" });
+  const link = page.getByRole("complementary", { name: "Primary navigation" }).getByRole("link", { name: "Inbox 99+ pending approvals" });
   await expect(link).toBeVisible();
 });

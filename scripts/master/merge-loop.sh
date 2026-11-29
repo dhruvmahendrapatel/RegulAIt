@@ -42,17 +42,17 @@ note() { local key="$1"; shift; if [ "${last_note[$key]:-}" != "$*" ]; then last
 # prints green, red, wait or error
 checks_state() {
   local sha="$1" runs status
-  runs="$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" \
+  runs="$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --paginate \
     --jq '"total \(.total_count)", (.check_runs[] | "\(.status) \(.conclusion)")' 2>/dev/null)" || { echo error; return; }
   status="$(gh api "repos/$REPO/commits/$sha/status" --jq '"\(.state) \(.total_count)"' 2>/dev/null)" || { echo error; return; }
   printf '%s\nstatus %s\n' "$runs" "$status" | awk '
-    $1 == "total" { total = $2; next }
+    $1 == "total" { if (total == "") total = $2; next }   # --paginate repeats total_count once per page
     $1 == "status" { sstate = $2; scount = $3; next }
     { n++ }
     $1 != "completed" { pending++ }
     $1 == "completed" && $2 != "success" && $2 != "neutral" && $2 != "skipped" { bad++ }
     END {
-      if (total != n) { print "error"; exit }          # more than one page, or a malformed reply
+      if (total != n) { print "error"; exit }          # a malformed or truncated reply
       if (scount != 0 && sstate != "success") { if (sstate == "pending") pending++; else bad++ }
       if (bad > 0) print "red"; else if (n == 0 || pending > 0) print "wait"; else print "green"
     }'

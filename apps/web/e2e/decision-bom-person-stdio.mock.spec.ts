@@ -178,7 +178,7 @@ test("a person's own call from an interactive session runs at L2; the BOM shows 
   expect(results.violations).toEqual([]);
 
   // the link opens exactly the audit row that set the relaxation
-  await record.getByRole("link", { name: `Open the audit row that set relaxation ${RELAXATION}`, exact: true }).click();
+  await record.getByRole("link", { name: new RegExp(`, the audit row that set relaxation ${RELAXATION}$`) }).click();
   await expect(page).toHaveURL(new RegExp(`/ui/admin/audit\\?id=${SET_AUDIT}$`));
   await expect(page.getByTestId("audit-only-row")).toContainText(SET_AUDIT);
   await expect(page.getByRole("row").filter({ hasText: "may now run at L2 instead of L3" })).toHaveCount(1);

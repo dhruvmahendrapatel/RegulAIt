@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../../api/client";
 import { api as stepUpApi, withStepUp } from "../../../stepup/stepUp";
 import type { AdminAgent, AdminUser } from "../../../api/adminTypes";
-import { Badge, Button, Card, EmptyState, Field, Input, Select, Table, Textarea } from "../../../ui/kit";
+import { Badge, Button, Card, EmptyState, Field, Input, Select, Table, Textarea, VisuallyHidden } from "../../../ui/kit";
 import { useAction } from "../adminKit";
 import { useSession } from "../../../session/SessionContext";
 import {
@@ -93,8 +93,9 @@ export function StewardshipPreview(props: { agents: Row[] | undefined; loading: 
     <Card
       title={`Stewardship${heading}`}
       actions={
-        <Link to="/admin/agents/stewardship" aria-label="View all agents' stewardship">
-          View all →
+        // named by its text, so the name holds the visible "View all" (WCAG 2.5.3): "View all agents' stewardship"
+        <Link to="/admin/agents/stewardship">
+          View all<VisuallyHidden> agents' stewardship</VisuallyHidden> <span aria-hidden>→</span>
         </Link>
       }
     >

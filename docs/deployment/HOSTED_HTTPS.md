@@ -11,7 +11,7 @@ designation.
 ## What is already in place, and what this adds
 
 The box has terminated TLS since [ADR-0029](../../internal/decisions/0029-zero-cost-tls-caddy-sslip-letsencrypt.md):
-an in-compose Caddy (`caddy:2.11.7-alpine`, pinned by digest, Apache-2.0) with automatic Let's Encrypt certificates,
+an in-compose Caddy (`caddy:2.11.9-alpine`, pinned by digest, Apache-2.0) with automatic Let's Encrypt certificates,
 on a name derived from the box's Elastic IP ([ADR-0032](../../internal/decisions/0032-scheduled-power-off-dev-infra.md)).
 The security group opens only 80 and 443; the gateway's 3000 is bound to host loopback, so it does not answer from
 off the box. Terraform now refuses a plan that would open the app port while the TLS front is on.
