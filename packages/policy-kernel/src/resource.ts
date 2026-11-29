@@ -250,14 +250,18 @@ export function composeResourceDecision(input: ComposeResourceInput): GovernedRe
   const matched = verdict.rules;
   const matchedIds = matched.map((r) => r.id);
   const abacHold = abac?.effect === "require_approval" ? abac : null;
-  if (abacHold && !abacHold.approverUserId) {
-    // a hold with no one to sign it can never be released: refuse rather than queue an orphan
+  if (abacHold && (!abacHold.approverUserId || !abacHold.policyId || abacHold.policyVersion == null)) {
+    // a hold with no one to sign it can never be released, and one without a policy id and version cannot be bound to
+    // its own consent (the gateway would then have no ABAC binding, and another approver's consent could release it):
+    // refuse rather than queue an orphan (ADR-0180)
     chain.push({ rule: RESOURCE_RULE_IDS.abacApproval, outcome: "deny", ...(abacHold.policyId ? { grantId: abacHold.policyId } : {}) });
+    const policy = abacHold.policyName ? `'${abacHold.policyName}'` : (abacHold.policyId ?? "");
+    const why = !abacHold.approverUserId ? "the policy names no approver" : "the verdict does not name the policy version, so no consent can be bound to it";
     return out(
       {
         effect: "deny",
         ruleId: abacHold.policyId ?? RESOURCE_RULE_IDS.abacApproval,
-        reason: `${subject} requires approval under policy ${abacHold.policyName ? `'${abacHold.policyName}'` : (abacHold.policyId ?? "")}, but the policy names no approver; nothing was sent`,
+        reason: `${subject} requires approval under policy ${policy}, but ${why}; nothing was sent`,
       },
       matchedIds,
     );

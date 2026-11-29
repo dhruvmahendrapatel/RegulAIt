@@ -81,10 +81,11 @@ export interface GovernedAbacHold {
   approverUserId: string;
 }
 
-/** the ABAC hold a verdict asks for, or null (no hold, or a hold that names no approver: the kernel refuses that) */
+/** the ABAC hold a verdict asks for, or null: no hold, or a hold the kernel refuses (no approver, policy id or version;
+ * the same test as `composeResourceDecision`, so a held call always has its ABAC binding) */
 export function abacHoldOf(d: { effect: string; policyId?: string | null; policyVersion?: number | null; approverUserId?: string | null } | null | undefined): GovernedAbacHold | null {
-  if (d?.effect !== "require_approval" || !d.policyId || !d.approverUserId) return null;
-  return { policyId: d.policyId, policyVersion: d.policyVersion ?? null, approverUserId: d.approverUserId };
+  if (d?.effect !== "require_approval" || !d.policyId || !d.approverUserId || d.policyVersion == null) return null;
+  return { policyId: d.policyId, policyVersion: d.policyVersion, approverUserId: d.approverUserId };
 }
 
 export interface ModelConsentState {

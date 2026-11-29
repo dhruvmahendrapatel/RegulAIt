@@ -441,8 +441,15 @@ approval rules, instead of a refusal:
     the reverse.
 - **A2A** has no approval queue yet, so its ABAC hold still refuses: 403 `approval_required`, the same answer as a
   matching approval rule.
+- **An unbindable hold refuses (takeover fix, 2026-11-29).** A `require_approval` verdict without an approver, a policy
+  id or a policy version cannot be given its own consent. The gateway's `abacHoldOf` would add no ABAC binding, so a
+  rule's consent alone could release it. The kernel therefore refuses such a hold in step 4, even with a consent, and
+  `abacHoldOf` applies the same test, so a held call always has its ABAC binding.
+- **Supersedes** review #836 items 3 and 4 below for model and connector calls. Those items describe the slice 4a
+  refusal, which still applies to A2A.
 - **Tests.**
-  - Kernel `resource.test.ts`: the hold, its release, the dial's precedence, and refusal without a queue or approver.
+  - Kernel `resource.test.ts`: the hold, its release, the dial's precedence, and refusal without a queue, an approver,
+    a policy id or a policy version (with a consent and a matching rule present).
   - `zz-adr0251-abac-v5.test.ts`: the connector hold, refused without a queue, and a read left alone.
   - `zz-adr0251-abac-v5-approval-queue.test.ts` (own scratch database), on the model path:
     - held (202, nothing billed), released once, then held again;

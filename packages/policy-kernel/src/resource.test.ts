@@ -5,6 +5,7 @@ import {
   evaluateA2a,
   governedCoreErrorDecision,
   RESOURCE_RULE_IDS,
+  type AbacDecision,
   type ComposeResourceInput,
   type GovernedResource,
   type ResourceApprovalRule,
@@ -71,7 +72,7 @@ describe("ADR-0251 composeResourceDecision", () => {
   });
 
   it("slice 4c: an ABAC require_approval HOLDS the call with the policy's approver and is released by a bound consent", () => {
-    const hold = { effect: "require_approval" as const, policyId: "pol-h", policyName: "hold", approverUserId: APPROVER, approverName: "Ana" };
+    const hold = { effect: "require_approval" as const, policyId: "pol-h", policyVersion: 3, policyName: "hold", approverUserId: APPROVER, approverName: "Ana" };
     const held = composeResourceDecision(input({ abacDecision: hold, canQueue: true }));
     expect(held).toMatchObject({ effect: "require_approval", ruleId: "pol-h", approverUserId: APPROVER, approverName: "Ana" });
     expect(held.ruleChain.at(-1)).toEqual({ rule: "abac-require-approval", outcome: "require-approval", grantId: "pol-h" });
@@ -88,13 +89,21 @@ describe("ADR-0251 composeResourceDecision", () => {
   });
 
   it("slice 4c: an ABAC hold refuses where nothing can queue it, or where the policy names no approver (fail closed)", () => {
-    const hold = { effect: "require_approval" as const, policyId: "pol-h", policyName: "hold", approverUserId: APPROVER };
+    const hold = { effect: "require_approval" as const, policyId: "pol-h", policyVersion: 3, policyName: "hold", approverUserId: APPROVER };
     const unqueueable = composeResourceDecision(input({ abacDecision: hold, canQueue: false }));
     expect(unqueueable).toMatchObject({ effect: "deny", ruleId: "pol-h" });
     expect(unqueueable.ruleChain.some((t) => t.outcome === "satisfied-by-approval")).toBe(false);
     const orphan = composeResourceDecision(input({ abacDecision: { ...hold, approverUserId: null }, canQueue: true, approvedApprovalId: "appr-1" }));
     expect(orphan).toMatchObject({ effect: "deny", ruleId: "pol-h" });
     expect(orphan.ruleChain.at(-1)).toEqual({ rule: "abac-require-approval", outcome: "deny", grantId: "pol-h" });
+    // a hold that cannot be bound to its own consent (no policy version, or no policy id) refuses, even with a consent
+    const { policyVersion: _v, ...noVersion } = hold;
+    const unboundHolds: AbacDecision[] = [{ ...hold, policyVersion: null }, noVersion, { ...hold, policyId: null }];
+    for (const unbound of unboundHolds) {
+      const d = composeResourceDecision(input({ abacDecision: unbound, canQueue: true, approvedApprovalId: "appr-1", approvalRules: [rule()] }));
+      expect(d.effect).toBe("deny");
+      expect(d.ruleChain.some((t) => t.outcome === "satisfied-by-approval")).toBe(false);
+    }
     // an exhausted window still refuses first, as a rate limit
     expect(composeResourceDecision(input({ abacDecision: hold, canQueue: true, rateLimits: [limit({ currentCount: 2 })] })).ruleId).toBe("lim-1");
   });
