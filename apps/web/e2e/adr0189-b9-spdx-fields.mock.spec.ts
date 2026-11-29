@@ -279,37 +279,49 @@ test.describe("ADR-0189 B9: SPDX fields on a model card", () => {
 });
 
 test.describe("ADR-0189 B9: SPDX fields on dataset versions", () => {
-  test("an evaluation dataset version: five fields; a gateway refusal is announced without the value", async ({ page }) => {
-    const spdx = await setup(page);
-    await page.goto("/ui/admin/evals");
-    await page.getByRole("button", { name: /^golden v2/ }).click();
-    await expect(banner(page)).toContainText(
-      "SPDX output for this evaluation dataset version is not_producible until these properties are declared: Built time, Originated by, Release time, Download location.",
-    );
-    await expect(banner(page)).toContainText("Dataset type is not declared, so the SPDX output records the standard's own noAssertion for it.");
-    for (const name of ["Built time", "Originated by", "Release time", "Download location", "Dataset type"]) {
-      await expect(panel(page).getByRole("row").filter({ hasText: name }).first()).toBeVisible();
-    }
-    await expectAxeClean(page, "evaluation dataset SPDX fields, empty");
+  // The second run fires animation-frame callbacks before React commits a render, an order browsers may use (main
+  // went red on Chromium 159 after #1316 because focus was moved in a frame callback before the input was back).
+  for (const frames of ["browser", "frame-before-commit"] as const) {
+    test(`an evaluation dataset version: five fields; a gateway refusal is announced without the value (${frames} frame order)`, async ({ page }) => {
+      if (frames === "frame-before-commit") {
+        await page.addInitScript(() => {
+          window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+            queueMicrotask(() => cb(performance.now()));
+            return 0;
+          }) as typeof window.requestAnimationFrame;
+        });
+      }
+      const spdx = await setup(page);
+      await page.goto("/ui/admin/evals");
+      await page.getByRole("button", { name: /^golden v2/ }).click();
+      await expect(banner(page)).toContainText(
+        "SPDX output for this evaluation dataset version is not_producible until these properties are declared: Built time, Originated by, Release time, Download location.",
+      );
+      await expect(banner(page)).toContainText("Dataset type is not declared, so the SPDX output records the standard's own noAssertion for it.");
+      for (const name of ["Built time", "Originated by", "Release time", "Download location", "Dataset type"]) {
+        await expect(panel(page).getByRole("row").filter({ hasText: name }).first()).toBeVisible();
+      }
+      await expectAxeClean(page, "evaluation dataset SPDX fields, empty");
 
-    // credential-shaped text passes the browser's hints; the gateway refuses it
-    spdx.refuseNext(422, { error: "invalid_spdx_declaration", rule: "credential_shaped", property: "originatedBy", detail: "ai-bom spdx field originatedBy: holds credential-shaped material (refused, never redacted)" });
-    await panel(page).getByRole("button", { name: "Set originated by" }).click();
-    const dialog = page.getByRole("dialog", { name: "Set originated by" });
-    await dialog.getByLabel("Originated by").fill("Lab AKIAIOSFODNN7EXAMPLE");
-    await dialog.getByRole("radio", { name: /Supplier declared/ }).check();
-    await dialog.getByRole("button", { name: "Review" }).click();
-    await expect(dialog.getByTestId("spdx-confirm-value")).toHaveText("Lab AKIAIOSFODNN7EXAMPLE");
-    await dialog.getByRole("button", { name: "Record value" }).click();
-    const refusal = dialog.getByTestId("spdx-refusal");
-    await expect(refusal.getByRole("alert")).toContainText("Originated by holds credential-shaped material. It is refused, never redacted. Nothing was recorded.");
-    await expect(refusal).toContainText("credential_shaped");
-    await expect(refusal).not.toContainText("AKIA");
-    await expect(dialog.getByLabel("Originated by")).toBeFocused();
-    await expectAxeClean(page, "evaluation dataset SPDX refused by the gateway");
-    expect(spdx.writes()).toHaveLength(1);
-    await expect(page.getByTestId("spdx-history")).toContainText("History (0)");
-  });
+      // credential-shaped text passes the browser's hints; the gateway refuses it
+      spdx.refuseNext(422, { error: "invalid_spdx_declaration", rule: "credential_shaped", property: "originatedBy", detail: "ai-bom spdx field originatedBy: holds credential-shaped material (refused, never redacted)" });
+      await panel(page).getByRole("button", { name: "Set originated by" }).click();
+      const dialog = page.getByRole("dialog", { name: "Set originated by" });
+      await dialog.getByLabel("Originated by").fill("Lab AKIAIOSFODNN7EXAMPLE");
+      await dialog.getByRole("radio", { name: /Supplier declared/ }).check();
+      await dialog.getByRole("button", { name: "Review" }).click();
+      await expect(dialog.getByTestId("spdx-confirm-value")).toHaveText("Lab AKIAIOSFODNN7EXAMPLE");
+      await dialog.getByRole("button", { name: "Record value" }).click();
+      const refusal = dialog.getByTestId("spdx-refusal");
+      await expect(refusal.getByRole("alert")).toContainText("Originated by holds credential-shaped material. It is refused, never redacted. Nothing was recorded.");
+      await expect(refusal).toContainText("credential_shaped");
+      await expect(refusal).not.toContainText("AKIA");
+      await expect(dialog.getByLabel("Originated by")).toBeFocused();
+      await expectAxeClean(page, "evaluation dataset SPDX refused by the gateway");
+      expect(spdx.writes()).toHaveLength(1);
+      await expect(page.getByTestId("spdx-history")).toContainText("History (0)");
+    });
+  }
 
   test("withdrawn: a declared built time is withdrawn after a confirmation, and the history keeps it", async ({ page }) => {
     const spdx = await setup(page, { seed: { [`eval_dataset:${EVAL_DS}`]: [decl("builtTime", "2026-01-02T03:04:05Z", { seq: 7 })] } });
