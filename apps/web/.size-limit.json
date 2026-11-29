@@ -463,6 +463,12 @@
     "limit": "44.2 kB"
   },
   {
+    "name": "chunk: admin-browser-governance",
+    "path": "dist/assets/admin-browser-governance-????????.js",
+    "gzip": true,
+    "limit": "8.3 kB"
+  },
+  {
     "name": "chunk: admin-compliance-infra",
     "path": "dist/assets/admin-compliance-infra-????????.js",
     "gzip": true,
