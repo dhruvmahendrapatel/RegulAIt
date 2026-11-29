@@ -95,7 +95,7 @@
     "openid-client": "^6.9.0",
     "otpauth": "9.6.0",
     "p-limit": "7.3.3",
-    "pg-boss": "12.38.2",
+    "pg-boss": "12.39.0",
     "pino": "10.4.0",
     "pkijs": "3.4.1",
     "protobufjs": "8.8.1",
