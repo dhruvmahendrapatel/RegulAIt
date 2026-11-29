@@ -289,7 +289,7 @@ test("spend & savings: a non-admin sees their OWN spend and the optimizer's savi
   await expect(page.getByText(/^Spend by project · /)).toBeVisible();
   await expect(page.getByText(/^Spend by agent · /)).toBeVisible();
   await expect(page.getByText(/^Spend by connector · /)).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Key used" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Key used" })).toBeVisible();
   await expect(page.getByRole("img", { name: "Daily spend, last 14 days" })).toBeVisible();
   await shot(page, "13a-spend-overview");
 

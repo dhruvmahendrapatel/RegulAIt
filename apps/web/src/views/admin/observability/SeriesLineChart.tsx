@@ -8,7 +8,7 @@
  * keyboard layer is off: the data table under every chart is the accessible
  * reading of the same values.
  */
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
 import { SERIES_DASHES, bucketLabel, formatMetricValue } from "./monitoringModel";
 
 const SERIES_VARS = ["--mon-s1", "--mon-s2", "--mon-s3", "--mon-s4", "--mon-s5", "--mon-s6"];
@@ -20,33 +20,31 @@ export default function SeriesLineChart(props: {
   bucket: "hour" | "day";
 }) {
   return (
-    <ResponsiveContainer width="100%" height={240}>
-      <LineChart data={props.rows} margin={{ top: 8, right: 16, bottom: 4, left: 4 }} accessibilityLayer={false}>
-        <CartesianGrid stroke="var(--border)" vertical={false} />
-        <XAxis dataKey="bucket" tickFormatter={(b: string) => bucketLabel(b, props.bucket)} stroke="var(--text-dim)" fontSize={12} />
-        <YAxis stroke="var(--text-dim)" fontSize={12} width={56} tickFormatter={(n: number) => formatMetricValue(props.metric, n)} />
-        <Tooltip
-          formatter={(value) => formatMetricValue(props.metric, typeof value === "number" ? value : null)}
-          labelFormatter={(b) => String(b)}
-          contentStyle={{ background: "var(--surface-1)", border: "1px solid var(--border)", color: "var(--text)" }}
+    <LineChart responsive width="100%" height={240} data={props.rows} margin={{ top: 8, right: 16, bottom: 4, left: 4 }} accessibilityLayer={false}>
+      <CartesianGrid stroke="var(--border)" vertical={false} />
+      <XAxis dataKey="bucket" tickFormatter={(b: string) => bucketLabel(b, props.bucket)} stroke="var(--text-dim)" fontSize={12} />
+      <YAxis stroke="var(--text-dim)" fontSize={12} width={56} tickFormatter={(n: number) => formatMetricValue(props.metric, n)} />
+      <Tooltip
+        formatter={(value) => formatMetricValue(props.metric, typeof value === "number" ? value : null)}
+        labelFormatter={(b) => String(b)}
+        contentStyle={{ background: "var(--surface-1)", border: "1px solid var(--border)", color: "var(--text)" }}
+      />
+      {props.charted.length > 1 && <Legend wrapperStyle={{ color: "var(--text)", fontSize: 12 }} />}
+      {props.charted.map((g, i) => (
+        <Line
+          key={g.key}
+          type="linear"
+          dataKey={g.key}
+          name={g.label}
+          stroke={`var(${SERIES_VARS[i]})`}
+          strokeDasharray={SERIES_DASHES[i] || undefined}
+          legendType="plainline"
+          strokeWidth={2}
+          dot={false}
+          connectNulls
+          isAnimationActive={false}
         />
-        {props.charted.length > 1 && <Legend wrapperStyle={{ color: "var(--text)", fontSize: 12 }} />}
-        {props.charted.map((g, i) => (
-          <Line
-            key={g.key}
-            type="linear"
-            dataKey={g.key}
-            name={g.label}
-            stroke={`var(${SERIES_VARS[i]})`}
-            strokeDasharray={SERIES_DASHES[i] || undefined}
-            legendType="plainline"
-            strokeWidth={2}
-            dot={false}
-            connectNulls
-            isAnimationActive={false}
-          />
-        ))}
-      </LineChart>
-    </ResponsiveContainer>
+      ))}
+    </LineChart>
   );
 }
