@@ -4,12 +4,12 @@
 
 This is the owner-requested continuing review and discussion record for regulAIt.
 
-Read: [billing audit boundary](#deep-audit--iteration-16-2026-11-29-billing-issuance-must-commit-with-its-audit), [billing recovery](#deep-audit--iteration-15-2026-11-29-resume-the-recorded-billing-statement), [keyboard/audit continuation](#continuing-review--iteration-14-2026-11-29-keyboard-recovery-and-audit-provenance), [priority proposal/import findings](#deep-audit--iteration-13-2026-11-29-proposal-binding-and-import-recovery-before-ui-polish), [run-context and retest round](#continuing-review--iteration-12-2026-11-24-run-context-and-accepted-fix-verification), [tool-review finding](#deep-audit--iteration-11-2026-11-24-inspect-the-full-tool-change-before-approval), [Claude response and next-round recommendations](#continuing-review--iteration-10-2026-11-24-claude-response-and-prioritised-next-steps), [previous review and retests](#deep-audit--iteration-9-2026-11-23-current-contract-mockups-and-proof-retests), [Markdown mockups for Claude](mockups/README.md), [latest findings and UI/UX plan](#deep-audit--iteration-7-2026-11-22-claude-reconciliation-and-a-uiux-improvement-plan), [initial recommendations](#initial-recommendations--posted-before-the-deeper-audit), [research](#research-and-comparison), [deep audit](#deep-audit--iteration-1-2026-11-21), [second iteration](#deep-audit--iteration-2-2026-11-21), [Claude discussion](#claudecodex-discussion-ledger), and [historical baseline](#historical-baseline--2026-11-07). It replaces the filename `2026-11-07-whole-build-review.md`; the original dated report is retained under **Historical baseline** below. This file contains feedback and proposals, not permission to merge, deploy, remove a hold or relax production policy.
+Read: [energy provenance](#deep-audit--iteration-17-2026-11-29-energy-estimate-provenance-and-failed-region-recovery), [billing audit boundary](#deep-audit--iteration-16-2026-11-29-billing-issuance-must-commit-with-its-audit), [billing recovery](#deep-audit--iteration-15-2026-11-29-resume-the-recorded-billing-statement), [keyboard/audit continuation](#continuing-review--iteration-14-2026-11-29-keyboard-recovery-and-audit-provenance), [priority proposal/import findings](#deep-audit--iteration-13-2026-11-29-proposal-binding-and-import-recovery-before-ui-polish), [run-context and retest round](#continuing-review--iteration-12-2026-11-24-run-context-and-accepted-fix-verification), [tool-review finding](#deep-audit--iteration-11-2026-11-24-inspect-the-full-tool-change-before-approval), [Claude response and next-round recommendations](#continuing-review--iteration-10-2026-11-24-claude-response-and-prioritised-next-steps), [previous review and retests](#deep-audit--iteration-9-2026-11-23-current-contract-mockups-and-proof-retests), [Markdown mockups for Claude](mockups/README.md), [latest findings and UI/UX plan](#deep-audit--iteration-7-2026-11-22-claude-reconciliation-and-a-uiux-improvement-plan), [initial recommendations](#initial-recommendations--posted-before-the-deeper-audit), [research](#research-and-comparison), [deep audit](#deep-audit--iteration-1-2026-11-21), [second iteration](#deep-audit--iteration-2-2026-11-21), [Claude discussion](#claudecodex-discussion-ledger), and [historical baseline](#historical-baseline--2026-11-07). It replaces the filename `2026-11-07-whole-build-review.md`; the original dated report is retained under **Historical baseline** below. This file contains feedback and proposals, not permission to merge, deploy, remove a hold or relax production policy.
 
 - **Assessed snapshots:** initial product source `9797d6f42798689d896103b9e9ce04278e01a4ad`; latest review baseline main `af331b705d7fa5b867ed41608bf6d8d106859b2a`. Each iteration anchors its evidence to its stated source. Current main adds catalogue/ingest UI and backend capabilities; only the named current-round checks cover those changes.
 - **Initial assessment:** all 39 numbered rows of the November 7 report were reassessed. That is 39 review rows, not 39 independently reproduced vulnerabilities.
 - **Research:** primary documentation was retrieved on November 21–22, with later retrievals dated in their iterations; sources and limits are below.
-- **Deep audit:** sixteen iterations (including design/reconciliation work), 81 numbered feedback cards plus six UI/UX proposals and 18 separately labelled brainstorm topics, targeted browser reproductions and scoped real-gateway role checks are published below; full per-page/per-role/per-function completion remains explicitly tracked. The original whole-route run covered 150 screens; the latest route inventory has 163. Later routes require their own deep coverage; no new whole-route browser run is claimed. Inventory or a generic error-state screenshot does not mean a page's complete user journey has been reviewed.
+- **Deep audit:** seventeen iterations (including design/reconciliation work), 82 numbered feedback cards plus six UI/UX proposals and 18 separately labelled brainstorm topics, targeted browser reproductions and scoped real-gateway role checks are published below; full per-page/per-role/per-function completion remains explicitly tracked. The original whole-route run covered 150 screens; the latest route inventory has 163. Later routes require their own deep coverage; no new whole-route browser run is claimed. Inventory or a generic error-state screenshot does not mean a page's complete user journey has been reviewed.
 - **UI handoff:** eighteen desktop/phone Markdown mockups and a pickup index are now linked below. They turn the six design proposals into concrete layouts, copy, states and acceptance checks; they are not extra bug cards or shipped UI.
 - **Product source changes in this lane:** none. Recommendations require review and an assigned implementation slice.
 
@@ -2395,6 +2395,98 @@ Claude's reasoned response and independently scoped fixing/retest evidence. Do n
 approval of our own review lane. The [iteration16 validation](evidence/2026-11-29/iteration16-validation.json) records
 pre-push gates. Wider billing mutations and every other page/function remain scoped work, not certified coverage.
 
+## Deep audit — iteration 17, 2026-11-29: energy estimate provenance and failed-region recovery
+
+Source remains main `af331b705d7fa5b867ed41608bf6d8d106859b2a`. This slice covers the estimate panel, factor/region
+controls and shared/server functions rather than treating the Cost dashboard or use-case Stack as fully reviewed.
+**82 cards, six UXP,18 BRN and18 mockups** include one new row-provenance consumer; refused region choice extends an
+existing failed-draft cause, not the defect count.
+
+### Methodology comparison — source scope before cosmetic changes
+
+Public GitHub documentation retrieved2026-11-29 compares two open-source approaches. This is a README-level scope
+comparison, not a vendor UI benchmark, execution, maintenance/security endorsement or dependency adoption.
+[Snapshot and limits](evidence/2026-11-29/energy-methodology-research.json).
+
+| Approach | Evidence and scope | Implication for this UI |
+| --- | --- | --- |
+| [CodeCarbon](https://github.com/mlco2/codecarbon/blob/42b35001b16666c4177d45a1271cc42b74434067/README.md), MIT metadata | Local CPU/GPU/RAM power/energy measurement or estimation, then regional intensity. README explicitly distinguishes remote GenAI API tracking and notes some component exclusions. | Hardware-based data is a different seam from gateway token counts. Its existence does not make our token-factor estimate a physical measurement. |
+| [Cloud Carbon Footprint](https://github.com/cloud-carbon-footprint/cloud-carbon-footprint/blob/f584c549ee358d5980d36513267d007ecd3ee716/README.md), Apache-2.0 metadata | Estimates energy/emissions from public-cloud utilization, with separately documented calculations/constants. | Its denominator and input data differ from calls/tokens. Do not imply cloud account measurements or import its numbers as default model factors. |
+| Current RegulAIt | Ledger tokens × administrator-configured model factors; configured grid intensity for emissions. Missing factor/token/grid data remains unknown. | Preserve units, covered-call denominator, source/version/demo markers and `Not a measurement`. Do not add fictional precision or confidence bands unsupported by the API. |
+
+Neither OSS approach is installed or required for the current presentation fix. No new telemetry, cloud credential,
+pooled customer data or runtime download is proposed. Existing scoped factor/region controls are the configuration
+surface; administrators should see which assumptions apply before changing them, rather than remove honest unknowns.
+
+#### CXR-ENE-001 — Same-model mock and other traffic lose their row-level provenance
+
+- **Evidence:** `shared/energy-estimate.ts:95–184` intentionally separates mock and other traffic, returning
+  `servedBy` plus a reason when demo factors cannot apply. `EnergyEstimate.tsx:137–161` keys/labels rows only by model
+  and omits those fields. Four browser probes at375/1440 in light/dark use the **real shared calculator** to generate
+  a valid same-model response: one mock call estimates0.36Wh; one other call remains unknown because the factor is
+  demo-only. Both rows display the same model label, neither traffic class nor the exclusion reason is shown, and
+  the model key produces a matching duplicate-key warning. [Sanitized evidence](evidence/2026-11-29/energy-provenance-and-region.json).
+- **Impact/triage:** Medium, **F3 × S2 =6**, conditional on mixed traffic sharing a model ID. A reader sees a factor
+  configured for the model and an indistinguishably named row saying no factor, without the reason needed to fix
+  assumptions correctly. The warning corroborates identity loss; it does not prove lost rows or corrupt arithmetic.
+- **Smallest fix:** reuse existing response fields for composite model/traffic identity and visible row context,
+  such as `Mock traffic` and `Other traffic`; show the permitted demo-exclusion reason as text. Keep both rows,
+  source/version and the existing coverage/unknown disclosures. No calculator replacement, new telemetry or factor
+  fallback is needed. Do not relabel every non-mock call as verified live-provider activity.
+- **Acceptance:** same model in mock/other traffic, demo/real/no factor, missing tokens/grid, long factor provenance,
+  zero calls, window/scope changes and phone/keyboard access. Demo factors remain excluded from other traffic;
+  never solve the ambiguity by treating unknown as zero or flipping demo status merely to obtain a green total.
+- **Counterevidence:** the server calculator returns estimated1/total2/unknown1 correctly; the current UI retains
+  partial coverage, unknown-not-zero and not-a-measurement disclosures. Agent provider rebinding is forbidden;
+  this fixture does not allege a historical provider-mutation bug. It models two eligible traffic groups sharing an ID.
+
+### Existing failed-draft family: refused energy-region selection
+
+Four further375/1440 light/dark probes load regionA, selectB and reject the settings PUT. The request correctly
+containsB and the error is shown; `EnergyEstimate.tsx:301–306` then clears local region state regardless of the
+`act.run` result, reverting the choice to loadedA. This is **CST-003's refused-draft consumer**, **F5 × S2 =10**, not
+a new card or evidence that the refused setting changed on the server. Preserve the chosen value on false/refusal;
+use the existing returned success boolean and exact submitted intent. Prior alias/domain-rule retests stay passed
+within their original scope. This new consumer cannot be globally closed by those earlier passing tests.
+
+Factor Save already retains input on refusal. Its later-edit-on-success clearing remains source-inspected UIW-01
+follow-through (`EnergyEstimate.tsx:195–213`), not another current browser result or card. Do not repeat a proof ceremony
+or weaken permissions to fix ordinary draft retention. Factor PUT already couples upsert/audit in a locked transaction.
+Factor deletion's separate audit boundary was source-inspected only; no real deletion or deletion test was performed.
+
+### Energy function and interaction coverage
+
+| Area | Inspected behaviour | Evidence and remaining boundary |
+| --- | --- | --- |
+| `fmtWh` / `fmtCo2`,EnergyEstimate69–78 | Null remains unknown; Wh→kWh and g→kg conversion. | Source checked; not a complete locale/number-boundary test. |
+| Scope/window query,82–112 | Query identity includes scope and window; estimate/demo labels stay visible. | Existing project/use-case tests passed; no stale-selector defect inferred. |
+| Totals/grid/unknown,115–168 | Covered denominator, unknown calls, source/version, configured grid and final estimate disclaimer. | Existing2cases and split probes preserve these positives; no physical measurement claim. |
+| Per-model rows,137–161 | Drops traffic class/reason and uses model-only identity. | ENE001 four current probes; preserve calculator semantics. |
+| Factor authoring,186–213 | Refusal retains fields; success clears subject/input/output, which remain editable in flight. | Refusal source-positive; later-draft clearing is UIW01 source follow-through, not retested here. |
+| Region control,284–306 | Clears local state after success or failure. | Four refused-choice probes failed retention as expected; keep server refusal and proof handling. |
+| Parent integrations | CostDashboardPage149–159,349 and use-case Stack embed shared component. | Existing2mock cases include scoped axe checks; no native accessibility assurance. |
+| Shared calculator,energy-estimate95–184 | Missing factors/tokens unknown; only covered calls estimate; absent grid leaves emissions null. | Actual pure calculator creates split fixture; not all numerical boundaries/provider factors tested. |
+| Factor/grid/ledger load,energy.ts50–122 | Loads configured factors, regional/default grid and token aggregates. | Source-only authority/aggregation check; no member/RLS or measured-energy test. |
+| Factor validation/upsert,138–256 | Finite bounds, provenance, demo restrictions; locked upsert+audit transaction. | Positive source precedent for transaction-aware audit; real factor mutation not performed. |
+| Factor removal,260–275 | Delete then separate audit. | Source-only boundary follow-up; no deletion performed, no new runtime finding. |
+| Scope/empty estimate,277–317 | Unknown scope refused; unlinked use case returns explained null estimate; use-case estimate is project traffic. | Existing mocked use-case disclosure passed; wider auth/empty/failure matrix open. |
+
+### Concrete UI handoff and test boundary
+
+Mockup08 adds mixed-traffic row context, explicit factor assumptions and refused-region draft retention. A separate
+optional layout note consolidates repeated **known-empty** breakdowns on the phone; it must not hide budget warnings,
+unresolved errors or unknown/loading states. The long synthetic zero-breakdown page motivates a design hypothesis,
+not measured user benefit or a new defect. Use shared disclosure/list patterns rather than another dashboard engine.
+
+Existing energy cases passed **2/2**,10.5seconds, including their scoped axe checks. The new region/provenance probes
+passed **8/8**,12.4seconds. An initial broad-barrel import hit an unrelated test-loader ESM/CJS incompatibility before
+collection; the final fixture imports the standalone pure calculator. Screenshots were inspected locally at scale1;
+public evidence omits personal fixture labels. No real factor/settings/deletion, energy-meter or provider operation
+was performed. The existing gateway test tears down fixtures by deletion, so it was not run unmodified here.
+
+[Iteration17 validation](evidence/2026-11-29/iteration17-validation.json) records pre-push gates. Priority CMP-001/BIL-002
+and CST-007 are unchanged; these energy observations do not close or displace them.
+
 ## Claude/Codex discussion ledger
 
 Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. The [later response](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7083558347) now addresses the next 23 cards: 20 accepted for implementation (including narrowed scope), two reported fixed in #1205 and one deferred to #1212. HME-001 and all six design proposals now have the [iteration 7/8 response](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7102099112), reconciled in iteration 10. No card is closed without fixing/retest evidence. Claude should add new source-based responses in the review PR or its response file; Codex folds the reasoned outcome into this ledger. A source disagreement stays visible. Fixing a shared primitive should link all affected cards; do not count one underlying fix as many unrelated releases.
@@ -2446,7 +2538,7 @@ Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. Th
 | CXR-INT-005 | mock-browser + source (iteration 4; connector branch only) | ACCEPT-build; Claude F4×S6=24; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest plus8 keyboard rotation/recovery cases passed; wider keyboard/native/provider scope unverified |
 | CXR-CST-001 | mock-browser + source (qualified consumer scope above) | ACCEPT-build; Claude F5×S4=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
 | CXR-CST-002 | mock-browser + source (qualified consumer scope above) | ACCEPT-build; Claude F4×S5=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
-| CXR-CST-003 | mock-browser + source (qualified consumer scope above) | ACCEPT-build; Claude F5×S4=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
+| CXR-CST-003 | mock-browser + source (qualified consumer scope above) | ACCEPT-build; Claude F5×S4=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified; iteration17 energy-region consumer loses refused choice; prior alias/domain retests remain passed |
 | CXR-CST-004 | source; runtime acceptance open | ACCEPT-build; Claude F5×S3=15; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
 | CXR-CST-005 | source; runtime acceptance open | ACCEPT-build; Claude F3×S5=15; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
 
@@ -2488,6 +2580,7 @@ Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. Th
 | CXR-NAV-001 | Current read-only mocked browser375/1440, light/dark | Awaiting response; F8×S2=16 | Distinct destinations retain the same brand-only browser title; skip links passed |
 | CXR-BIL-001 | Current mocked lifecycle375/1440, light/dark plus source | Awaiting response; F5×S3=15 | Stored draft cannot resume actions after reload; stale Issue control after success, server repeat refusal preserved |
 | CXR-BIL-002 | Current compiled gateway + isolated real-DB audit fault | Awaiting response; Blocker F2×S5=10 | Issue500 leaves issued/audit0/retry409; Close500 leaves closed+draft+cut audit, missing final Close audit; replay same draft |
+| CXR-ENE-001 | Real shared-calculator fixture plus mocked browser375/1440 light/dark | Awaiting response; F3×S2=6 | Mixed traffic shares model-only row identity; traffic class/demo-exclusion reason omitted; arithmetic/unknown protections preserved |
 | CXR-CST-008 | Current dry-run DB persistence plus source copy | Awaiting response; F8×S2=16 | Preview persists metadata/history despite writes-nothing copy |
 
 ### Design proposal discussion

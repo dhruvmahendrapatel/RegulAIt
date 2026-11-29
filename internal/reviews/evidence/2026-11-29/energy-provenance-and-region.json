@@ -1,0 +1,168 @@
+{
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "new_finding": "CXR-ENE-001",
+  "existing_family_consumer": "CXR-CST-003: refused region choice lost",
+  "cases": [
+    {
+      "width": 1440,
+      "theme": "dark",
+      "scenario": "region",
+      "allApiMocked": true,
+      "allWritesMocked": true,
+      "nativeAssistiveTechnology": false,
+      "loadedRegion": "region-a",
+      "chosenRegion": "region-b",
+      "submittedChosenRegion": true,
+      "refusedChoiceRetained": false,
+      "selectionRevertedToLoadedRegion": true
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "scenario": "split",
+      "allApiMocked": true,
+      "allWritesMocked": true,
+      "nativeAssistiveTechnology": false,
+      "sharedEstimatorGeneratedResponse": true,
+      "splitTrafficClasses": [
+        "mock",
+        "not_mock"
+      ],
+      "sameVisibleModelForBothRows": true,
+      "trafficClassLabelsRendered": false,
+      "exclusionReasonRendered": false,
+      "duplicateKeyWarningCount": 1,
+      "callsTotal": 2,
+      "callsEstimated": 1,
+      "callsUnknown": 1,
+      "estimatedWh": 0.36,
+      "unknownNotZeroDisclosurePreserved": true
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "scenario": "region",
+      "allApiMocked": true,
+      "allWritesMocked": true,
+      "nativeAssistiveTechnology": false,
+      "loadedRegion": "region-a",
+      "chosenRegion": "region-b",
+      "submittedChosenRegion": true,
+      "refusedChoiceRetained": false,
+      "selectionRevertedToLoadedRegion": true
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "scenario": "split",
+      "allApiMocked": true,
+      "allWritesMocked": true,
+      "nativeAssistiveTechnology": false,
+      "sharedEstimatorGeneratedResponse": true,
+      "splitTrafficClasses": [
+        "mock",
+        "not_mock"
+      ],
+      "sameVisibleModelForBothRows": true,
+      "trafficClassLabelsRendered": false,
+      "exclusionReasonRendered": false,
+      "duplicateKeyWarningCount": 1,
+      "callsTotal": 2,
+      "callsEstimated": 1,
+      "callsUnknown": 1,
+      "estimatedWh": 0.36,
+      "unknownNotZeroDisclosurePreserved": true
+    },
+    {
+      "width": 375,
+      "theme": "dark",
+      "scenario": "region",
+      "allApiMocked": true,
+      "allWritesMocked": true,
+      "nativeAssistiveTechnology": false,
+      "loadedRegion": "region-a",
+      "chosenRegion": "region-b",
+      "submittedChosenRegion": true,
+      "refusedChoiceRetained": false,
+      "selectionRevertedToLoadedRegion": true
+    },
+    {
+      "width": 375,
+      "theme": "dark",
+      "scenario": "split",
+      "allApiMocked": true,
+      "allWritesMocked": true,
+      "nativeAssistiveTechnology": false,
+      "sharedEstimatorGeneratedResponse": true,
+      "splitTrafficClasses": [
+        "mock",
+        "not_mock"
+      ],
+      "sameVisibleModelForBothRows": true,
+      "trafficClassLabelsRendered": false,
+      "exclusionReasonRendered": false,
+      "duplicateKeyWarningCount": 1,
+      "callsTotal": 2,
+      "callsEstimated": 1,
+      "callsUnknown": 1,
+      "estimatedWh": 0.36,
+      "unknownNotZeroDisclosurePreserved": true
+    },
+    {
+      "width": 375,
+      "theme": "light",
+      "scenario": "region",
+      "allApiMocked": true,
+      "allWritesMocked": true,
+      "nativeAssistiveTechnology": false,
+      "loadedRegion": "region-a",
+      "chosenRegion": "region-b",
+      "submittedChosenRegion": true,
+      "refusedChoiceRetained": false,
+      "selectionRevertedToLoadedRegion": true
+    },
+    {
+      "width": 375,
+      "theme": "light",
+      "scenario": "split",
+      "allApiMocked": true,
+      "allWritesMocked": true,
+      "nativeAssistiveTechnology": false,
+      "sharedEstimatorGeneratedResponse": true,
+      "splitTrafficClasses": [
+        "mock",
+        "not_mock"
+      ],
+      "sameVisibleModelForBothRows": true,
+      "trafficClassLabelsRendered": false,
+      "exclusionReasonRendered": false,
+      "duplicateKeyWarningCount": 1,
+      "callsTotal": 2,
+      "callsEstimated": 1,
+      "callsUnknown": 1,
+      "estimatedWh": 0.36,
+      "unknownNotZeroDisclosurePreserved": true
+    }
+  ],
+  "probes": {
+    "passed": 8,
+    "failed": 0,
+    "skipped": 0,
+    "flaky": 0,
+    "duration_ms": 12357.770999999999
+  },
+  "existing_energy_cases": {
+    "passed": 2,
+    "duration_ms": 10507.319000000001,
+    "scope": "Estimate/coverage/unknown/source/demo disclosure; use-case scope note; existing axe checks"
+  },
+  "fixture_calculation": "Real shared estimateEnergy standalone module;1mock+1not_mock call for same model, demo factor0.3/0.6Wh per1k input/output,1000/100tokens each,0.36Wh estimated,1call unknown",
+  "harness_correction": "Initial barrel import hit unrelated ESM/CJS test-loader incompatibility before collection; standalone estimator module used for final8probes",
+  "limits": [
+    "All API outcomes/mutations mocked",
+    "Duplicate key warning is corroboration, not evidence of lost rows or arithmetic corruption",
+    "No actual energy measurement, provider/grid contact, factor mutation or deletion",
+    "No native-device/screen-reader test; existing axe checks are scoped"
+  ],
+  "probe_interpretation": "Passes demonstrate current row-provenance/refused-choice gaps; not acceptance passes for a fix"
+}

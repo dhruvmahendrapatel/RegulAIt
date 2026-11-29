@@ -1,0 +1,26 @@
+{
+  "retrieved_at": "2026-11-29T23:50:03.409419+00:00",
+  "kind": "Public GitHub README/metadata scope comparison; no dependency installed or vendor UI tested",
+  "approaches": [
+    {
+      "repository": "mlco2/codecarbon",
+      "commit": "42b35001b16666c4177d45a1271cc42b74434067",
+      "license_metadata": "MIT",
+      "readme_url": "https://github.com/mlco2/codecarbon/blob/42b35001b16666c4177d45a1271cc42b74434067/README.md",
+      "scope": "Local CPU/GPU/RAM power/energy measurement or estimation, then regional intensity; README excludes remote GenAI API tracking; some peripherals excluded"
+    },
+    {
+      "repository": "cloud-carbon-footprint/cloud-carbon-footprint",
+      "commit": "f584c549ee358d5980d36513267d007ecd3ee716",
+      "license_metadata": "Apache-2.0",
+      "readme_url": "https://github.com/cloud-carbon-footprint/cloud-carbon-footprint/blob/f584c549ee358d5980d36513267d007ecd3ee716/README.md",
+      "scope": "Public-cloud utilization energy/emissions estimation; methodology coefficients/constants are separate documented inputs"
+    }
+  ],
+  "decision": "Preserve RegulAIt token-factor estimate scope and honest provenance; neither approach is proof our API-token estimates are measured energy or a drop-in UI fix",
+  "limits": [
+    "README-level comparison, not execution or maintenance/security approval",
+    "Licenses are repository metadata, not a shipped dependency audit",
+    "No added telemetry, cloud credentials, library or runtime download"
+  ]
+}

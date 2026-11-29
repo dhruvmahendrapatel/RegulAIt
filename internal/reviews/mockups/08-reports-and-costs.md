@@ -199,3 +199,68 @@ Source components live under `apps/web/src/views/admin/cost/`; shared mutation g
 5. Refuse a mapping removal and preserve its reason; complete another and display returned reattribution counts.
 6. Test partial failure, committed-save/failed-refresh and uncertain timeout without duplicate mutations.
 7. Complete the same tasks at phone width and by keyboard; native screen-reader/provider delivery checks remain separate acceptance work.
+
+## Energy estimate follow-up — keep traffic provenance with each row
+
+Source baseline `af331b705d7fa5b867ed41608bf6d8d106859b2a`, 2026-11-29. CXR-ENE-001 and the energy-region
+consumer of CST-003 are reproduced in iteration17. The current shared calculator already carries the needed
+traffic-class and exclusion-reason facts; preserve its arithmetic and unknown/demo protections.
+
+```text
+Estimated energy and emissions                   Window [last30days]
+0.36 Wh — 1 of 2 calls estimated                  Emissions: unknown
+1 call is unknown, not zero.                     No grid intensity set.
+
+Model             Traffic          Energy      Factor and reason
+synthetic-model   Mock traffic     0.36 Wh     Demo factor · source/version
+synthetic-model   Other traffic    unknown     Demo factor excluded for this traffic
+
+Estimate from ledger tokens and configured factors. Not a measurement.
+```
+
+Use actual `servedBy`/reason fields, a composite row identity and the existing response's source/version. `Other
+traffic` does not claim the provider was independently verified. Keep the reason visible or in an existing accessible
+row disclosure, not only in a hover title or an off-screen column. On phone, stack model, traffic, estimate and reason
+in the same logical group. A duplicate-key fix alone does not explain why a configured demo factor cannot apply.
+
+Keep administrator-entered factor units explicit: Wh per1k input/output tokens and grid gCO2e/kWh are different
+quantities. No prefilled plausible factor, invented confidence interval, automatic demo-to-real conversion or new
+measurement claim. The existing coverage, unknown-model, demo and not-a-measurement text already works and must stay.
+
+### Region change and save recovery
+
+```text
+Saved deployment region: regionA
+Selected region: [regionB]
+The change was refused. Your selection is retained; the saved region is unchanged.
+[Save region]  [Discard this selection]
+```
+
+This is proposed recovery copy based on the actual refusal; it is not a new saved-region receipt API. Retain the
+chosen value when `act.run` returns false. On success reconcile the exact submitted intent with current settings;
+a response for an earlier choice must not clear later edits. Follow the existing proof/policy/refusal flow. Losing a
+local selection does not justify relaxing authentication or adding a second confirmation to every region choice.
+
+Factor Save already keeps fields on refusal. Its source-inspected later-draft clearing needs the shared
+acknowledgement-aware principle separately; do not claim the region fix closes every factor-edit state.
+
+### Optional density refinement, not another bug count
+
+The controlled phone fixture has several known-empty spend breakdowns before the energy panel. Consider one
+`No breakdown data in this result` summary with existing disclosures for those empty sections. Keep nonempty data,
+budget warnings and permitted recovery immediately discoverable. A failed, loading or unknown query must never be
+collapsed as known-empty. Do not hide unresolved attribution or fabricate zero to shorten the page. This is a design
+hypothesis from the synthetic fixture, not measured task-time improvement or a new independent finding.
+
+### Focused acceptance
+
+1. Same model in mock and other traffic keeps distinct row identity, coverage and demo-exclusion reason; no key warning.
+2. Real/demo/missing factor and missing-token/grid cases keep unknown values and source/version honest.
+3. Change window/scope and return through navigation; the displayed result belongs to its actual query identity.
+4. Refuse a region write, retain the selected value and preserve saved/current distinction; successful earlier writes do not clear later edits.
+5. Test pending/refused factor writes and later edits with the existing shared mutation/proof/draft patterns.
+6. Use375/768/1440, both themes, keyboard and long provenance. Existing scoped axe checks do not establish native screen-reader assurance.
+
+Methodology scope comparison: pinned CodeCarbon and Cloud Carbon Footprint research is in iteration17. Their local
+hardware/cloud-utilization inputs do not make a gateway token-factor estimate a physical measurement. No new library,
+cloud access, telemetry, factor mutation or deletion was added by this review.
