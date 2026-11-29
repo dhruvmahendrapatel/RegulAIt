@@ -2495,6 +2495,13 @@ export const modelRateLimits = pgTable(
     windowSeconds: integer("window_seconds").notNull(),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * ADR-0251 P-01b (migration model_rate_reservations): the moment this limit began counting reservation slots.
+     * Its window counts `usage_events` before this moment and `model_rate_reservations` from it, two sources that
+     * never overlap. Set when the limit is created, and reset to now() for every limit when an admin turns model
+     * rate limits back on (no slots are taken while enforcement is off, so the usage rows are counted until then).
+     */
+    slotsSince: timestamp("slots_since", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("model_rate_limits_agent_idx").on(t.agentId),
@@ -17383,6 +17390,32 @@ export const resourceRateReservations = pgTable(
       sql`CASE ${t.resourceType} WHEN 'connector' THEN ${t.connectorId} IS NOT NULL AND ${t.a2aAgentId} IS NULL WHEN 'a2a' THEN ${t.a2aAgentId} IS NOT NULL AND ${t.connectorId} IS NULL ELSE false END`,
     ),
   ],
+);
+/**
+ * ADR-0251 P-01b (lane N-GOV; migration model_rate_reservations) — HARD windows for model rate limits
+ * (`model_rate_limits`, ADR-0212). One row is one slot an allowed model dispatch took: written by the governed model
+ * gate in the same transaction as the recount, under a per-(user, model) advisory lock, only when a model rate limit
+ * binds the call, enforcement is on and the core's decision is allow. The windows count these rows from each limit's
+ * `slots_since` (the `usage_events` row is written after the provider replies), so dispatches decided at the same
+ * moment can no longer each see the same count.
+ *
+ * 3NF exception, deliberate: a slot is a point-in-time fact of its own (the counter the limit is enforced against),
+ * not a copy of the usage row, which remains the record of what the call cost. Rows older than the longest window
+ * (30 days) carry no information and are pruned by the reserving transaction.
+ */
+export const modelRateReservations = pgTable(
+  "model_rate_reservations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("model_rate_reservations_window_idx").on(t.userId, t.agentId, t.at)],
 );
 // ===== ADR-0322 (lane E7): opt-in vendor usage/cost pull ===================================================
 

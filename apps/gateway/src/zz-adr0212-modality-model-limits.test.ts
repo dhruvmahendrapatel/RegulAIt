@@ -396,7 +396,12 @@ describe("ADR-0212 (c): rate limits per model", () => {
   });
 
   it("turning enforcement on needs a settings_relax step-up and is audited", async () => {
+    const [{ before }] = (await db.execute(sql`select now() as before`)).rows as [{ before: Date | string }];
     await withProvenStepUp("PUT", "/v1/rules/model-rate-limits/enforcement", { enabled: true }, { modelRateLimitsEnabled: true });
+    // ADR-0251 P-01b: no slot was taken while it was off, so every limit counts its slots from the moment it went on
+    // (and the usage rows up to then)
+    const since = (await db.execute(sql`select bool_and(slots_since >= ${new Date(before).toISOString()}::timestamptz) as ok from model_rate_limits`)).rows[0] as { ok: boolean };
+    expect(since.ok).toBe(true);
     const list = await viaKey("GET", "/v1/rules/model-rate-limits");
     expect(list.json().enforcementEnabled).toBe(true);
     const [row] = await db
