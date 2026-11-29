@@ -66,6 +66,30 @@
  * ADR-0063 §3.2 calls the worst outcome. (The custody test already pins the
  * list against schema.ts; this check pins it against the actual database the
  * walk is about to modify.)
+ *
+ * ## Row-level security — the walk runs under the `migration` reason
+ *
+ * ADR-0234 FORCES row-level security on several tables the walk must rewrite
+ * (`users`, every `pm_connections` secret, `robot_secrets`). FORCE applies to
+ * the table owner too, so on any login that is not a superuser or BYPASSRLS
+ * the walk's unscoped reads would see ZERO rows there and report success while
+ * leaving those secrets under the old key (PENDING §0, ADR-0234 PM follow-ups).
+ * So every transaction the walk opens — the batches, the remaining-row count
+ * and its own audit rows — first sets `regulait.system_context = 'migration'`,
+ * the reason ADR-0234 reserves for "a later data step that touches rows of an
+ * RLS table" and that every RLS policy on a registry table admits. It is set
+ * transaction-locally (`set_config(..., true)`), never at session level, so it
+ * dies with the transaction. The walk keeps its own login (it needs UPDATE on
+ * every registry table and the information_schema view of them); it does not
+ * switch to `regulait_app` the way `withSystemContext` does.
+ *
+ * A reason is a promise the policies keep, not a proof. So before touching
+ * anything the walk also checks, on a login RLS applies to, that no
+ * RLS-protected registry table READS AS EMPTY while the catalogue says it
+ * holds rows (`pg_class.reltuples`, `pg_stat_user_tables.n_live_tup`). If one
+ * does, a policy is hiding rows from the walk, and it REFUSES (exit 1) rather
+ * than "complete" over secrets it never saw. Every audit row the walk writes
+ * records the reason and the login it ran as.
  */
 
 import type { FastifyInstance } from "fastify";
@@ -77,6 +101,7 @@ import {
   dataKeyState,
   desc,
   eq,
+  RLS_SYSTEM_SETTING,
   sql,
   type DataKeyReencryptionRunRow,
   type Db,
@@ -100,6 +125,40 @@ export const REENCRYPTION_RULE_IDS = {
 
 const NIL_USER = "00000000-0000-0000-0000-000000000000";
 const DEFAULT_BATCH_SIZE = 100;
+
+/** the ADR-0234 system reason every walk transaction runs under (see the
+ * module header): the one reserved for a data step over RLS tables, admitted by
+ * every policy on a CIPHERTEXT_COLUMNS table. Recorded in the walk's audit rows. */
+export const REENCRYPTION_RLS_REASON = "migration" as const;
+
+type WalkTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** open a transaction under REENCRYPTION_RLS_REASON, set transaction-locally so
+ * it dies with the COMMIT or ROLLBACK and never reaches the next borrower of
+ * the pooled connection */
+async function inMigrationScope<T>(db: Db, fn: (tx: WalkTx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_catalog.set_config(${RLS_SYSTEM_SETTING}, ${REENCRYPTION_RLS_REASON}, true)`);
+    return fn(tx);
+  });
+}
+
+/** the login the walk runs as — recorded in its audit evidence, and what
+ * decides whether RLS can hide rows from it at all */
+export interface WalkLogin {
+  role: string;
+  superuser: boolean;
+  bypassRls: boolean;
+}
+
+async function walkLogin(db: Db): Promise<WalkLogin> {
+  const res = await db.execute(sql`
+    SELECT current_user::text AS role, r.rolsuper AS superuser, r.rolbypassrls AS bypass
+    FROM pg_catalog.pg_roles r WHERE r.rolname = current_user
+  `);
+  const row = rowsOf(res)[0] ?? {};
+  return { role: String(row.role ?? "unknown"), superuser: row.superuser === true, bypassRls: row.bypass === true };
+}
 
 /** thrown by the test hook that simulates a kill mid-walk. Everything already
  * committed stays committed — that is the point of the simulation. */
@@ -190,33 +249,93 @@ export async function findCiphertextRegistryDrift(db: Db): Promise<string[]> {
   return drift.sort();
 }
 
+/**
+ * The fail-loud check (PENDING §0, ADR-0234 PM follow-ups): every registry
+ * table under row-level security that READS AS EMPTY to the walk, under its
+ * own reason, while the catalogue says it holds rows. A non-empty result means
+ * a policy is hiding rows the walk must rewrite, and the walk refuses.
+ *
+ * A superuser or BYPASSRLS login is never filtered by RLS, so nothing can be
+ * hidden from it and the check returns no table (a stale estimate on a really
+ * empty table must not block a walk that sees everything). The estimate is the
+ * statistics system's `n_live_tup` (outside RLS, moved by every committed
+ * insert and delete), or the planner's `reltuples` for a table with no
+ * statistics entry. An estimate can lag a commit by about a second; one that
+ * still says "rows" for a table whose rows were really deleted refuses too, by
+ * design (fail closed): `ANALYZE <table>` refreshes it.
+ */
+export async function findRlsHiddenTables(db: Db): Promise<Array<{ table: string; estimatedRows: number }>> {
+  const login = await walkLogin(db);
+  if (login.superuser || login.bypassRls) return [];
+  const tables = [...new Set(CIPHERTEXT_COLUMNS.map((c) => c.table))];
+  const res = await db.execute(sql`
+    SELECT c.relname AS table_name,
+           -- n_live_tup moves with every committed insert and delete; the planner's
+           -- reltuples only moves on ANALYZE, so it is the fallback for a table
+           -- the statistics system has no entry for (never touched since a reset)
+           COALESCE(s.n_live_tup, GREATEST(c.reltuples, 0))::bigint AS estimate
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+    LEFT JOIN pg_catalog.pg_stat_user_tables s ON s.relid = c.oid
+    WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity
+      AND c.relname IN (${sql.join(tables.map((t) => sql`${t}`), sql`, `)})
+  `);
+  const guarded = rowsOf(res).map((r) => ({
+    table: String(r.table_name),
+    estimatedRows: Number(r.estimate ?? 0),
+  }));
+  const hidden: Array<{ table: string; estimatedRows: number }> = [];
+  await inMigrationScope(db, async (tx) => {
+    for (const g of guarded) {
+      if (g.estimatedRows <= 0) continue;
+      // table names come from the CIPHERTEXT_COLUMNS constant, never from input
+      const seen = await tx.execute(sql.raw(`SELECT EXISTS (SELECT 1 FROM ${g.table}) AS any_row`));
+      if (rowsOf(seen)[0]?.any_row !== true) hidden.push(g);
+    }
+  });
+  return hidden.sort((a, b) => a.table.localeCompare(b.table));
+}
+
 /** rows whose stored marker is not the given fingerprint (legacy unmarked rows
  * count — they have not been settled by a walk under this key). */
 async function countRowsNotUnder(db: Db, fingerprintBody: string): Promise<number> {
-  let total = 0;
-  for (const c of CIPHERTEXT_COLUMNS) {
-    const res = await db.execute(
-      sql.raw(
-        `SELECT count(*)::int AS n FROM ${c.table} WHERE ${c.column} IS NOT NULL ` +
-          `AND split_part(${c.column}, '.', 4) <> '${fingerprintBody}'`,
-      ),
-    );
-    total += Number(rowsOf(res)[0]?.n ?? 0);
-  }
-  return total;
+  return inMigrationScope(db, async (tx) => {
+    let total = 0;
+    for (const c of CIPHERTEXT_COLUMNS) {
+      const res = await tx.execute(
+        sql.raw(
+          `SELECT count(*)::int AS n FROM ${c.table} WHERE ${c.column} IS NOT NULL ` +
+            `AND split_part(${c.column}, '.', 4) <> '${fingerprintBody}'`,
+        ),
+      );
+      total += Number(rowsOf(res)[0]?.n ?? 0);
+    }
+    return total;
+  });
 }
 
-async function audit(db: Db, ruleId: string, reason: string, detail: Record<string, unknown>): Promise<void> {
-  await db.insert(auditLog).values({
-    userId: NIL_USER,
-    objectType: "data_key",
-    objectId: null,
-    detail: { subsystem: "data-key-reencryption", ...detail },
-    effect: "allow",
-    ruleId,
-    ruleChain: [],
-    reason,
-  });
+/** the walk's audit rows: written under the same reason as the walk (audit_log
+ * is itself under forced RLS), and every row records that reason and the login,
+ * so the evidence says how the walk could see the rows it claims to have walked */
+async function audit(
+  db: Db,
+  login: WalkLogin,
+  ruleId: string,
+  reason: string,
+  detail: Record<string, unknown>,
+): Promise<void> {
+  await inMigrationScope(db, (tx) =>
+    tx.insert(auditLog).values({
+      userId: NIL_USER,
+      objectType: "data_key",
+      objectId: null,
+      detail: { subsystem: "data-key-reencryption", ...detail, rlsReason: REENCRYPTION_RLS_REASON, login },
+      effect: "allow",
+      ruleId,
+      ruleChain: [],
+      reason,
+    }),
+  );
 }
 
 /**
@@ -267,6 +386,23 @@ export async function runReencryptionWalk(db: Db, opts: ReencryptWalkOptions): P
     };
   }
 
+  // -- 2b. fail loudly if RLS hides rows the walk must rewrite -----------
+  const hidden = await findRlsHiddenTables(db);
+  if (hidden.length > 0) {
+    return {
+      kind: "refused",
+      reason:
+        `REFUSING TO WALK: ${hidden.length} table(s) under row-level security read as EMPTY to this ` +
+        `login under the '${REENCRYPTION_RLS_REASON}' reason, but the catalogue says they hold rows:\n  - ` +
+        hidden.map((h) => `${h.table} (about ${h.estimatedRows} row(s))`).join("\n  - ") +
+        `\nA policy is hiding rows the walk must rewrite, so it would leave them under the old key and ` +
+        `still report success. Check that every policy on these tables admits '${REENCRYPTION_RLS_REASON}' ` +
+        `(ADR-0234), or run the walk on the owner or a superuser login. If the rows were really deleted, ` +
+        `run ANALYZE on the table to refresh the estimate.`,
+    };
+  }
+  const login = await walkLogin(db);
+
   // -- 3. resume, refuse a conflicting run, or start fresh ---------------
   const [pending] = await db
     .select()
@@ -291,7 +427,7 @@ export async function runReencryptionWalk(db: Db, opts: ReencryptWalkOptions): P
   if (pending) {
     run = pending;
     resumed = true;
-    await audit(db, REENCRYPTION_RULE_IDS.resumed, `re-encryption walk ${fpOld} -> ${fpNew} RESUMED (run ${run.id})`, {
+    await audit(db, login, REENCRYPTION_RULE_IDS.resumed, `re-encryption walk ${fpOld} -> ${fpNew} RESUMED (run ${run.id})`, {
       runId: run.id, from: fpOld, to: fpNew,
     });
     log(`resuming unfinished walk ${run.id} (${fpOld} -> ${fpNew})`);
@@ -324,7 +460,7 @@ export async function runReencryptionWalk(db: Db, opts: ReencryptWalkOptions): P
     await db.insert(dataKeyReencryptionProgress).values(
       CIPHERTEXT_COLUMNS.map((c) => ({ runId: run.id, tableName: c.table, columnName: c.column })),
     );
-    await audit(db, REENCRYPTION_RULE_IDS.started, `re-encryption walk ${fpOld} -> ${fpNew} STARTED (run ${run.id})`, {
+    await audit(db, login, REENCRYPTION_RULE_IDS.started, `re-encryption walk ${fpOld} -> ${fpNew} STARTED (run ${run.id})`, {
       runId: run.id, from: fpOld, to: fpNew, batchSize, columns: CIPHERTEXT_COLUMNS.length,
     });
     log(`starting walk ${run.id} (${fpOld} -> ${fpNew}), ${CIPHERTEXT_COLUMNS.length} columns, batches of ${batchSize}`);
@@ -352,7 +488,9 @@ export async function runReencryptionWalk(db: Db, opts: ReencryptWalkOptions): P
       // One batch = one transaction. The SELECT ... FOR UPDATE pins the rows
       // against a concurrent credential edit; the watermark advance commits
       // with the rewrites or not at all.
-      const finished = await db.transaction(async (tx) => {
+      // inMigrationScope: under forced RLS an unscoped SELECT here would read
+      // zero rows of `users`, `pm_connections` or `robot_secrets` (module header)
+      const finished = await inMigrationScope(db, async (tx) => {
         // ADR-0175 A7: a re-encryption rewrites ciphertext, not the secret —
         // tell migration 0142's `regulait_stamp_secret_set` trigger so the
         // credential's "last set" date stays the date a human set it
@@ -474,6 +612,7 @@ export async function runReencryptionWalk(db: Db, opts: ReencryptWalkOptions): P
   );
   await audit(
     db,
+    login,
     REENCRYPTION_RULE_IDS.completed,
     `re-encryption walk ${fpOld} -> ${fpNew} finished: ${status}. ` +
       `${totals.reencrypted} row(s) re-encrypted, ${totals.alreadyCurrent} already current, ` +

@@ -411,3 +411,50 @@ the new key; conceivable from a rogue `psql`) after the watermark has passed tha
 missed until a later walk. §4's "refusal of concurrent writes" clause was deliberately narrowed
 to this: the gateway process cannot produce old-key writes, and the walk is idempotently
 re-runnable, which is the honest remedy.
+
+## Amendment (2026-11-29, lane N-REENC) — the walk runs under the RLS `migration` reason and fails loudly on a hidden table
+
+**Why.** [ADR-0234](0234-postgres-row-level-security.md) forces row-level security on three tables the walk
+must rewrite: `users` (TOTP secrets), `pm_connections` (three secret columns) and `robot_secrets`. `FORCE`
+applies to the table owner too, so the walk's unscoped statements saw every row only on a superuser or
+BYPASSRLS login. On any other login they read zero rows there, and the walk reported `completed` while leaving
+those secrets under the old key (PENDING §0, "ADR-0234 PM batch follow-ups", from the #828 re-review).
+
+**Decision.**
+
+1. **Every transaction the walk opens runs under the `migration` reason**: the batches, the remaining-row count
+   behind `nothing_to_do`, and its own audit rows (`audit_log` is under forced RLS too). The reason is set with
+   `set_config('regulait.system_context', 'migration', true)`, transaction-local, so it never reaches the next
+   borrower of a pooled connection. `migration` is the reason ADR-0234 reserves for a data step over RLS tables,
+   and every policy on a `CIPHERTEXT_COLUMNS` table admits it. No new reason was added: a dedicated
+   key-rotation reason would admit exactly the same rows on exactly the same tables, and would have to be added to
+   every policy and to `regulait_rls_system_reason()` in a migration. The walk keeps its own login (it needs UPDATE
+   on every registry table and the `information_schema` view of them). It does not switch to `regulait_app` the
+   way `withSystemContext` does, and `migration` stays outside `RlsCallerSystemReason`, so no request path can
+   enter it.
+2. **It fails loudly when a table it must rewrite reads as empty.** Before it creates or resumes a run, on a login
+   that RLS applies to (not a superuser, not BYPASSRLS), the walk checks every RLS-protected registry table under
+   its reason. If one reads as EMPTY while the statistics system says it holds rows (`pg_stat_user_tables.n_live_tup`,
+   or the planner's `reltuples` for a table with no statistics entry; both are outside RLS), a policy is hiding rows
+   from it. The walk then **refuses** with the table names, exits 1, and touches nothing. A table that is really
+   empty reads as empty with an estimate of zero and is not a refusal. A stale estimate on a table whose rows were
+   all deleted refuses too, by design (fail closed). The message says to run `ANALYZE` on that table.
+3. **The audit evidence records the reason and the login.** The `started`, `resumed` and `completed` rows carry
+   `detail.rlsReason = "migration"` and `detail.login = { role, superuser, bypassRls }`, so the evidence shows how
+   the walk could see the rows it claims to have walked. They hold fingerprints only, never key material.
+
+**Honest limits.** The estimate is a statistic, not a count. It lags a commit by about a second, and a statistics
+reset leaves a table with no entry until it is next written to, which falls back to `reltuples` (−1, read as zero,
+on a never-analysed table). So the empty check backs up the reason; it does not replace it. The reason is the
+control, and the check catches a policy that does not honour it. The superuser and BYPASSRLS logins skip the check
+because RLS cannot hide anything from them.
+
+**Proved by** four tests in `data-key-reencrypt.test.ts` that run as a `NOSUPERUSER NOBYPASSRLS` login on the file's
+own scratch database: without a reason that login sees none of the PM rows; the walk re-encrypts them anyway (both
+directions) and records the reason and login; a `RESTRICTIVE USING (false)` policy on `pm_connections` makes it refuse
+with no run and byte-identical ciphertext; and a really empty table does not refuse. Non-vacuity: removing the
+`set_config` reddens the re-encryption test, and disabling the refusal reddens the fail-loud test.
+
+**Where it lives**: `apps/gateway/src/data-key-reencrypt.ts` (`inMigrationScope`, `findRlsHiddenTables`,
+`REENCRYPTION_RLS_REASON`); `apps/gateway/src/reencrypt.ts` (exit code 1 documented); `packages/db/src/rls.ts` (the
+`migration` reason's comment names this caller). There is no migration.
