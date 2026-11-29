@@ -161,13 +161,18 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
 - **Lane E31 emits through `decisionlog.Emitter` (ADR-0350 §7).** Command, file and package decisions use emitter
   `command-rules` and the action kinds `command`, `file_read`, `file_write` and `package`. No second audit path.
 
-- **Move the four older engines onto engine-runner's shared helpers (ADR-0242 L4.4, #874 review).** garak, spikee,
-  modelscan and promptfoo each still carry their own job-directory exchange (`jobDirRunId`, staging to live, the cancel
-  poll, release, reconcile) in `src/exchange.ts`, and garak and spikee their own worker self-test in `src/selftest.ts`.
-  Replace them with `@regulait/engine-runner`'s `JobExchange` and worker self-test helpers (`workerSelfTestSchema`,
-  `observeWorkerSandbox`, `writeWorkerSelfTestFile`, `readWorkerSelfTest`, `workerSelfTestFresh`,
-  `workerIsolationFailures`), keeping each engine's done-file schema, job files and switches in its package. Note the
-  shared `release` also removes the run's results directory, which none of the four copies does today (decide per engine whether its worker or the runner owns that removal).
+- **Move garak and spikee onto engine-runner's shared helpers (ADR-0242 L4.4, #874 review; lane N-ENG1).** modelscan and
+  promptfoo are done (N-ENG2): their `src/exchange.ts` now wraps `JobExchange`, and their self-tests reuse
+  `workerEgressSchema` and `workerSelfTestFresh`. garak and spikee still carry their own job-directory exchange
+  (`jobDirRunId`, staging to live, the cancel poll, release, reconcile) in `src/exchange.ts`, and their own worker
+  self-test in `src/selftest.ts`. Replace them with `JobExchange` and the worker self-test helpers
+  (`workerSelfTestSchema`, `observeWorkerSandbox`, `writeWorkerSelfTestFile`, `readWorkerSelfTest`,
+  `workerSelfTestFresh`, `workerIsolationFailures`), keeping each engine's done-file schema, job files and switches in
+  its package. The shared `release` also removes the run's results directory (modelscan and promptfoo now let the
+  runner own that removal, since the task bridge writes `results/` as the runner).
+- **modelscan and promptfoo self-tests keep their own report shapes (ADR-0242 L4.4 follow-up).** Their reports differ
+  from the shared `workerSelfTestSchema` (no `usageDataEnv` or `runnerCredentialVisible`; promptfoo adds a `credential`
+  block), so moving them is a report and image change, not a refactor. Left as they are; decide if it is worth it.
 
 - **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** MCP tool results (`decodeMcpBlobs`),
   browser-extension uploads and endpoint hooks reuse `readEmbeddedLabels` and `decideLabels` unchanged; only the

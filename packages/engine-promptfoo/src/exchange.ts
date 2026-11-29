@@ -28,14 +28,12 @@
  * another path. The worker enforces the run's deadline itself; the runner gives up a grace period
  * after it and the run reads as timed out (never clean).
  */
-import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { JobExchange } from "@regulait/engine-runner";
 import { promptfooJobSchema, REFUSAL_CODE, type PromptfooExecutor, type PromptfooJob, type PromptfooJobOutcome } from "./job.js";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const RESULTS_FILE = "results.json";
 export const DONE_FILE = "done.json";
@@ -54,76 +52,45 @@ type Done = z.infer<typeof doneSchema>;
 /** the worker's done file (worker.ts writes it) */
 export type PromptfooWorkerDone = Done;
 
-async function writeAtomic(file: string, content: string): Promise<void> {
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  await writeFile(tmp, content, { mode: 0o640 });
-  await rename(tmp, file);
-}
-
-async function sha256OfFile(file: string): Promise<string> {
-  const h = createHash("sha256");
-  for await (const chunk of createReadStream(file)) h.update(chunk as Buffer);
-  return h.digest("hex");
-}
-
-/** a job directory's run id: `<uuid>` (published) or `<uuid>.staging` (being written); else null */
-export function jobDirRunId(name: string): string | null {
-  const m = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\.staging)?$/.exec(name);
-  return m ? m[1]! : null;
-}
-
 const NOTHING: PromptfooJobOutcome = { refused: null, generateExitCode: null, generated: false, evalExitCode: null, aborted: false, results: null };
 
-/** the RUNNER's side: publish a job, wait for its done file, hand back the results' path */
+/**
+ * the RUNNER's side: publish a job, wait for its done file, hand back the results' path. ADR-0242 L4.4: the
+ * job-directory mechanics (staging to live, the cancel file, the poll, release, reconcile) are engine-runner's shared
+ * `JobExchange`; this class keeps promptfoo's own parts: the job file, the done-file schema and how the answer is read.
+ */
 export class ExchangePromptfooExecutor implements PromptfooExecutor {
+  private readonly jobs: JobExchange;
   constructor(
-    private readonly jobsRoot: string,
+    jobsRoot: string,
     private readonly resultsRoot: string,
-    private readonly opts: { pollMs?: number; graceMs?: number; cancelGraceMs?: number } = {},
-  ) {}
-  private staging(runId: string) {
-    return path.join(this.jobsRoot, `${runId}.staging`);
+    opts: { pollMs?: number; graceMs?: number; cancelGraceMs?: number } = {},
+  ) {
+    this.jobs = new JobExchange(jobsRoot, resultsRoot, { ...opts, doneFile: DONE_FILE });
   }
   async execute(job: PromptfooJob, ctx: { signal: AbortSignal; progress: (p: number) => void }): Promise<PromptfooJobOutcome> {
     promptfooJobSchema.parse(job);
     if (ctx.signal.aborted) return { ...NOTHING, aborted: true };
     // nothing of any other run stays in the exchange (a runner that crashed mid-run left it there)
     await this.reconcile(job.runId);
-    await this.release(job.runId);
-    const dir = this.staging(job.runId);
-    await mkdir(dir, { mode: 0o750 });
-    await writeFile(path.join(dir, "job.json"), JSON.stringify(job), { mode: 0o640 });
-    const live = path.join(this.jobsRoot, job.runId);
-    await rename(dir, live);
-    const poll = this.opts.pollMs ?? 250;
-    const giveUpAt = Date.parse(job.deadlineAt) + (this.opts.graceMs ?? 15_000);
-    const donePath = path.join(this.resultsRoot, job.runId, DONE_FILE);
-    let cancelSentAt: number | null = null;
-    for (;;) {
-      if (existsSync(donePath)) return this.collect(job.runId, donePath);
-      if (ctx.signal.aborted && cancelSentAt === null) {
-        await writeFile(path.join(live, "cancel"), "", { mode: 0o640 }).catch(() => undefined);
-        cancelSentAt = Date.now();
-      }
-      if (cancelSentAt !== null && Date.now() - cancelSentAt > (this.opts.cancelGraceMs ?? 5000)) return { ...NOTHING, aborted: true };
-      if (Date.now() > giveUpAt) {
-        await writeFile(path.join(live, "cancel"), "", { mode: 0o640 }).catch(() => undefined);
-        return { ...NOTHING, aborted: true };
-      }
-      await new Promise((r) => setTimeout(r, poll));
-    }
+    // the run's own deadline (the shared exchange waits its grace past it, then cancels and reads nothing)
+    const timeoutMs = Math.max(0, Date.parse(job.deadlineAt) - Date.now());
+    const end = await this.jobs.run({ runId: job.runId, files: { "job.json": JSON.stringify(job) }, timeoutMs }, ctx.signal);
+    if (end === "done") return this.collect(job.runId);
+    // cancelled or past the deadline: the worker's answer, if any, is not read
+    return { ...NOTHING, aborted: true };
   }
-  private async collect(runId: string, donePath: string): Promise<PromptfooJobOutcome> {
+  private async collect(runId: string): Promise<PromptfooJobOutcome> {
     let done: Done;
     try {
-      const parsed = doneSchema.safeParse(JSON.parse(await readFile(donePath, "utf8")));
+      const parsed = doneSchema.safeParse(JSON.parse(await readFile(path.join(this.jobs.resultsDir(runId), DONE_FILE), "utf8")));
       // an answer the runner cannot read decides nothing: generation "failed", every reading not run
       if (!parsed.success) return { ...NOTHING };
       done = parsed.data;
     } catch {
       return { ...NOTHING };
     }
-    const resultsPath = path.join(this.resultsRoot, runId, RESULTS_FILE);
+    const resultsPath = path.join(this.jobs.resultsDir(runId), RESULTS_FILE);
     return {
       refused: done.refused,
       generateExitCode: done.generateExitCode,
@@ -134,22 +101,13 @@ export class ExchangePromptfooExecutor implements PromptfooExecutor {
       results: done.resultsSha256 !== null && existsSync(resultsPath) ? { path: resultsPath, sha256: done.resultsSha256 } : null,
     };
   }
-  async release(runId: string): Promise<void> {
-    if (!UUID.test(runId)) return;
-    await rm(this.staging(runId), { recursive: true, force: true });
-    await rm(path.join(this.jobsRoot, runId), { recursive: true, force: true });
+  /** remove everything of this run (its staging and live job, and its results: the shared exchange's release) */
+  release(runId: string): Promise<void> {
+    return this.jobs.release(runId);
   }
-  /** drop every published or staging job that is not `keepRunId`'s (the worker then drops their results) */
-  async reconcile(keepRunId: string | null): Promise<string[]> {
-    const removed: string[] = [];
-    for (const name of await readdir(this.jobsRoot).catch(() => [] as string[])) {
-      const runId = jobDirRunId(name);
-      if (runId !== null && runId !== keepRunId) {
-        await rm(path.join(this.jobsRoot, name), { recursive: true, force: true });
-        removed.push(name);
-      }
-    }
-    return removed;
+  /** drop every job (published or staging) and result that is not `keepRunId`'s */
+  reconcile(keepRunId: string | null): Promise<string[]> {
+    return this.jobs.reconcile(keepRunId);
   }
 }
 

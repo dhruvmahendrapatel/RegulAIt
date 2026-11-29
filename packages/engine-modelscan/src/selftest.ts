@@ -16,7 +16,7 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { probeEgress, type EgressProbeOptions, type EgressProbeResult } from "@regulait/engine-runner";
+import { probeEgress, workerEgressSchema, workerSelfTestFresh, type EgressProbeOptions, type EgressProbeResult } from "@regulait/engine-runner";
 import { isPublicAddress, MODELSCAN_ENGINE_VERSION, sandboxRuntimeObservationSchema, type SandboxRuntimeObservation } from "@regulait/shared";
 
 export const SCANNER_SELF_TEST_FILE = ".scanner-selftest.json";
@@ -29,15 +29,7 @@ const reportSchema = z
   .object({
     at: z.string().datetime(),
     modelscanVersion: z.string().max(64),
-    egress: z
-      .object({
-        host: z.string().max(253),
-        dnsResolved: z.boolean(),
-        connected: z.boolean(),
-        address: z.string().max(45).nullable(),
-        addressConnected: z.boolean(),
-      })
-      .strict(),
+    egress: workerEgressSchema,
     // ADR-0190 decision 10 (I5): the runtime the scanner observed from inside its sandbox (recorded, never decisive)
     runtime: sandboxRuntimeObservationSchema.optional(),
   })
@@ -69,8 +61,7 @@ export async function judgeScannerSelfTest(resultsRoot: string, now = new Date()
     return { isolated: false, failures: ["scanner_report_missing"] };
   }
   const failures: string[] = [];
-  const age = now.getTime() - Date.parse(report.at);
-  if (!(age >= -300_000 && age <= SCANNER_SELF_TEST_MAX_AGE_MS)) failures.push("scanner_report_stale");
+  if (!workerSelfTestFresh(report, now)) failures.push("scanner_report_stale");
   if (report.modelscanVersion !== MODELSCAN_ENGINE_VERSION) failures.push("scanner_version_mismatch");
   if (report.egress.dnsResolved) failures.push("scanner_dns_resolved");
   if (report.egress.connected) failures.push("scanner_connected");
