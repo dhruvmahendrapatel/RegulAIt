@@ -169,9 +169,10 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
   `workerIsolationFailures`), keeping each engine's done-file schema, job files and switches in its package. Note the
   shared `release` also removes the run's results directory, which none of the four copies does today (decide per engine whether its worker or the runner owns that removal).
 
-- **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** MCP tool results (`decodeMcpBlobs`),
-  browser-extension uploads and endpoint hooks reuse `readEmbeddedLabels` and `decideLabels` unchanged; only the
-  model-dispatch path is gated today. Also a Google Workspace (Drive labels) `LabelProvider`, and the screen for the four
+- **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** Browser-extension uploads and endpoint
+  hooks reuse `readEmbeddedLabels` and `decideLabels` unchanged; the model-dispatch path and MCP results are gated today
+  (MCP: ADR-0363 amendment 6-10). On MCP, still open: the `MSIP_Labels` header of a `message/rfc822` text resource, and
+  the label's compliance guardrail floor (only its PII floor applies). Also a Google Workspace (Drive labels) `LabelProvider`, and the screen for the four
   `/v1/sensitivity-labels` routes (#453).
 
 - **E44 follow-up (ADR-0363 slice 2): classifiers on the browser and endpoint rules, and redaction.** Customer
