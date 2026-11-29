@@ -491,3 +491,42 @@ Closes review #715 finding 4 ("no admin routes yet"). `apps/gateway/src/resource
 - **Tests.** `zz-adr0251-resource-rule-routes.test.ts` (admin only; create, list, export, tighten, loosen and delete
   with the step-up refusal naming the exact change; every refusal reason; the core loads what the routes wrote and
   stops loading a deleted limit); `resource-rules.test.ts` (the rate-limit loosening predicate and the request shapes).
+
+### P-01b: hard windows for model rate limits (2026-11-29, lane N-GOV)
+
+Closes the model half of PENDING P-01b ("Not in this slice" of slice 3): concurrent dispatches can no longer overrun a
+model rate limit (`model_rate_limits`, ADR-0212). The MCP tool path's `rate_limits` stay soft under concurrency, the
+remaining half of P-01b.
+
+- **A slot per allowed dispatch, taken under a lock.** `governedModelGate` loads the binding model limits once
+  (`bindingModelRateLimits`; none while enforcement is off). When the composed decision is allow,
+  `reserveModelRateSlot` runs one transaction: `pg_advisory_xact_lock` on (user, model), the window count (its own
+  statement, so its READ COMMITTED snapshot is taken after the lock), then, if no limit is exhausted, one
+  `model_rate_reservations` row. A model limit always names its model, so the key is per model, not per type. An
+  exhausted limit answers ADR-0212's 429 `model_rate_limited` with its audit row, unchanged.
+- **Order of answers unchanged.** A call that would be held or refused anyway counts its window without the lock
+  (`checkModelRateLimit`) before the hold or refusal, so the rate limit still answers first and a call over its limit
+  is never put to an approver. A held or refused call takes no slot. The slot is taken before any consent is spent, so
+  a 429 there leaves every consent unspent; a call refused at the consent replay gives its slot back
+  (`releaseModelRateSlot`; a slot that cannot be removed stays counted, the stricter reading). A later gate in the
+  dispatch core (virtual key, model policy) can still refuse a call that took a slot: an over-count, never an under-count.
+- **What a window counts.** For each limit, two sources that never overlap: `usage_events` agent rows dated before the
+  limit's new `slots_since`, plus the slots from it. `slots_since` is set when a limit is created, and existing limits
+  take the time the migration runs, so the calls already in a window still count after the upgrade. No slot is taken
+  while enforcement is off, so turning it back on resets `slots_since` to now for every limit, in the same transaction
+  as the switch. A dispatch decided just before a limit's `slots_since` whose usage row lands just after is the one case
+  neither source sees; it is bounded by the calls in flight at that moment. Each source is read up to `maxCalls` rows,
+  so a count costs O(maxCalls) and a refusal reports at most `maxCalls/maxCalls`.
+- **Data.** Migration `model_rate_reservations` (pending): the table (FKs to users and agents, cascade), the index
+  (user, agent, at), and `model_rate_limits.slots_since`. Rows older than the longest window (30 days) are pruned by
+  the reserving statement. Not RLS-scoped yet, like `resource_rate_reservations`; it joins the ADR-0234 batches.
+- **Latency, measured** (`REGULAIT_BENCH=1`, local Postgres 16, warm, 2,000 iterations after 200 warm-up, four runs,
+  `governedModelGate`): no model limit p95 3.7 to 4.3 ms; five binding limits on an allowed dispatch that reserves p95
+  8.9 to 10.0 ms, so the gate adds +4.9 to +6.3 ms at p95. That figure includes the window count the gate already paid
+  before this change. On the same machine main's connector bench measured 20 to 30 per cent above slice 3's figures. The
+  bench asserts an added-p95 budget of 8 ms.
+- **Tests.** `zz-adr0251-model-core.test.ts`: twenty concurrent dispatches against a limit of five allow exactly five
+  and take exactly five slots (twelve got through with the lock removed); another user is untouched; a call no limit
+  binds takes no slot, yet its usage row counts against a limit added later; a refused call, a held call and a call
+  while enforcement is off take no slot; a slot outside the window does not count. `zz-adr0212-modality-model-limits.test.ts`:
+  turning enforcement on resets `slots_since`.

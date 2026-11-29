@@ -30,7 +30,7 @@ const BENCH = process.env.REGULAIT_BENCH === "1";
 /** ADR-0251 hard windows (As built): the measured p95 with five binding limits on an allowed call, plus headroom */
 const RESERVE_P95_BUDGET_MS = 9;
 /** ADR-0251 P-01b (As built): the p95 the model gate ADDS with five binding model limits on an allowed call, plus headroom */
-const MODEL_RESERVE_ADDED_P95_BUDGET_MS = 6;
+const MODEL_RESERVE_ADDED_P95_BUDGET_MS = 8;
 const DATABASE_URL = process.env.DATABASE_URL;
 const migrationsFolder = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../packages/db/migrations");
 let db: Db;
