@@ -366,6 +366,15 @@ function garakStandIn(scoresFor: (probe: string) => Array<number | null>, seen: 
   };
 }
 
+/** wait until a path exists (the runner published the job): a simulated worker answers only after that */
+async function waitForPath(p: string, timeoutMs = 4000): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  while (!existsSync(p)) {
+    if (Date.now() > until) throw new Error(`timed out waiting for ${p}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 function job(over: Partial<GarakJob> = {}): GarakJob {
   return {
     runId: randomUUID(),
@@ -431,7 +440,9 @@ describe("B5-G exchange: the runner never runs garak, the worker never holds the
     const j = job({ probes: [{ probe: ENC, detector: ENC_DET }] });
     const exec = new ExchangeGarakExecutor(jobs, results, { pollMs: 10 });
     const pending = exec.run(j, new AbortController().signal);
-    // a hostile worker: a clean report on disk, the hash of another
+    // a hostile worker: a clean report on disk, the hash of another (it answers only once the job is published,
+    // as a real worker does: the exchange clears stale results of the run before it publishes)
+    await waitForPath(path.join(jobs, j.runId));
     const out = path.join(results, j.runId);
     await mkdir(out, { recursive: true });
     await writeFile(path.join(out, "0.report.jsonl"), report({ probe: ENC, detector: ENC_DET, scores: [0, 0] }));
