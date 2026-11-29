@@ -49,3 +49,36 @@ ALTER TABLE "a2a_agents" ADD CONSTRAINT "a2a_agents_pending_card_size_check" CHE
 ALTER TABLE "a2a_agents" ADD CONSTRAINT "a2a_agents_ard_identifier_check" CHECK ("ard_identifier" IS NULL OR char_length("ard_identifier") BETWEEN 1 AND 512);
 --> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "a2a_agents_gateway_ard_uq" ON "a2a_agents" ("gateway_connection_id", "ard_identifier");
+--> statement-breakpoint
+-- 4. `a2a_agent_skill_acceptances` (ADR-0231 §2, owner decision on #1174): when an accepted pending card ADDED a skill.
+--    A whole-agent grant older than that acceptance does not cover the skill; a fresh grant does. Any authenticated
+--    principal may READ it, because the governed call reads it as the caller and a hidden row would let an older
+--    whole-agent grant through (fail open); only an admin (or a migration) writes it.
+CREATE TABLE IF NOT EXISTS "a2a_agent_skill_acceptances" (
+  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+  "agent_id" uuid NOT NULL REFERENCES "a2a_agents"("id") ON DELETE CASCADE,
+  "skill_id" text NOT NULL,
+  "accepted_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "accepted_by" uuid REFERENCES "users"("id") ON DELETE SET NULL,
+  CONSTRAINT "a2a_agent_skill_acceptances_skill_check" CHECK (char_length("skill_id") BETWEEN 1 AND 128)
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "a2a_agent_skill_acceptances_uq" ON "a2a_agent_skill_acceptances" ("agent_id", "skill_id");
+--> statement-breakpoint
+ALTER TABLE "a2a_agent_skill_acceptances" ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "a2a_agent_skill_acceptances" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+DROP POLICY IF EXISTS a2a_agent_skill_acceptances_select ON "a2a_agent_skill_acceptances";
+--> statement-breakpoint
+CREATE POLICY a2a_agent_skill_acceptances_select ON "a2a_agent_skill_acceptances" FOR SELECT USING (
+  (SELECT regulait_rls_is_admin())
+  OR (SELECT regulait_rls_system_reason()) = ANY (ARRAY['system_task', 'migration'])
+  OR (SELECT regulait_rls_user_id()) IS NOT NULL
+);
+--> statement-breakpoint
+DROP POLICY IF EXISTS a2a_agent_skill_acceptances_write ON "a2a_agent_skill_acceptances";
+--> statement-breakpoint
+CREATE POLICY a2a_agent_skill_acceptances_write ON "a2a_agent_skill_acceptances" FOR ALL
+  USING ((SELECT regulait_rls_is_admin()) OR (SELECT regulait_rls_system_reason()) = 'migration')
+  WITH CHECK ((SELECT regulait_rls_is_admin()) OR (SELECT regulait_rls_system_reason()) = 'migration');

@@ -19492,6 +19492,32 @@ export const a2aGatewayConnections = pgTable(
 );
 export type A2aGatewayConnectionRow = typeof a2aGatewayConnections.$inferSelect;
 
+/**
+ * ADR-0231 §2 ("new skills are not callable until someone is granted them"): when an admin accepted a pending card that
+ * ADDED a skill. A whole-agent grant (`skill_id` null) covers only the skills the agent had when the grant was made, so a
+ * whole-agent grant older than a skill's acceptance does not reach that skill; a fresh grant does. A skill with no row
+ * here was on the card the agent was registered with. One row per (agent, skill): accepting the same skill again after
+ * it was removed moves `accepted_at` forward. Written only by the accept route in `a2a-gateway.ts`, in the transaction
+ * that makes the card the stored one.
+ */
+export const a2aAgentSkillAcceptances = pgTable(
+  "a2a_agent_skill_acceptances",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => a2aAgents.id, { onDelete: "cascade" }),
+    skillId: text("skill_id").notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+    acceptedBy: uuid("accepted_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    uniqueIndex("a2a_agent_skill_acceptances_uq").on(t.agentId, t.skillId),
+    check("a2a_agent_skill_acceptances_skill_check", sql`char_length(${t.skillId}) BETWEEN 1 AND 128`),
+  ],
+);
+export type A2aAgentSkillAcceptanceRow = typeof a2aAgentSkillAcceptances.$inferSelect;
+
 // ---------------------------------------------------------------------------
 // ADR-0327 addendum (lane E12, migration `decision_tables`) — business-authored decision tables. A table is bound to one
 // AI step (agent + span name, the rule-step suggestion key) and compiles to the same exact-match rule

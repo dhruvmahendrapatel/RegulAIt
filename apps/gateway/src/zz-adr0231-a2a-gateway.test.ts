@@ -25,7 +25,7 @@ import { AgentCard, Role, type Message } from "@a2a-js/sdk";
 import { AgentEvent, DefaultRequestHandler, InMemoryTaskStore, type AgentExecutor } from "@a2a-js/sdk/server";
 import { UserBuilder } from "@a2a-js/sdk/server/express";
 import { legacyRestRouter } from "@a2a-js/sdk/compat/v0_3/server/express";
-import { a2aAgents, a2aGatewayConnections, and, auditLog, createDb, desc, eq, inArray, ORG_SETTINGS_ID, orgSettings, runMigrations, type Db } from "@regulait/db";
+import { a2aAgentSkillAcceptances, a2aAgents, a2aGatewayConnections, and, auditLog, createDb, desc, eq, inArray, ORG_SETTINGS_ID, orgSettings, runMigrations, type Db } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { A2A_RULE_IDS } from "./a2a.js";
 import { A2A_GATEWAY_RULE_IDS, clearGatewayTokenCacheForTest, parseArdManifest, PENDING_CARD_TRANSITIONS, pendingCardNext } from "./a2a-gateway.js";
@@ -370,6 +370,9 @@ describe("B3: refresh holds a changed card for review", () => {
 
   it("accepting a widening card is a step-up; the new skill still needs a grant", async () => {
     const id = await agentId();
+    // a whole-agent grant made BEFORE the acceptance (ADR-0231 §2: it covers only the skills the agent had then)
+    const older = await req("POST", `/v1/a2a/agents/${id}/grants`, { userId });
+    expect(older.statusCode, older.body).toBe(201);
     const asked = await req("POST", `/v1/a2a/agents/${id}/pending-card/accept`, undefined, adminKey);
     expect(asked.statusCode, asked.body).toBe(403);
     expect(asked.json()).toMatchObject({ error: "step_up_required", actionKind: "settings_relax" });
@@ -378,9 +381,22 @@ describe("B3: refresh holds a changed card for review", () => {
     expect(ok.json().pendingCard).toBeNull();
     expect(ok.json().skills.map((s: { id: string }) => s.id)).toEqual(["status", "approve"]);
     expect((await lastAudit(A2A_GATEWAY_RULE_IDS.cardAccepted, id))?.detail).toMatchObject({ relaxation: true });
-    // the person holds grants for `status` and `echo` only
-    expect((await call("approve")).statusCode).toBe(403);
+    // the person holds grants for `status` and `echo`, and a whole-agent grant older than `approve`'s acceptance
+    const [accepted] = await db.select().from(a2aAgentSkillAcceptances).where(eq(a2aAgentSkillAcceptances.agentId, id));
+    expect(accepted).toMatchObject({ skillId: "approve" });
+    const before = gw.seen.length;
+    const refused = await call("approve");
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(gw.seen.length).toBe(before);
     expect((await call("status")).statusCode).toBe(200);
+
+    // a fresh whole-agent grant, made after the acceptance, reaches the new skill
+    expect((await req("DELETE", `/v1/a2a/agents/${id}/grants/${older.json().id as string}`)).statusCode).toBe(204);
+    const fresh = await req("POST", `/v1/a2a/agents/${id}/grants`, { userId });
+    expect(fresh.statusCode, fresh.body).toBe(201);
+    const allowed = await call("approve");
+    expect(allowed.statusCode, allowed.body).toBe(200);
+    expect((await req("DELETE", `/v1/a2a/agents/${id}/grants/${fresh.json().id as string}`)).statusCode).toBe(204);
   });
 
   it("rejecting keeps the stored card; a narrowing-only accept needs no step-up", async () => {

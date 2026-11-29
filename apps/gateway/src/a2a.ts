@@ -58,6 +58,7 @@ import {
   a2aAgentGrants,
   a2aAgentRevocations,
   a2aAgentRoleGrants,
+  a2aAgentSkillAcceptances,
   a2aAgents,
   a2aGatewayConnections,
   and,
@@ -371,14 +372,19 @@ async function fetchCard(db: Db, url: string, allowPrivateRanges: boolean | null
  * (direct or IdP-group origin, ADR-0038), and not at all for an agent their role-derived access was revoked on. A role
  * grant row carries the person's own id here: the kernel matches on it, and it never widens past the role's grant.
  */
-export async function a2aGrantsFor(db: Db, agentId: string, userId: string): Promise<Array<{ id: string; userId: string; agentId: string; skillId: string | null; source: "direct" | "role" }>> {
-  const [direct, viaRoles, revoked] = await Promise.all([
+export async function a2aGrantsFor(
+  db: Db,
+  agentId: string,
+  userId: string,
+  skillId: string | null = null,
+): Promise<Array<{ id: string; userId: string; agentId: string; skillId: string | null; source: "direct" | "role" }>> {
+  const [direct, viaRoles, revoked, accepted] = await Promise.all([
     db
-      .select({ id: a2aAgentGrants.id, skillId: a2aAgentGrants.skillId })
+      .select({ id: a2aAgentGrants.id, skillId: a2aAgentGrants.skillId, createdAt: a2aAgentGrants.createdAt })
       .from(a2aAgentGrants)
       .where(and(eq(a2aAgentGrants.agentId, agentId), eq(a2aAgentGrants.userId, userId))),
     db
-      .selectDistinct({ id: a2aAgentRoleGrants.id, skillId: a2aAgentRoleGrants.skillId })
+      .selectDistinct({ id: a2aAgentRoleGrants.id, skillId: a2aAgentRoleGrants.skillId, createdAt: a2aAgentRoleGrants.createdAt })
       .from(a2aAgentRoleGrants)
       .innerJoin(roleAssignments, eq(roleAssignments.roleId, a2aAgentRoleGrants.roleId))
       .where(and(eq(a2aAgentRoleGrants.agentId, agentId), eq(roleAssignments.userId, userId))),
@@ -387,10 +393,21 @@ export async function a2aGrantsFor(db: Db, agentId: string, userId: string): Pro
       .from(a2aAgentRevocations)
       .where(and(eq(a2aAgentRevocations.agentId, agentId), eq(a2aAgentRevocations.userId, userId)))
       .limit(1),
+    skillId === null
+      ? Promise.resolve([] as Array<{ acceptedAt: Date }>)
+      : db
+          .select({ acceptedAt: a2aAgentSkillAcceptances.acceptedAt })
+          .from(a2aAgentSkillAcceptances)
+          .where(and(eq(a2aAgentSkillAcceptances.agentId, agentId), eq(a2aAgentSkillAcceptances.skillId, skillId)))
+          .limit(1),
   ]);
+  // ADR-0231 §2: a skill an accepted card change ADDED is not reached by a whole-agent grant made before that
+  // acceptance; it needs a fresh grant (whole-agent or for that skill). Skill-scoped grants are unaffected.
+  const acceptedAt = accepted[0]?.acceptedAt ?? null;
+  const covers = (g: { skillId: string | null; createdAt: Date }) => !(acceptedAt && g.skillId === null && g.createdAt < acceptedAt);
   return [
-    ...direct.map((g) => ({ id: g.id, userId, agentId, skillId: g.skillId, source: "direct" as const })),
-    ...(revoked.length ? [] : viaRoles.map((g) => ({ id: g.id, userId, agentId, skillId: g.skillId, source: "role" as const }))),
+    ...direct.filter(covers).map((g) => ({ id: g.id, userId, agentId, skillId: g.skillId, source: "direct" as const })),
+    ...(revoked.length ? [] : viaRoles.filter(covers).map((g) => ({ id: g.id, userId, agentId, skillId: g.skillId, source: "role" as const }))),
   ];
 }
 
@@ -503,7 +520,7 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
   let grantId: string | null = null;
   let grantSource: "direct" | "role" | null = null;
   try {
-    const [grants, dial, literacy] = await Promise.all([a2aGrantsFor(db, agent.id, args.userId), loadExecutionDial(db), literacySlot(db, args.userId)]);
+    const [grants, dial, literacy] = await Promise.all([a2aGrantsFor(db, agent.id, args.userId, skillId), loadExecutionDial(db), literacySlot(db, args.userId)]);
     const entitlement = evaluateA2a({
       userId: args.userId,
       execution: { ...postureOf(dial.mode, null), approverUserId: dial.approverUserId, ...literacy },

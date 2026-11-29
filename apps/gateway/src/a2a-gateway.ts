@@ -34,7 +34,7 @@ import { z } from "zod";
 import * as oauth from "oauth4webapi";
 import { AgentCard } from "@a2a-js/sdk";
 import { DefaultAgentCardResolver } from "@a2a-js/sdk/client";
-import { a2aAgentCredentials, a2aAgents, a2aGatewayConnections, and, asc, auditLog, eq, type A2aGatewayConnectionRow, type Db } from "@regulait/db";
+import { a2aAgentCredentials, a2aAgentSkillAcceptances, a2aAgents, a2aGatewayConnections, and, asc, auditLog, eq, sql, type A2aGatewayConnectionRow, type Db } from "@regulait/db";
 import { createGuardedFetch, EGRESS_REDIRECT_REASON, egressRedirectRefused, egressRefusal, egressResponseTooLarge } from "./egress-guard.js";
 import { checkMcpServerUrl, loadMcpEgressPosture } from "./mcp-egress.js";
 import { loadOrgSettings } from "./org-settings.js";
@@ -623,7 +623,16 @@ export function registerA2aGatewayRoutes(app: FastifyInstance, db: Db, opts: { d
         .where(and(eq(a2aAgents.id, agentId), pendingSha === null ? eq(a2aAgents.id, agentId) : eq(a2aAgents.pendingCardRawSha256, pendingSha)))
         .returning();
       if (!updated) return null;
-      await audit(tx as unknown as Db, req, "a2a_agent", agentId, A2A_GATEWAY_RULE_IDS.cardAccepted, "allow", `Remote agent '${agent.name}': the changed card was accepted${diff.widens ? " (it widens what the agent offers; new skills still need a grant)" : ""}`, {
+      // ADR-0231 §2: a skill this acceptance ADDS is not reached by a whole-agent grant made before now. The database
+      // clock, as for a grant's created_at, so the two compare on one clock.
+      const acceptedAt = sql`now()`;
+      for (const skillId of diff.skillsAdded) {
+        await tx
+          .insert(a2aAgentSkillAcceptances)
+          .values({ agentId, skillId, acceptedAt, acceptedBy: req.authCtx.userId ?? null })
+          .onConflictDoUpdate({ target: [a2aAgentSkillAcceptances.agentId, a2aAgentSkillAcceptances.skillId], set: { acceptedAt, acceptedBy: req.authCtx.userId ?? null } });
+      }
+      await audit(tx as unknown as Db, req, "a2a_agent", agentId, A2A_GATEWAY_RULE_IDS.cardAccepted, "allow", `Remote agent '${agent.name}': the changed card was accepted${diff.widens ? " (it widens what the agent offers; a new skill needs a grant made after this acceptance)" : ""}`, {
         phase: "accept",
         diff,
         cardRawSha256: pendingSha,

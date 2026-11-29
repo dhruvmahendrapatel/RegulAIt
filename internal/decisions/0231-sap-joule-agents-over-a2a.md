@@ -389,11 +389,15 @@ ships it.
   - Rejecting keeps the stored card. A later refresh that sees the same card holds it again.
   - An agent gone from the catalogue is turned off, never deleted.
   - The manual card refresh of an imported agent is refused, because the gateway refresh owns it.
+  - **New skills need a grant (§2), owner decision 2026-11-29 on #1174.** Accepting a card that adds a skill records
+    it in `a2a_agent_skill_acceptances` (agent, skill, accepted_at, accepted_by), in the same transaction. A
+    whole-agent grant covers only the skills the agent had when the grant was made: one older than a skill's
+    acceptance does not reach it, and a fresh grant (whole-agent or for that skill) does. Skill-scoped grants are
+    unaffected. The table has forced RLS: any authenticated principal may read it (the governed call reads it as
+    the caller, and a hidden row would let an older grant through), and only an admin writes it.
 - **Deviations for the reviewer:**
   - There is no `a2a_agents.provider` column. The provider belongs to the connection, so it is joined rather than
     copied (3NF, ADR-0200 addendum).
-  - A whole-agent grant covers a skill accepted later. Skill-scoped grants do not. §2 says new skills need a grant
-    first. Here the stepped-up acceptance is the decision point, and it is audited as a relaxation.
   - Client authentication is `client_secret_basic` only. mTLS and a jwt-bearer client assertion arrive with B2.
 - **Unverified until B0:** SAP's exact ARD path and the media type it gives its cards. The import accepts any `type`
   that names `a2a` or `agent-card`.
