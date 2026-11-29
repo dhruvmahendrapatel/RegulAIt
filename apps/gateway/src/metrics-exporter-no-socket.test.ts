@@ -29,6 +29,22 @@ describe("B-OTEL: the Prometheus exporter opens no socket", () => {
     expect(text).toContain("surface=\"mcp_tool\"");
     expect(listen).not.toHaveBeenCalled();
   });
+
+  it("OTEL_EXPORTER_PROMETHEUS_HOST/PORT cannot widen it: still no server.listen call", async () => {
+    const listen = vi.spyOn(net.Server.prototype, "listen");
+    vi.stubEnv("OTEL_EXPORTER_PROMETHEUS_HOST", "0.0.0.0");
+    vi.stubEnv("OTEL_EXPORTER_PROMETHEUS_PORT", "9464");
+    try {
+      resetMetricReadersForTest();
+      expect(prometheusReaderRegistered()).toBe(true);
+      recordDecision({ surface: "mcp_tool", effect: "allow" });
+      expect(await scrapeMetricsText()).toContain("surface=\"mcp_tool\"");
+      expect(listen).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      resetMetricReadersForTest();
+    }
+  });
 });
 
 describe("B-OTEL: our own listener keeps the loopback default", () => {
