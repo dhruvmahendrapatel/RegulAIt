@@ -210,3 +210,48 @@ distinguished, via a `hasOwnProperty` check rather than a `!== undefined` check.
 - **29 e2e tests** (`group-role-mapping.test.ts`) covering all three sources, both fail-safe
   branches, the never-remove-a-direct-assignment invariant, revocation-beats-mapping, the
   additive-only ceiling, mapping deletion, and the two isAdmin proofs.
+
+## Amendment — 2026-11-29: the OIDC groups overage (lane N-OIDC; PILOT_READINESS G0-3, PENDING §0 E11-6)
+
+**The gap.** Microsoft Entra ID leaves the `groups` claim out of a JWT once a user is in more than 200 groups and
+sends an overage marker instead (`_claim_names: { groups: "src1" }` plus `_claim_sources`, or `hasgroups: true` from
+the implicit flow). §2's table read that token as "claim absent, no signal", so a user's earlier group-derived roles
+survived every later login although the IdP had asserted a membership we no longer saw.
+
+**The decision.** An overage is a new row in §2's table, and it fails closed:
+
+| what the identity event carries | interpretation | effect |
+| --- | --- | --- |
+| the configured claim is absent **and** an overage marker names it | membership asserted, too large to list | resolved from the documented source; **reconciles to exactly that set** |
+| the same, but the source can't be used or doesn't answer cleanly | membership unknown | **reconciles to zero** group-derived roles, audited `oidc-groups-overage-unresolved` |
+| the claim is present beside a marker | authoritative membership | the claim wins; the marker is ignored |
+
+- **The documented source** is Microsoft Graph: `POST https://graph.microsoft.com/v1.0/me/getMemberObjects`,
+  `{"securityEnabledOnly": true}`, with the access token from the same code exchange. Entra's access-token claims
+  reference says the `_claim_sources` URL is a legacy Azure AD Graph URL that services should not rely on, so it is
+  never fetched (it is also token-named egress we would not choose). `me/getMemberObjects` needs only the delegated
+  `User.Read`, the least privilege Graph lists for the signed-in user's memberships; the login adds `User.Read` to
+  its scope for an Entra tenant provider with a `groupsClaim`, and for no other provider.
+- **Security groups only.** Under-granting is the safe direction: a mapping on a distribution list grants nothing at
+  overage. `getMemberObjects` is transitive, as Entra's `groups` claim is.
+- **Issuer rule.** Only a token whose validated `iss` is a global-cloud Entra v2.0 tenant issuer with a matching
+  `tid` (the ADR-0326 `xms_edov` rule). Any other issuer with a marker has no documented source here and fails
+  closed. National clouds are not mapped yet; they fail closed too.
+- **Egress.** The call goes through `createGuardedFetch` (ADR-0034/0043): `graph.microsoft.com` must be on the
+  default-deny egress allow-list, DNS is pinned, redirects are refused, the body is bounded at 1 MiB and the call
+  times out at 5 s. Not allow-listed means fail closed, never a bypass.
+- **Why fail closed, when §2 fails toward current state.** §2 protects against an IdP that *drops* the claim, which
+  says nothing. An overage marker says something: the user is in groups we can't see. Keeping yesterday's roles would
+  trust a set we can't check. The sign-in itself still succeeds; only `origin = 'group'` rows are removed, so direct
+  assignments and revocations are untouched. The access token is held for the one call and never stored or logged.
+
+**Open source first (ADR-0176).** openid-client (already used) has no distributed-claims support in v6, and its v5
+helper fetched the `_claim_sources` URL that Microsoft says not to rely on. The Microsoft Graph SDK and MSAL would add
+a dependency (and a second HTTP stack outside the guarded transport) for one POST. Neither fits, so the call is a few
+lines on the existing guarded fetch.
+
+**What shipped.** `apps/gateway/src/oidc-groups-overage.ts` (detection, scope, resolver), the OIDC callback in
+`auth.ts`, 13 unit tests (`oidc-groups-overage.test.ts`: marker detection, scope, Graph request shape, and each
+fail-closed reason including default-deny egress, a private-range answer, a redirect, a malformed and an over-bound
+body) and 2 e2e tests in `group-role-mapping.test.ts` (an unresolvable overage strips group roles and keeps a direct
+role, with both audit rows; a present claim beside a marker wins). Operator steps: `docs/deployment/ENTRA_ID.md` §4.
