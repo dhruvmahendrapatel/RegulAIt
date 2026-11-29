@@ -1,0 +1,40 @@
+{
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "existing_suite": {
+    "file": "designer-audit-log.mock.spec.ts",
+    "passed": 5,
+    "failed": 0,
+    "skipped": 0,
+    "flaky": 0,
+    "duration_ms": 16753.265
+  },
+  "recheck_probes": [
+    {
+      "width": 1440,
+      "verificationReadAttempts": 2,
+      "previousSuccessfulReportRetained": true,
+      "latestFailureInline": true,
+      "boundedRangeDisclosed": true,
+      "previousResultLabelVisible": false,
+      "actualChainOrSignatureVerified": false,
+      "classification": "Design provenance clarification; no broken-chain acceptance or security bypass claim"
+    },
+    {
+      "width": 375,
+      "verificationReadAttempts": 2,
+      "previousSuccessfulReportRetained": true,
+      "latestFailureInline": true,
+      "boundedRangeDisclosed": true,
+      "previousResultLabelVisible": false,
+      "actualChainOrSignatureVerified": false,
+      "classification": "Design provenance clarification; no broken-chain acceptance or security bypass claim"
+    }
+  ],
+  "recheck_probe_duration_seconds": 5.8,
+  "interpretation": "Prior successful bounded result persists beside current error without previous-result wording; design provenance clarification only",
+  "limits": [
+    "No real hash/signature/anchor verification",
+    "No pruning/export of real evidence",
+    "No security verdict or new numbered defect"
+  ]
+}

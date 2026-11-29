@@ -1,0 +1,128 @@
+{
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "cases": [
+    {
+      "width": 1440,
+      "theme": "dark",
+      "outcome": "refused",
+      "initialTabsToPicker": 35,
+      "keyboardInputsOnly": true,
+      "usedLocatorFocusOrPointer": false,
+      "storedBaseOverridePreserved": true,
+      "refusedDraftRetained": true,
+      "successfulSecretFieldCleared": null,
+      "allWritesMocked": true,
+      "nativeDeviceOrScreenReader": false
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "outcome": "saved",
+      "initialTabsToPicker": 35,
+      "keyboardInputsOnly": true,
+      "usedLocatorFocusOrPointer": false,
+      "storedBaseOverridePreserved": true,
+      "refusedDraftRetained": null,
+      "successfulSecretFieldCleared": true,
+      "allWritesMocked": true,
+      "nativeDeviceOrScreenReader": false
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "outcome": "refused",
+      "initialTabsToPicker": 35,
+      "keyboardInputsOnly": true,
+      "usedLocatorFocusOrPointer": false,
+      "storedBaseOverridePreserved": true,
+      "refusedDraftRetained": true,
+      "successfulSecretFieldCleared": null,
+      "allWritesMocked": true,
+      "nativeDeviceOrScreenReader": false
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "outcome": "saved",
+      "initialTabsToPicker": 35,
+      "keyboardInputsOnly": true,
+      "usedLocatorFocusOrPointer": false,
+      "storedBaseOverridePreserved": true,
+      "refusedDraftRetained": null,
+      "successfulSecretFieldCleared": true,
+      "allWritesMocked": true,
+      "nativeDeviceOrScreenReader": false
+    },
+    {
+      "width": 375,
+      "theme": "dark",
+      "outcome": "refused",
+      "initialTabsToPicker": 19,
+      "keyboardInputsOnly": true,
+      "usedLocatorFocusOrPointer": false,
+      "storedBaseOverridePreserved": true,
+      "refusedDraftRetained": true,
+      "successfulSecretFieldCleared": null,
+      "allWritesMocked": true,
+      "nativeDeviceOrScreenReader": false
+    },
+    {
+      "width": 375,
+      "theme": "dark",
+      "outcome": "saved",
+      "initialTabsToPicker": 19,
+      "keyboardInputsOnly": true,
+      "usedLocatorFocusOrPointer": false,
+      "storedBaseOverridePreserved": true,
+      "refusedDraftRetained": null,
+      "successfulSecretFieldCleared": true,
+      "allWritesMocked": true,
+      "nativeDeviceOrScreenReader": false
+    },
+    {
+      "width": 375,
+      "theme": "light",
+      "outcome": "refused",
+      "initialTabsToPicker": 19,
+      "keyboardInputsOnly": true,
+      "usedLocatorFocusOrPointer": false,
+      "storedBaseOverridePreserved": true,
+      "refusedDraftRetained": true,
+      "successfulSecretFieldCleared": null,
+      "allWritesMocked": true,
+      "nativeDeviceOrScreenReader": false
+    },
+    {
+      "width": 375,
+      "theme": "light",
+      "outcome": "saved",
+      "initialTabsToPicker": 19,
+      "keyboardInputsOnly": true,
+      "usedLocatorFocusOrPointer": false,
+      "storedBaseOverridePreserved": true,
+      "refusedDraftRetained": null,
+      "successfulSecretFieldCleared": true,
+      "allWritesMocked": true,
+      "nativeDeviceOrScreenReader": false
+    }
+  ],
+  "passed": 8,
+  "failed": 0,
+  "skipped": 0,
+  "flaky": 0,
+  "duration_ms": 14846.595000000001,
+  "scope": "Keyboard-only navigation and input from page load through one token-only rotation/refused-save, at two widths/two themes",
+  "input_methods": [
+    "Tab",
+    "Home",
+    "ArrowDown",
+    "typing",
+    "Enter"
+  ],
+  "pointer_or_locator_focus_used": false,
+  "limits": [
+    "Mocked server and writes",
+    "Not keyboard coverage of every entitlement/remove/JSON-adapter case",
+    "No real proof/native device/provider/assistive technology"
+  ]
+}

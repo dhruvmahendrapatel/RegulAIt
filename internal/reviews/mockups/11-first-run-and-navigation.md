@@ -181,3 +181,19 @@ Protected writes still require their existing server-side validation, step-up, a
 Research basis: the main review's existing NN/g task recognition/status principles, GOV.UK task-list/progressive
 disclosure guidance and WCAG accessible navigation/authentication requirements. Existing setup components are the
 implementation approach; no dependency or vendor code is proposed and no measured usability gain is claimed.
+
+## Shared page identity follow-up (2026-11-29)
+
+```text
+Browser tabs:   Home | regulAIt       Connectors | regulAIt
+Page content:   existing generic destination title and current authorised content
+Keyboard:       [Skip to main content] → existing main#rgMain
+```
+
+CXR-NAV-001 confirms the current browser title remains brand-only on both tested destinations. Reuse shared route/page
+identity to set a generic purpose label. Do not copy personalised greetings or private record names into titles.
+The existing skip link passed in both widths/themes; keep it, mobile inert/focus return and menu shortcuts. A title
+fix does not justify a second router, head library or unconditional focus jump. Check internal/direct navigation,
+Back/Forward and delayed/refused routes without stale title updates. No native screen-reader result is claimed.
+
+Research: [W3C Page Titled](https://www.w3.org/WAI/WCAG22/Understanding/page-titled.html), retrieved2026-11-29.

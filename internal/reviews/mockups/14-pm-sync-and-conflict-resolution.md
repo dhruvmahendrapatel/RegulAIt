@@ -193,3 +193,21 @@ Changing field-source policy or runtime transitions requires the assigned backen
    no measured usability gain is claimed by these wireframes.
 
 This design pass inspects source only. It performs no actual sync, mirror, adoption, external state transition or deletion.
+
+## 2026-11-29 failure-explanation follow-up
+
+CXR-PM-002 reproduces a current live-read failure whose reason exists only in a non-focusable title attribute at
+375/1440. Use safe visible text or the existing keyboard-accessible `InfoButton`/`Badge info` for the permitted
+explanation, preserving recorded versus live state and server visibility. Prefer a failure label over an unsupported
+claim of network unreachability. No actual PM contact or native assistive-device result is claimed.
+
+```text
+Recorded PM state: In progress       Live read failed
+The latest live state could not be read. Recorded state remains shown.
+[Read live from the tool]  [Failure details]
+```
+
+Use the existing read action; do not relabel it Sync or promise it repairs a provider. Failure details must use an
+existing accessible disclosure with a descriptive name, safe permitted content and return focus. The read action's
+existing scope/pending behaviour still applies. Do not display a guessed cause, fabricated last-success time or
+raw provider payload. Announce the completed failure once without moving keyboard focus.

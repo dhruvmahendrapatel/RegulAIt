@@ -174,3 +174,31 @@ separate despite the shared word “import”. A cost export cannot create users
 
 These are proposed acceptance checks. The isolated fault probe establishes one current failure path, not production
 incidence, complete import/security coverage or a measured usability gain.
+
+## Follow-up: roster preview copy (2026-11-29 source inspection)
+
+Reuse the preview layout, but describe this consumer accurately:
+
+```text
+Roster preview complete
+No account mappings or cost centres changed. An audit record was retained.
+[Review proposed changes]  [Apply changes]  [Choose another file]
+```
+
+These buttons represent existing review/apply/file actions, not a new frozen-plan guarantee. The roster dry-run
+route writes its planned audit entry; it does not create the cost-preview planned batch. Preserve that audit without
+adding proof friction to preview. Apply keeps its existing authority and refusal checks. This is CST-008's shared
+copy correction, not another integrity vulnerability.
+
+## Fix-review checklist: do not confuse recorded with complete
+
+- Preserve the existing applied-payload unique index and HTTP409 mapping. Exact-byte duplicate protection already
+  exists; the early `duplicateOf` response is richer than a generic uniqueness conflict. Do not fabricate a batch link
+  when the server has not returned an authorised identifier.
+- Cover final success-audit failure as well as first/middle/last line chunk failure. Batch, accepted lines and success
+  audit use one transaction handle. Existing transactional revoke is not evidence that Apply is atomic.
+- Test a history read while Apply is paused between chunks, and an isolated authorised revoke interleaving if relevant.
+  These are unexecuted acceptance cases for CST-007, not new reproduced race findings.
+- Preserve the current initial500-lines limit disclosure and paginated lines route. Declared accepted counts, a partial
+  list, or a row labelled applied cannot by themselves establish a large import completed before the atomicity fix.
+- Keep reasoned corrective actions deliberate. Never automatically delete/revoke data to resolve an uncertain response.

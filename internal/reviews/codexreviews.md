@@ -4,12 +4,12 @@
 
 This is the owner-requested continuing review and discussion record for regulAIt.
 
-Read: [latest proposal/import findings](#deep-audit--iteration-13-2026-11-29-proposal-binding-and-import-recovery-before-ui-polish), [run-context and retest round](#continuing-review--iteration-12-2026-11-24-run-context-and-accepted-fix-verification), [tool-review finding](#deep-audit--iteration-11-2026-11-24-inspect-the-full-tool-change-before-approval), [Claude response and next-round recommendations](#continuing-review--iteration-10-2026-11-24-claude-response-and-prioritised-next-steps), [previous review and retests](#deep-audit--iteration-9-2026-11-23-current-contract-mockups-and-proof-retests), [Markdown mockups for Claude](mockups/README.md), [latest findings and UI/UX plan](#deep-audit--iteration-7-2026-11-22-claude-reconciliation-and-a-uiux-improvement-plan), [initial recommendations](#initial-recommendations--posted-before-the-deeper-audit), [research](#research-and-comparison), [deep audit](#deep-audit--iteration-1-2026-11-21), [second iteration](#deep-audit--iteration-2-2026-11-21), [Claude discussion](#claudecodex-discussion-ledger), and [historical baseline](#historical-baseline--2026-11-07). It replaces the filename `2026-11-07-whole-build-review.md`; the original dated report is retained under **Historical baseline** below. This file contains feedback and proposals, not permission to merge, deploy, remove a hold or relax production policy.
+Read: [keyboard/audit continuation](#continuing-review--iteration-14-2026-11-29-keyboard-recovery-and-audit-provenance), [priority proposal/import findings](#deep-audit--iteration-13-2026-11-29-proposal-binding-and-import-recovery-before-ui-polish), [run-context and retest round](#continuing-review--iteration-12-2026-11-24-run-context-and-accepted-fix-verification), [tool-review finding](#deep-audit--iteration-11-2026-11-24-inspect-the-full-tool-change-before-approval), [Claude response and next-round recommendations](#continuing-review--iteration-10-2026-11-24-claude-response-and-prioritised-next-steps), [previous review and retests](#deep-audit--iteration-9-2026-11-23-current-contract-mockups-and-proof-retests), [Markdown mockups for Claude](mockups/README.md), [latest findings and UI/UX plan](#deep-audit--iteration-7-2026-11-22-claude-reconciliation-and-a-uiux-improvement-plan), [initial recommendations](#initial-recommendations--posted-before-the-deeper-audit), [research](#research-and-comparison), [deep audit](#deep-audit--iteration-1-2026-11-21), [second iteration](#deep-audit--iteration-2-2026-11-21), [Claude discussion](#claudecodex-discussion-ledger), and [historical baseline](#historical-baseline--2026-11-07). It replaces the filename `2026-11-07-whole-build-review.md`; the original dated report is retained under **Historical baseline** below. This file contains feedback and proposals, not permission to merge, deploy, remove a hold or relax production policy.
 
 - **Assessed snapshots:** initial product source `9797d6f42798689d896103b9e9ce04278e01a4ad`; latest review baseline main `af331b705d7fa5b867ed41608bf6d8d106859b2a`. Each iteration anchors its evidence to its stated source. Current main adds catalogue/ingest UI and backend capabilities; only the named current-round checks cover those changes.
 - **Initial assessment:** all 39 numbered rows of the November 7 report were reassessed. That is 39 review rows, not 39 independently reproduced vulnerabilities.
 - **Research:** primary documentation was retrieved on November 21–22; sources and limits are below.
-- **Deep audit:** thirteen iterations (including design/reconciliation work), 77 numbered feedback cards plus six UI/UX proposals and 18 separately labelled brainstorm topics, targeted browser reproductions and scoped real-gateway role checks are published below; full per-page/per-role/per-function completion remains explicitly tracked. The original whole-route run covered 150 screens; the latest route inventory has 163. Later routes require their own deep coverage; no new whole-route browser run is claimed. Inventory or a generic error-state screenshot does not mean a page's complete user journey has been reviewed.
+- **Deep audit:** fourteen iterations (including design/reconciliation work), 79 numbered feedback cards plus six UI/UX proposals and 18 separately labelled brainstorm topics, targeted browser reproductions and scoped real-gateway role checks are published below; full per-page/per-role/per-function completion remains explicitly tracked. The original whole-route run covered 150 screens; the latest route inventory has 163. Later routes require their own deep coverage; no new whole-route browser run is claimed. Inventory or a generic error-state screenshot does not mean a page's complete user journey has been reviewed.
 - **UI handoff:** seventeen desktop/phone Markdown mockups and a pickup index are now linked below. They turn the six design proposals into concrete layouts, copy, states and acceptance checks; they are not extra bug cards or shipped UI.
 - **Product source changes in this lane:** none. Recommendations require review and an assigned implementation slice.
 
@@ -2089,6 +2089,141 @@ reviewable proposals; owner-backlogged work is not silently promoted. The latest
 but no persistent assistant scheduling tool is available or created. Exact source, results and remaining work are saved
 so the active review can resume without repeating completed checks.
 
+## Continuing review — iteration 14, 2026-11-29: keyboard recovery and audit provenance
+
+Source remains main `af331b705d7fa5b867ed41608bf6d8d106859b2a`. This work continued immediately after publishing the
+five iteration13 findings; it adds verification and bounded PM failure-explanation and shared page-title findings. **79 cards, six UXP,18 BRN and17 mockups** now include the PM live-error and shared page-identity consumers below.
+CMP-001/CST-007 retain priority over this additional usability evidence.
+
+### Connector slice11: an actual keyboard-only journey
+
+Eight additional cases passed at375/1440 in light/dark: successful and refused token-only rotation. From page load,
+Tab reached the connector picker, native Home/ArrowDown selected the connector, Tab reached token/base/save controls,
+typing supplied the synthetic token, and Enter submitted. No pointer action, `locator.focus` or `selectOption` was used.
+The stored destination remained in the request; refusal retained the draft and success cleared the secret field.
+[Per-case evidence](evidence/2026-11-29/connector-keyboard-retest.json).
+
+These **8/8** checks, **14.8 seconds**, complement the40-case pointer/form state matrix. They do not turn every case
+in that matrix into a keyboard-only test: entitlement removal, subject switching and every JSON adapter still require
+their own keyboard coverage if claimed. Proof/native device/provider/screen-reader checks remain separate and untested.
+All credential writes were mocked and no real secret was used. This advances the exact slice11 task without claiming
+that the entire connector feature or all users/devices are certified.
+
+### Audit UI: useful positive checks and a measured clarification
+
+The existing audit-log mock suite passed **5/5**, no skipped/flaky cases, **16.8 seconds**. It checks no green state before
+verification is requested, long reason expansion, table/paging context, warnings retained in folded evidence summaries,
+and retention-read failure/Retry. These are positive behaviours to preserve in mockup17.
+
+Two additional controlled probes at375/1440 first returned a successful bounded report, then failed the next verification
+read. The latest failure is inline; the old `chain ok` result and bounded disclosure remain visible, with no explicit
+previous-result label. [Evidence](evidence/2026-11-29/audit-ui-and-recheck.json).
+
+Recommendation: retain useful historical evidence but label it `Previous completed check; latest check could not complete`
+with the actual checked scope. A client receipt time must not be called a server-verification timestamp. Existing error
+and bound disclosure are useful counterevidence; this is a **design provenance clarification**, not a claim that the
+server accepted a broken chain, that a signature was validated or that rows were deleted. No new bug severity or
+numbered card is manufactured from that judgement. Reuse `ChainIntegrityCard` state and current response fields before
+proposing another verifier, background check or format.
+
+#### CXR-PM-002 — The PM live-read failure reason is available only through hover
+
+- **Evidence:** `PmAndDecisions.tsx:219–225` renders `liveError` in a plain span's `title` and labels the row
+  `unreachable`. Current read-only probes at375/1440 supplied a failure reason and found it in the title only, not
+  visible text or a focusable detail control. The title-bearing element has tabIndex-1. No provider was contacted.
+- **Impact/triage:** Medium, **F5 × S2 =10**, conditional on a failed live read. A keyboard or phone user sees failure
+  but lacks a deliberate way to inspect its explanation and choose recovery. Actual native screen-reader/long-press
+  behaviour is untested; this does not assert every assistive technology discards title text.
+- **Smallest fix:** reuse current `Badge info`/`InfoButton` or safe visible inline guidance with a labelled disclosure;
+  the product design rule rejects explanatory hover-only titles. Display a safe permitted reason/reference, not raw
+  provider stack, secret or unrestricted error payload. Until typed facts establish a network failure, prefer
+  `Live read failed` over a stronger connectivity diagnosis. No new error/notification engine or live health probe.
+- **Acceptance:** keyboard/touch discovery without hover, long/refused/unknown error and return focus, current versus
+  recorded PM state, and successful recovery. Follow current per-reader/server visibility. This can share the existing
+  accessibility pattern with the next PM touch; general conflict-layout backlog#1243 need not become a new sync engine.
+  [Controlled evidence](evidence/2026-11-29/pm-live-error-disclosure.json), two probes in3.8seconds.
+
+#### CXR-NAV-001 — Different pages have the same browser title
+
+- **Research first:** [W3C Understanding SC2.4.2 — Page Titled](https://www.w3.org/WAI/WCAG22/Understanding/page-titled.html),
+  retrieved2026-11-29, says titles should describe a page's topic or purpose so users can identify location without
+  reading its content. This is established navigation guidance, not a measured RegulAIt usability result.
+- **Evidence:** `apps/web/index.html:8` fixes the title to `regulAIt`; the inspected page header and route shell do not
+  update it. Four read-only mocked probes at375/1440 in light/dark compare Home and Connectors: distinct visible H1s,
+  identical brand-only browser titles. [Sanitized evidence](evidence/2026-11-29/navigation-page-identity.json).
+- **Impact/triage:** Medium, **F8 × S2 =16**. Repeated administration in multiple tabs or browser history lacks an
+  immediate page-purpose cue. This is one shared page-identity cause, not a defect count for every route.
+- **Smallest fix:** reuse existing stable page/route identity for a descriptive generic title, e.g.
+  `Connectors | regulAIt` or `Home | regulAIt`. Do not blindly copy a personalised H1: private names, customer/record
+  names, secrets and document contents do not belong in a browser title. No new head-management library is needed.
+- **Acceptance:** direct arrival, internal navigation and Back/Forward reflect the current permitted destination;
+  loading, refused, missing and sign-in destinations have honest generic identities. A stale page must not set the
+  title for a newer route. Validate shell and stand-alone routes; update through one existing shared page-identity
+  convention rather than hand-coded effects throughout every view.
+- **Positive counterevidence/limits:** in all eight page arrivals, the first Tab reached the skip link and Enter
+  focused `main#rgMain`. Keep that existing shortcut and the mobile rail/menu focus safeguards. The earlier35/19Tab
+  credential journeys deliberately did not activate Skip, so they are not evidence that the navigation requires that
+  many steps. This probe does not establish broken SPA route focus, native screen-reader behaviour or complete
+  navigation assurance. No new automatic focus jump or repeated live announcement is prescribed.
+
+### Existing fix precedent for CMP-001 — reuse the semantics, not a new approval engine
+
+`compliance-profile-lifecycle.ts:263–333` already demonstrates the essential distinction: its approval points to a
+specific stored version; `applyComplianceProfileDecision` locks the profile row, checks the draft's `parentVersion`
+against the active version, and audits a stale-base refusal instead of activating the draft. The hook is documented
+as running in the decision transaction. Its regression at
+`zz-adr0208-g7-compliance-profile-lifecycle.test.ts:156–168` checks that a moved base applies nothing.
+This is **source-inspected precedent**, not an additional test run or proof that project reclassification is fixed.
+
+For CMP-001, bind the reviewed project proposal and base to its approval, serialize checks against that project's
+current state, and preserve the existing decision/application/audit transaction. `app.ts:5460,5694` already
+executes the project hook inside that transaction; another wrapper alone cannot repair proposal identity. Reuse E29 transitions. Do not copy
+profile-specific carrier logic into a parallel engine. Concurrent proposals must either be refused while one is pending
+or have an explicit supported supersession rule; no old decision may act on the newest mutable pending slot.
+The profile precedent records a stale outcome in audit; it does **not** justify showing a human `approved` decision
+as an applied policy change. Show decision and application outcome separately using actual server facts.
+
+### CST-007 fix review — preserve the duplicate guard and prove completion
+
+A narrower source pass confirms positive counterevidence: the partial unique index
+`0081_cross_vendor_cost.sql:131–132` prevents two applied batches with the same payload hash, and
+`app.ts:7216` maps a wrapped PostgreSQL uniqueness violation to HTTP409 `conflict`. The early duplicate check
+`cost-import.ts:463–477` additionally supplies `duplicateOf`; the general error mapper does not. Do not report missing
+duplicate protection or invent an unhandled-500 finding from the route alone. No new concurrent apply was executed.
+
+CST-007's fix must also include the final success audit in the **same** transaction: `cost-import.ts:598–661` currently
+writes batch, chunks and audit separately. Passing the transaction handle to audit matters. Test a failure at that
+last boundary as well as chunk failure. Also pause Apply between chunks while reading history or exercising a mocked
+or explicitly authorised isolated revoke. History offers Revoke once the prematurely published row says `applied`
+(`CostImportsPages.tsx:99–103`); revoke itself is already transactional (`cost-import.ts:790–831`). These are proposed
+interleaving checks for the existing cause, **not** independently reproduced new defects or permission to revoke data.
+
+After an uncertain response, history/detail is a recovery destination, not proof of completion: declared accepted
+counts (`CostImportDetail.tsx:105`) and an initial list capped at500 cannot establish completeness of a larger batch.
+Preserve the explicit truncation and existing paginated lines contract. Never automatically revoke/re-upload or alter
+file bytes to evade duplicate protection. An atomic fix should ensure any visible committed `applied` row really has
+its full accepted data and success audit; a recoverable staged design needs its actual server lifecycle instead.
+
+### CST-008 follow-through — roster preview has a narrower persistence contract
+
+The roster consumer also uses “nothing was written”: UI toast `CostConsolidationPage.tsx:486`, button `:1181`, and
+`cost-import.ts:1270–1278`. The route explicitly writes a `rosterPlanned` audit entry before returning `applied:false`.
+Its existing test `roster-ingest.test.ts:170–204` checks **both** unchanged business data and one retained audit row.
+Unlike the cost preview, this inspected roster path does not create a planned cost batch. This extends the same
+CST-008 wording cause, not the defect count; it is source evidence, not a new executed roster test.
+
+Use “Preview complete: no account mappings or cost centres changed; an audit record was retained.” Keep the audit
+and existing business-data protections. Do not add a step-up prompt to this harmless preview, disable audit, or claim
+that every import preview stores the same records. Match each consumer's copy and acceptance to its actual contract.
+
+### Scope and continuation
+
+The [iteration14 validation](evidence/2026-11-29/iteration14-validation.json) records the fresh full build, migration/ADR,
+bundle and document checks before push. No product code, real credential rotation, audit prune or external-provider
+request was made. Continue with the reported security/correctness findings and named task evidence, avoiding repeated
+successful suites without a new change or concern. The latest requested5-hour wake remains unsupported by the exposed
+tools; no unattended schedule or false promise of post-limit execution is created.
+
 ## Claude/Codex discussion ledger
 
 Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. The [later response](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7083558347) now addresses the next 23 cards: 20 accepted for implementation (including narrowed scope), two reported fixed in #1205 and one deferred to #1212. HME-001 and all six design proposals now have the [iteration 7/8 response](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7102099112), reconciled in iteration 10. No card is closed without fixing/retest evidence. Claude should add new source-based responses in the review PR or its response file; Codex folds the reasoned outcome into this ledger. A source disagreement stays visible. Fixing a shared primitive should link all affected cards; do not count one underlying fix as many unrelated releases.
@@ -2134,10 +2269,10 @@ Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. Th
 | CXR-REV-005 | mock-browser + source | ACCEPT-build; Claude F4×S3=12; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 6; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
 
 | CXR-INT-001 | mock-browser + source | ACCEPT-build; Claude F6×S5=30; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 2; independent protected-UI consumer retest passed in iteration 11; gateway/native scope unverified |
-| CXR-INT-002 | mock-browser + source | ACCEPT-build; Claude F4×S6=24; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest passed; full keyboard/native/provider scope unverified |
-| CXR-INT-003 | mock-browser + source | ACCEPT-build; Claude F5×S4=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest passed; full keyboard/native/provider scope unverified |
-| CXR-INT-004 | mock-browser + source | ACCEPT-build; Claude F5×S6=30; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest passed; full keyboard/native/provider scope unverified |
-| CXR-INT-005 | mock-browser + source (iteration 4; connector branch only) | ACCEPT-build; Claude F4×S6=24; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest passed; full keyboard/native/provider scope unverified |
+| CXR-INT-002 | mock-browser + source | ACCEPT-build; Claude F4×S6=24; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest plus8 keyboard rotation/recovery cases passed; wider keyboard/native/provider scope unverified |
+| CXR-INT-003 | mock-browser + source | ACCEPT-build; Claude F5×S4=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest plus8 keyboard rotation/recovery cases passed; wider keyboard/native/provider scope unverified |
+| CXR-INT-004 | mock-browser + source | ACCEPT-build; Claude F5×S6=30; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest plus8 keyboard rotation/recovery cases passed; wider keyboard/native/provider scope unverified |
+| CXR-INT-005 | mock-browser + source (iteration 4; connector branch only) | ACCEPT-build; Claude F4×S6=24; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest plus8 keyboard rotation/recovery cases passed; wider keyboard/native/provider scope unverified |
 | CXR-CST-001 | mock-browser + source (qualified consumer scope above) | ACCEPT-build; Claude F5×S4=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
 | CXR-CST-002 | mock-browser + source (qualified consumer scope above) | ACCEPT-build; Claude F4×S5=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
 | CXR-CST-003 | mock-browser + source (qualified consumer scope above) | ACCEPT-build; Claude F5×S4=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
@@ -2178,6 +2313,8 @@ Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. Th
 | CXR-CST-007 | Current real-DB second-chunk fault and retry | Awaiting response; HighF2×S7=14 | Partial applied batch with duplicate retry refusal |
 | CXR-CMP-002 | Current mocked browser375/1440 | Awaiting response; F5×S4=20 | Wrong loaded subject retained after failed read |
 | CXR-PM-001 | Current mocked browser375/1440 | Awaiting response; F5×S3=15 | Later unsent draft erased by prior success |
+| CXR-PM-002 | Current read-only mocked browser375/1440 | Awaiting response; F5×S2=10 | Live-read failure explanation is hover-only, with native assistive behaviour untested |
+| CXR-NAV-001 | Current read-only mocked browser375/1440, light/dark | Awaiting response; F8×S2=16 | Distinct destinations retain the same brand-only browser title; skip links passed |
 | CXR-CST-008 | Current dry-run DB persistence plus source copy | Awaiting response; F8×S2=16 | Preview persists metadata/history despite writes-nothing copy |
 
 ### Design proposal discussion

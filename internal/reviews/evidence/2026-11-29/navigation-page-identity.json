@@ -1,0 +1,103 @@
+{
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "finding": "CXR-NAV-001",
+  "cases": [
+    {
+      "width": 1440,
+      "theme": "dark",
+      "routes": [
+        {
+          "path": "/ui/",
+          "browserTitle": "regulAIt",
+          "headingPresent": true,
+          "skipLinkFirst": true,
+          "skipLinkFocusedMain": true
+        },
+        {
+          "path": "/ui/admin/connectors",
+          "browserTitle": "regulAIt",
+          "headingPresent": true,
+          "skipLinkFirst": true,
+          "skipLinkFocusedMain": true
+        }
+      ],
+      "pageHeadingsDiffer": true,
+      "allApiMocked": true
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "routes": [
+        {
+          "path": "/ui/",
+          "browserTitle": "regulAIt",
+          "headingPresent": true,
+          "skipLinkFirst": true,
+          "skipLinkFocusedMain": true
+        },
+        {
+          "path": "/ui/admin/connectors",
+          "browserTitle": "regulAIt",
+          "headingPresent": true,
+          "skipLinkFirst": true,
+          "skipLinkFocusedMain": true
+        }
+      ],
+      "pageHeadingsDiffer": true,
+      "allApiMocked": true
+    },
+    {
+      "width": 375,
+      "theme": "dark",
+      "routes": [
+        {
+          "path": "/ui/",
+          "browserTitle": "regulAIt",
+          "headingPresent": true,
+          "skipLinkFirst": true,
+          "skipLinkFocusedMain": true
+        },
+        {
+          "path": "/ui/admin/connectors",
+          "browserTitle": "regulAIt",
+          "headingPresent": true,
+          "skipLinkFirst": true,
+          "skipLinkFocusedMain": true
+        }
+      ],
+      "pageHeadingsDiffer": true,
+      "allApiMocked": true
+    },
+    {
+      "width": 375,
+      "theme": "light",
+      "routes": [
+        {
+          "path": "/ui/",
+          "browserTitle": "regulAIt",
+          "headingPresent": true,
+          "skipLinkFirst": true,
+          "skipLinkFocusedMain": true
+        },
+        {
+          "path": "/ui/admin/connectors",
+          "browserTitle": "regulAIt",
+          "headingPresent": true,
+          "skipLinkFirst": true,
+          "skipLinkFocusedMain": true
+        }
+      ],
+      "pageHeadingsDiffer": true,
+      "allApiMocked": true
+    }
+  ],
+  "passed_probes": 4,
+  "duration_ms": 14013.944,
+  "scope": "Two direct route arrivals in two widths/two themes; page title identity and keyboard skip link",
+  "limits": [
+    "Mocked API responses",
+    "No native assistive technology",
+    "No SPA route-change focus judgement",
+    "No private record names in evidence or proposed browser titles"
+  ]
+}

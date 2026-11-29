@@ -138,3 +138,25 @@ No browser hash recomputation, format migration, external storage write or new c
 7. Test pending/uncertain operator actions using mocks only; keep actual pruning outside this design review.
 8. Check 375/768/1440 px, both themes, zoom and keyboard focus/status. Native screen-reader/offline-verifier checks must be reported separately.
 9. User studies remain deferred; do not claim measured usability gains or blanket evidence assurance from this wireframe.
+
+## 2026-11-29 verification follow-up
+
+Five existing audit UI checks passed: initial unverified state, long-reason expansion, bounded paging, visible
+folded evidence warnings and retention-read recovery. Two controlled recheck probes at 375/1440 confirm that an
+earlier bounded successful report stays visible alongside a failed latest check, without a previous-result label.
+This supports the historical-labelling proposal above; it does not establish broken-chain acceptance or actual
+signature verification. See [iteration 14](../codexreviews.md#continuing-review--iteration-14-2026-11-29-keyboard-recovery-and-audit-provenance).
+
+```text
+Latest check could not complete
+[Try check again]
+
+Previous completed check — bounded result
+Chain OK within the returned checked range
+[Existing checked range and limitations]
+```
+
+This separates the latest attempt from the retained result. Render the actual returned range/limitations; bracketed
+text is placement guidance, not a new response field. Use the existing verification action and pending guard. Do not
+turn a failed attempt into an unqualified green current result or clear useful history. An optional client receipt
+time is labelled as such, never as a server verification or signature timestamp.
