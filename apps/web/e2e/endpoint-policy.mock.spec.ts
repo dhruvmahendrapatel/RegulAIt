@@ -213,3 +213,40 @@ test("my own request can't be approved, and the screen says why", async ({ page:
   await expect(row.getByRole("note")).toContainText("You requested this exception, so you can't approve it. Sam Synthetic, the approver it names, must.");
   await expect(row.getByRole("button", { name: "Cancel the request for env-files" })).toBeVisible();
 });
+
+// review on #1077: the tab's "to approve" count is the gateway's own, over every page, not the loaded rows
+test("the to-approve count comes from the gateway, not from the pages loaded: page one holds none of mine, the count is 4", async ({ page: p }) => {
+  await mockApi(p);
+  const seen: string[] = [];
+  await p.route("**/v1/endpoint-command-exceptions?*", async (route) => {
+    seen.push(route.request().url());
+    const older = new URL(route.request().url()).searchParams.has("before");
+    // first page: one request that waits on someone else; mine are on later pages
+    const items = older
+      ? [exception(1, { id: id("65000000", 21) }), exception(2, { id: id("65000000", 22) })]
+      : [exception(3, { id: id("65000000", 20), approverUserId: SAM, requestedBy: ADA })];
+    return json(route, { items, awaitingYou: 4, next: older ? null : "2026-11-19T03:00:00.000Z", machine: MACHINE });
+  });
+  await p.goto(`${PAGE}?tab=exceptions`);
+  await expect(p.getByRole("tab", { name: /Command exceptions 4 to approve/ })).toBeVisible();
+  // loading the next page does not move it: it was never derived from the rows
+  await expect(p.getByRole("heading", { name: /1\+ loaded/ })).toBeVisible(); // the card labels its own count as the loaded rows
+  await p.getByRole("button", { name: "Show older exceptions" }).click();
+  await expect(p.getByRole("tab", { name: /Command exceptions 4 to approve/ })).toBeVisible();
+  expect(seen.length).toBeGreaterThanOrEqual(2);
+});
+
+test("only the named approver's Approve is live, and a viewer with nothing waiting sees no badge", async ({ page: p }) => {
+  await mockApi(p);
+  await p.route("**/v1/endpoint-command-exceptions?*", (route) =>
+    json(route, { items: [exception(3, { approverUserId: SAM, requestedBy: ADA }), exception(2, { id: id("65000000", 9), ruleId: "env-files", requestedBy: SAM, approverUserId: ADA })], awaitingYou: 1, next: null, machine: MACHINE }));
+  await p.goto(`${PAGE}?tab=exceptions`);
+  await expect(p.getByRole("tab", { name: /Command exceptions 1 to approve/ })).toBeVisible();
+  // Ada is the approver of the env-files request (live) and the requester of the other (unavailable, with the reason)
+  await expect(p.getByRole("button", { name: "Review the request for env-files" })).toBeVisible();
+  await expect(p.getByRole("row").filter({ hasText: "Requested (yours)" }).getByRole("button", { name: "Approve, unavailable" })).toHaveAttribute("aria-disabled", "true");
+  await p.route("**/v1/endpoint-command-exceptions?*", (route) => json(route, { items: [exception(3, { approverUserId: SAM, requestedBy: ADA })], awaitingYou: 0, next: null, machine: MACHINE }));
+  await p.reload();
+  await expect(p.getByRole("tab", { name: "Command exceptions" })).toBeVisible();
+  await expect(p.getByText(/to approve/)).toHaveCount(0);
+});

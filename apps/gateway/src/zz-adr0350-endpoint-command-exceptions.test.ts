@@ -111,6 +111,29 @@ afterAll(async () => {
 });
 
 describe("ADR-0350 exceptions", () => {
+  it("counts the caller's own approval queue in the database, over every page, for the named approver only (review on #1077)", async () => {
+    const list = async (who: "a" | "b" | "member", q = "") => (await app.inject({ method: "GET", url: `/v1/endpoint-command-exceptions${q}`, headers: keys[who] })).json();
+    const before = { a: (await list("a")).awaitingYou, b: (await list("b")).awaitingYou };
+    for (let i = 0; i < 3; i++) expect((await request({ reason: `queue ${i}` })).statusCode).toBe(201); // a asks, b approves
+    expect((await request({ reason: "queue back" }, "b")).statusCode).toBe(201); // b asks, a approves
+
+    // a one-row page still carries the whole queue: the count is not the number of loaded rows
+    const page = await list("b", "?limit=1");
+    expect(page.items).toHaveLength(1);
+    expect(page.next).not.toBeNull();
+    expect(page.awaitingYou).toBe(before.b + 3);
+    // the oldest page (`before` set) and a device filter do not change it either
+    expect((await list("b", `?limit=1&before=${encodeURIComponent(page.next)}`)).awaitingYou).toBe(before.b + 3);
+    expect((await list("b", `?deviceId=${deviceId}&limit=1`)).awaitingYou).toBe(before.b + 3);
+    // it is the viewer's own: the requester never counts their own request, each approver counts only theirs
+    expect((await list("a")).awaitingYou).toBe(before.a + 1);
+
+    // a decided request leaves the queue
+    const mine = (await list("b", "?limit=100")).items.find((x: { reason: string }) => x.reason === "queue 0");
+    expect((await post(`/v1/endpoint-command-exceptions/${mine.id}/reject`, { reason: "no" }, "b")).statusCode).toBe(200);
+    expect((await list("b")).awaitingYou).toBe(before.b + 2);
+  });
+
   it("request → approve by the named approver, by digest; expiry on the database clock; then revoke", async () => {
     const r = await request();
     expect(r.statusCode).toBe(201);

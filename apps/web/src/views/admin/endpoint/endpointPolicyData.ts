@@ -28,7 +28,7 @@ export function useCommandExceptions() {
     queryFn: async ({ pageParam }): Promise<ExceptionPage> => {
       const before = pageParam ? `&before=${encodeURIComponent(pageParam)}` : "";
       const body = await api.get<Partial<ExceptionPage>>(`/v1/endpoint-command-exceptions?limit=${EXCEPTION_PAGE}${before}`);
-      return { items: body.items ?? [], next: body.next ?? null, machine: body.machine };
+      return { items: body.items ?? [], awaitingYou: body.awaitingYou, next: body.next ?? null, machine: body.machine };
     },
     getNextPageParam: (last) => last.next ?? undefined,
   });

@@ -389,7 +389,7 @@ export default function CommandExceptionsTab(props: { me: string | null }) {
           <h2 className={v.sectionTitle}>
             Exceptions{" "}
             {exceptions.data && (
-              <span className={v.faint} style={{ fontWeight: 400 }}>{`${items.length}${exceptions.hasNextPage ? "+" : ""} · ${requested} requested · ${active} active`}</span>
+              <span className={v.faint} style={{ fontWeight: 400 }}>{`${items.length}${exceptions.hasNextPage ? "+ loaded" : ""} · ${requested} requested · ${active} active`}</span>
             )}
           </h2>
         }

@@ -98,6 +98,8 @@ export interface CommandException {
 
 export interface ExceptionPage {
   items: CommandException[];
+  /** requests waiting on the viewer's decision, counted by the gateway over every page */
+  awaitingYou?: number;
   next: string | null;
   machine?: MachineJson;
 }

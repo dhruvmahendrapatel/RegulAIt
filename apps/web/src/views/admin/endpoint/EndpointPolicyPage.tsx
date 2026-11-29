@@ -30,8 +30,9 @@ export default function EndpointPolicyPage() {
   const me = useMyId();
   const groups = useDeviceGroups();
   const exceptions = useCommandExceptions();
-  const items = exceptions.data?.pages.flatMap((p) => p.items) ?? [];
-  const toApprove = awaitingMe(items, me);
+  // the gateway counts the viewer's queue over every page; the loaded pages are only a fallback for a gateway that
+  // does not send it (never an undercount shown as a total: the first page carries the count)
+  const toApprove = exceptions.data?.pages[0]?.awaitingYou ?? awaitingMe(exceptions.data?.pages.flatMap((p) => p.items) ?? [], me);
   const choose = (id: string) =>
     setParams(
       (p) => {
