@@ -479,11 +479,8 @@ suppression list; a dry-run of a pack over a past window; the incident and rule-
 **E12 / ADR-0327 — rule-step suggestions: retention, erasure and RLS — DONE in slice 3 (first part).** Suggestions
 are pruned on the §8.3 floor with traces, located and deleted by a data-subject erasure, and classified deployment-wide
 in ADR-0234.
-Also from review #862 (second round, non-blocking): `POST /v1/rule-steps/scan` answers when the scan finishes; move it
-to 202 with the scan's audit id (the console reads the audit row and suggestions) together with the scheduler entry.
-Also from review #901 (security, non-blocking): the §8.3 prune pass swallows a failed trace or suggestion prune and
-reports 0, so retention can fail silently. Record a content-free error code on the prune's audit row for both, in one
-change.
+Review #862's 202 scan answer and review #901's prune error codes are DONE (lane N-RULES, ADR-0327 "As built").
+Still open: a scheduler entry that calls `runScan` on the same slot claim.
 
 **E12 / ADR-0327 — rule-like AI step → deterministic rule, remaining slices.** (2) settings singleton (off by default,
 step-up, audited) plus a background detection job over captured `trace_spans` for builder and workflow AI steps, and
