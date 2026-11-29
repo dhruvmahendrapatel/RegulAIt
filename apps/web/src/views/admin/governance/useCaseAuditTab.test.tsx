@@ -22,8 +22,9 @@ describe("use-case Audit tab, full-trail link (#465 L2)", () => {
   it("links an admin to this use case's own trail", () => {
     const html = render(true);
     expect(html).toContain(`href="/admin/audit?objectType=ai_use_case&amp;objectId=${ID}"`);
-    expect(html).toContain("View all of this use case&#x27;s audit trail");
-    expect(html).toContain("View all →");
+    // named by its text (WCAG 2.5.3): "View all" shows, the rest is read, and the arrow is decorative
+    expect(html).toMatch(/>View all<span class="[^"]*srOnly[^"]*"> of this use case&#x27;s audit trail<\/span> <span aria-hidden="true">→<\/span><\/a>/);
+    expect(html).not.toContain('aria-label="View all');
     expect(html).not.toContain("use-case-audit-admin-only");
   });
 

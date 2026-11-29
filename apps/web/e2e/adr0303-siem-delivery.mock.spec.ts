@@ -115,7 +115,7 @@ test.describe("ADR-0303: SIEM delivery", () => {
     await expect(page.getByText(/next try just now/)).toHaveCount(0);
     // healthy: nothing to recover; syslog: no secret to rotate
     await expect(page.getByRole("button", { name: "Recover syslog-dc" })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Rotate the secret of syslog-dc" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Rotate secret of syslog-dc" })).toBeDisabled();
     await expectAxeClean(page, "SIEM delivery");
     await page.getByRole("button", { name: "Recover splunk-hec" }).click();
     await expect.poll(() => state.recovers).toEqual([A]);
@@ -154,7 +154,7 @@ test.describe("ADR-0303: SIEM delivery", () => {
     await mock(page);
     const su = await requireStepUpOn(page, { method: "POST", path: `/v1/siem/destinations/${A}/rotate-secret`, kind: "settings_relax" });
     await page.goto("/ui/admin/siem");
-    await page.getByRole("button", { name: "Rotate the secret of splunk-hec" }).click();
+    await page.getByRole("button", { name: "Rotate secret of splunk-hec" }).click();
     await page.getByRole("dialog", { name: "Rotate the signing secret of splunk-hec?" }).getByRole("button", { name: "Rotate secret" }).click();
     await confirmStepUp(page);
     await su.expectResentOnce();

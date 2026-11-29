@@ -2063,3 +2063,21 @@ error. #1272 (the libzstd1 CVE fix, which unblocked every PR) had 101 check runs
 unavailable" and main stayed red for about 15 minutes longer. This PR makes the tracked `scripts/master/merge-loop.sh` read every page with `gh api --paginate` (the running copy was patched the same way on 2026-11-25).
 
 Rule: any GitHub list that a gate or release decision reads must paginate. Never assume one page holds everything.
+
+### M-126 (2026-11-29) - Changed a shared kit component for every table when only two tables were flagged
+
+Lane B-A11Y saw axe 4.14 flag two clickable table rows (`label-content-name-mismatch`) and changed the kit's
+`rowControl` so that every table's `rowLabel` was read after the cell text. About 20 tables whose labels already
+contained the visible text got new accessible names, and about 20 specs broke for no accessibility gain. The kit change
+was reverted on the same branch (#1317), and only the flagged rows were fixed.
+
+Rule: before changing a shared kit component to fix a finding, list every place the finding occurs, and change the kit
+only when the cause is in the kit itself rather than in how the callers use it. Otherwise fix the callers and document
+the contract on the kit prop.
+
+### M-127 (2026-11-29) - Subscribed to PR activity on a guessed PR number
+
+Lane B-A11Y subscribed to #1307 before reading the number back from `create_pull_request`, which returned #1317. It
+unsubscribed and subscribed to #1317 within the same turn.
+
+Rule: take the PR number from the create call's result, never from a guess, before subscribing or posting.

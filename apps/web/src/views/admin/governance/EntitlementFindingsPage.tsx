@@ -174,7 +174,7 @@ function RuleCard({ rule, busy, onRaise }: { rule: Rule; busy: boolean; onRaise:
         ) : (
           <div className={v.stack}>
             {f.review && <Badge tone={REVIEW_COPY[f.review.status].tone}>{REVIEW_COPY[f.review.status].label}</Badge>}
-            <Button size="sm" aria-disabled={busy || undefined} aria-label={`Raise ${subjectOf(f)} for review`} onClick={() => !busy && onRaise(f)}>
+            <Button size="sm" aria-disabled={busy || undefined} aria-label={`${f.review ? "Raise again" : "Raise for review"}: ${subjectOf(f)}`} onClick={() => !busy && onRaise(f)}>
               {f.review ? "Raise again" : "Raise for review"}
             </Button>
           </div>
