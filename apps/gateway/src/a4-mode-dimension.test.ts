@@ -5,7 +5,7 @@ import { relaxStrictAdmissionForTest } from "./testing/strict-admission.js";
 let restoreStrictAdmission: (() => Promise<void>) | undefined;
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, auditLog, createDb, eq, runMigrations, type Db } from "@regulait/db";
+import { and, auditLog, createDb, eq, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { evaluate as kernelEvaluate, type EvaluationInput } from "@regulait/policy-kernel";
 import { cedarRateLimitEvaluator } from "@regulait/policy-kernel/rate-limit-cedar";
 import { cedarApprovalRuleEvaluator } from "@regulait/policy-kernel/approval-rule-cedar";
@@ -138,33 +138,33 @@ describe("(c) kernel: deploy-mode-scoped restriction rules", () => {
 
   it("no derivable context (null/empty) = a mode-scoped rule does NOT match — default is today's allow", () => {
     expect(evaluate({
-    execution: EXEC, ...base, approvalRules: [modeRule] }).effect).toBe("allow");
+    execution: EXEC, ...base, approvalRules: [modeRule] }).effect).toBe(AUDIT_EFFECT.allow);
     expect(evaluate({
-    execution: EXEC, ...base, approvalRules: [modeRule], deployContext: [] }).effect).toBe("allow");
+    execution: EXEC, ...base, approvalRules: [modeRule], deployContext: [] }).effect).toBe(AUDIT_EFFECT.allow);
     expect(evaluate({
-    execution: EXEC, ...base, approvalRules: [modeRule], deployContext: ["byoc"] }).effect).toBe("allow");
+    execution: EXEC, ...base, approvalRules: [modeRule], deployContext: ["byoc"] }).effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("a matching context pauses the call, and the reason names the deploy-mode scope", () => {
     const d = evaluate({
     execution: EXEC, ...base, approvalRules: [modeRule], deployContext: ["air_gapped", "hosted"] });
-    expect(d.effect).toBe("require_approval");
+    expect(d.effect).toBe(AUDIT_EFFECT.requireApproval);
     expect(d.reason).toContain("deploy-mode air_gapped");
   });
 
   it("mode-unscoped rules are byte-identical regardless of context (deployMode null/absent)", () => {
     const plain = { ...modeRule, deployMode: null };
     expect(evaluate({
-    execution: EXEC, ...base, approvalRules: [plain] }).effect).toBe("require_approval");
+    execution: EXEC, ...base, approvalRules: [plain] }).effect).toBe(AUDIT_EFFECT.requireApproval);
     expect(evaluate({
-    execution: EXEC, ...base, approvalRules: [plain], deployContext: ["byoc"] }).effect).toBe("require_approval");
+    execution: EXEC, ...base, approvalRules: [plain], deployContext: ["byoc"] }).effect).toBe(AUDIT_EFFECT.requireApproval);
   });
 
   it("mode scoping is additive-only: it narrows restrictions, it can never rescue an ungranted call", () => {
     const ungranted = { ...base, toolGrants: [] };
     const d = evaluate({
     execution: EXEC, ...ungranted, approvalRules: [modeRule], deployContext: ["air_gapped"] });
-    expect(d.effect).toBe("deny");
+    expect(d.effect).toBe(AUDIT_EFFECT.deny);
     expect(d.ruleId).toBe("default-deny");
   });
 
@@ -175,9 +175,9 @@ describe("(c) kernel: deploy-mode-scoped restriction rules", () => {
       toolName: null, maxCalls: 1, windowSeconds: 60, currentCount: 5,
     };
     expect(evaluate({
-    execution: EXEC, ...base, rateLimits: [limit] }).effect).toBe("allow");
+    execution: EXEC, ...base, rateLimits: [limit] }).effect).toBe(AUDIT_EFFECT.allow);
     expect(evaluate({
-    execution: EXEC, ...base, rateLimits: [limit], deployContext: ["byoc"] }).effect).toBe("deny");
+    execution: EXEC, ...base, rateLimits: [limit], deployContext: ["byoc"] }).effect).toBe(AUDIT_EFFECT.deny);
   });
 });
 
@@ -229,15 +229,15 @@ describe("(c) server-derived context + the rule deploy-mode endpoint", () => {
     const tool = { serverId, name: "a4_write", kind: "write" as const };
     // no in-flight deploy-bound work → context [] → the byoc-scoped rule does not match
     const before = await governedEvaluate(db, piaId, serverId, tool, undefined, null, projectId, undefined, undefined, undefined, undefined, { actor: null });
-    expect(before.decision.effect).toBe("allow");
+    expect(before.decision.effect).toBe(AUDIT_EFFECT.allow);
     // an in-flight instance towards the byoc target flips the context
     const instanceId = await makeWorkflowTowards("a4-byoc", "a4-live-change", "a4-live");
     const inCtx = await governedEvaluate(db, piaId, serverId, tool, undefined, null, projectId, undefined, undefined, undefined, undefined, { actor: null });
-    expect(inCtx.decision.effect).toBe("require_approval");
+    expect(inCtx.decision.effect).toBe(AUDIT_EFFECT.requireApproval);
     expect(inCtx.decision.reason).toContain("deploy-mode byoc");
     // an UNATTRIBUTED call never derives a context — the scoped rule stays dormant
     const unattributed = await governedEvaluate(db, piaId, serverId, tool, undefined, null, null, undefined, undefined, undefined, undefined, { actor: null });
-    expect(unattributed.decision.effect).toBe("allow");
+    expect(unattributed.decision.effect).toBe(AUDIT_EFFECT.allow);
     // clean up: abort so later tests see no lingering context
     const aborted = await app.inject({ method: "POST", headers: piaAuth, url: `/v1/workflows/instances/${instanceId}/abort`, payload: {} });
     expect(aborted.statusCode).toBe(200);
@@ -248,7 +248,7 @@ describe("(c) server-derived context + the rule deploy-mode endpoint", () => {
       payload: { deployMode: null },
     });
     const cleared = await governedEvaluate(db, piaId, serverId, tool, undefined, null, null, undefined, undefined, undefined, undefined, { actor: null });
-    expect(cleared.decision.effect).toBe("require_approval");
+    expect(cleared.decision.effect).toBe(AUDIT_EFFECT.requireApproval);
     // restore for the rest of the suite: re-scope to byoc so the plain path stays allow
     await app.inject({
       method: "PATCH", headers: AUTH, url: `/v1/rules/approvals/${approvalRuleId}/deploy-mode`,

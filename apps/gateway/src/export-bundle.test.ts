@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { auditLog, createDb, eq, projectMembers, runMigrations, usageEvents, type Db } from "@regulait/db";
+import { auditLog, createDb, eq, projectMembers, runMigrations, usageEvents, type Db, AUDIT_EFFECT } from "@regulait/db";
 
 /**
  * ADR-0116 — "signed exports an auditor can verify alone", proved by attack.
@@ -925,7 +925,7 @@ describe("AER-008 — a refused signed export leaves an accurate trail, never a 
       .select()
       .from(auditLog)
       .where(eq(auditLog.ruleId, "audit-export-unsigned-refused"));
-    expect(row!.effect).toBe("deny");
+    expect(row!.effect).toBe(AUDIT_EFFECT.deny);
     expect(row!.reason).toContain("no bundle was produced");
 
     // POSITIVE CONTROL: the same request with the key writes exactly one success row

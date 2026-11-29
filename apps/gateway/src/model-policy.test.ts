@@ -10,7 +10,7 @@
  * admits, BLOCKED the one it forbids. Both are keyless and dispatchable.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { agents, and, auditLog, eq, modelPolicyRules, usageEvents } from "@regulait/db";
+import { agents, and, auditLog, eq, modelPolicyRules, usageEvents, AUDIT_EFFECT } from "@regulait/db";
 import { MODEL_NOT_ALLOWED_FOR_FEATURE } from "@regulait/shared";
 import { builderKit, type BuilderKit, type Person } from "./testing/builder-fixture.js";
 import { executeGovernedDispatch, type AgentRow } from "./agents-connectors.js";
@@ -189,11 +189,11 @@ describe("enforced in the shared model-access decision, per feature", () => {
         .from(auditLog)
         .where(and(eq(auditLog.userId, owner.id), eq(auditLog.objectId, BLOCKED), eq(auditLog.ruleId, MODEL_NOT_ALLOWED_FOR_FEATURE)));
       expect(rows.length).toBeGreaterThan(0);
-      expect(rows[0]!.effect).toBe("deny");
+      expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
 
       const ok = await k.req("POST", `/v1/agents/${ALLOWED}/invoke`, owner.auth, { mode: "chat", input: "hi" });
       expect(ok.statusCode, ok.body).toBe(200);
-      expect(ok.json().decision.effect).toBe("allow");
+      expect(ok.json().decision.effect).toBe(AUDIT_EFFECT.allow);
     });
   });
 
@@ -441,7 +441,7 @@ describe("enforced in the shared model-access decision, per feature", () => {
     await withPolicy([only("evals", [ALLOWED])], async () => {
       const decide = await buildAgentDecider(k.db, owner.id);
       expect(decide(await agentRow(BLOCKED), "chat").ruleId).toBe(MODEL_NOT_ALLOWED_FOR_FEATURE);
-      expect(decide(await agentRow(ALLOWED), "chat").effect).toBe("allow");
+      expect(decide(await agentRow(ALLOWED), "chat").effect).toBe(AUDIT_EFFECT.allow);
     });
   });
 

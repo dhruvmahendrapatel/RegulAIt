@@ -61,6 +61,7 @@ import {
   sql,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { CHATOPS_REPLAY_WINDOW_SECONDS, slackSignature } from "@regulait/shared";
 import { CHATOPS_RULE_IDS } from "./chatops.js";
@@ -945,7 +946,7 @@ describe("ADR-0207: a workspace whose connector is disabled", () => {
       expect((await approvalRow(approvalId)).status).toBe("pending");
       const refusals = (await auditRows(CHATOPS_RULE_IDS.connectorDisabledRefused)).filter((r) => r.objectId === connectionId);
       expect(refusals).toHaveLength(1);
-      expect(refusals[0]!.effect).toBe("deny");
+      expect(refusals[0]!.effect).toBe(AUDIT_EFFECT.deny);
       // an unsigned packet is still refused at the first wall, with no audit row (cheap to reject)
       const forged = await callback(body, signedHeaders(body, 0, "not-the-secret"));
       expect(forged.statusCode).toBe(401);

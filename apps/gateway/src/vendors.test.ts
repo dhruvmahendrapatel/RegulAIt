@@ -44,6 +44,7 @@ import {
   inArray,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { installLicenseFixture, removeLicenseFixture } from "./testing/license-fixture.js";
@@ -349,7 +350,7 @@ describe("the lifecycle join (status is decided, never written)", () => {
     expect(after.json().instance.status).toBe("completed");
     const flips = await auditRows(v.id, "vendor-approved");
     expect(flips.length).toBe(1);
-    expect(flips[0]!.effect).toBe("allow");
+    expect(flips[0]!.effect).toBe(AUDIT_EFFECT.allow);
     // the flip's own record says what an approval IS — a sign-off on
     // attested answers, not a verification of them
     expect(flips[0]!.reason).toContain("not a");
@@ -376,7 +377,7 @@ describe("the lifecycle join (status is decided, never written)", () => {
     expect(after.json().vendor.decidedAt).toBeTruthy();
     const flips = await auditRows(v.id, "vendor-rejected");
     expect(flips.length).toBe(1);
-    expect(flips[0]!.effect).toBe("deny");
+    expect(flips[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("aborting the assessment instance rejects the vendor (a withdrawn assessment is not approvable)", async () => {

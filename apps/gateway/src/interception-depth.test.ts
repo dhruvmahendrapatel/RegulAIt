@@ -23,6 +23,7 @@ import {
   runMigrations,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { PROJECT_HEADER } from "./compat-core.js";
@@ -468,7 +469,7 @@ describe("O11: unattributed MCP calls are metered into the Unattributed bucket",
         .orderBy(desc(auditLog.at))
         .limit(1);
       expect(auditRow).toBeDefined();
-      expect(auditRow!.effect).toBe("deny");
+      expect(auditRow!.effect).toBe(AUDIT_EFFECT.deny);
 
       // the SDK path fails too
       await expect(mcpClient(devKey)).rejects.toThrow();
@@ -836,7 +837,7 @@ describe("O15: key_custody_enforced — 409s, dispatch skips user creds, reversi
       .orderBy(desc(auditLog.at))
       .limit(1);
     expect(auditRow).toBeDefined();
-    expect(auditRow!.effect).toBe("deny");
+    expect(auditRow!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("custody ON: dispatch resolution SKIPS the stored user credential — the platform key serves", async () => {

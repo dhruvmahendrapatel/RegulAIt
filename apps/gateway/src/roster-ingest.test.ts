@@ -42,6 +42,7 @@ import {
   users,
   vendorAccountAliases,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { COST_IMPORT_RULE_IDS } from "./cost-import.js";
 
@@ -359,7 +360,7 @@ describe("the ADR-0042 gate on the one retained non-identity column", () => {
     expect(ben!.costCenter).toBeNull();
     const refused = await db.select().from(auditLog).where(eq(auditLog.ruleId, COST_IMPORT_RULE_IDS.rosterRefused));
     expect(refused.length).toBeGreaterThan(0);
-    expect(refused.at(-1)!.effect).toBe("deny");
+    expect(refused.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("the SAME roster passes when the PII is only in the identity columns — the exemption is real", async () => {

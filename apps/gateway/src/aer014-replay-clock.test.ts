@@ -13,6 +13,7 @@ import {
   policySimulationFlips,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { governedEvaluate } from "./governed-evaluate.js";
@@ -189,7 +190,7 @@ describe("AER-014: a replayed rate limit counts the calls strictly before the re
     const old = await governedEvaluate(db, userId, serverId, kind, undefined, null, null, undefined, {
       versionId: candidateVersionId,
     }, undefined, undefined, { actor: null });
-    expect(old.candidateDecision?.effect).toBe("allow");
+    expect(old.candidateDecision?.effect).toBe(AUDIT_EFFECT.allow);
 
     // and the replay clock, asked the same question at B's instant, denies it
     const replayed = await governedEvaluate(
@@ -206,7 +207,7 @@ describe("AER-014: a replayed rate limit counts the calls strictly before the re
         replay: { asOf: at.B, lookbackHorizon: null, countAllowed: replayCounterFor(db, ids.B) },
       }, undefined, undefined, { actor: null },
     );
-    expect(replayed.candidateDecision?.effect).toBe("deny");
+    expect(replayed.candidateDecision?.effect).toBe(AUDIT_EFFECT.deny);
     expect(replayed.candidateDecision?.ruleId).toBe(limitId);
 
     // the single-row counter also stops at the recorded instant: at A's
@@ -225,7 +226,7 @@ describe("AER-014: a replayed rate limit counts the calls strictly before the re
         replay: { asOf: at.A, lookbackHorizon: null, countAllowed: replayCounterFor(db, ids.A) },
       }, undefined, undefined, { actor: null },
     );
-    expect(atA.candidateDecision?.effect).toBe("allow");
+    expect(atA.candidateDecision?.effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("a window that reaches past an audit-retention prune is INDETERMINATE, never allow or deny", async () => {

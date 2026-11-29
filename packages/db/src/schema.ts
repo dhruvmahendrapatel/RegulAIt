@@ -1527,6 +1527,19 @@ export type McpBundleGrantRow = typeof mcpBundleGrants.$inferSelect;
 // No FKs on purpose: audit records must survive user/server deletion.
 // One audit trail for every object type (§7): MCP tool calls fill
 // serverId/toolName; agent and connector decisions fill objectId/detail.
+/**
+ * The `audit_log.effect` vocabulary (PENDING.md S7). It spells the approval case `require_approval`; the gateway's
+ * `GovernedToolCallOutcome.kind` spells it `approval_required`. Assert audit rows against these constants, never a
+ * hand-typed literal, so the wrong spelling cannot pass silently.
+ */
+export const AUDIT_EFFECT_VALUES = ["allow", "deny", "require_approval"] as const;
+export type AuditEffect = (typeof AUDIT_EFFECT_VALUES)[number];
+export const AUDIT_EFFECT = {
+  allow: "allow",
+  deny: "deny",
+  requireApproval: "require_approval",
+} as const satisfies Record<string, AuditEffect>;
+
 export const auditLog = pgTable(
   "audit_log",
   {
@@ -2170,7 +2183,7 @@ export const auditLog = pgTable(
     detail: jsonb("detail"),
     serverId: uuid("server_id"),
     toolName: text("tool_name"),
-    effect: text("effect", { enum: ["allow", "deny", "require_approval"] }).notNull(),
+    effect: text("effect", { enum: AUDIT_EFFECT_VALUES }).notNull(),
     ruleId: text("rule_id").notNull(),
     ruleChain: jsonb("rule_chain").notNull(),
     reason: text("reason").notNull(),

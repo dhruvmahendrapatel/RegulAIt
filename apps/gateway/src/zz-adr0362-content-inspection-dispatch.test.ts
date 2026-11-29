@@ -26,6 +26,7 @@ import {
   sql,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { resolveModelProvider, type MockModelProvider } from "@regulait/model-provider";
 import { CONTENT_INSPECTION_COST_NOTE } from "@regulait/shared";
@@ -194,7 +195,7 @@ describe("ADR-0362 content inspection on the governed dispatch", () => {
     expect(sawMarker(marker)).toBe(false);
     expect(await usageCount()).toBe(before);
     const [row] = await rowsFor("content-inspection");
-    expect(row!.effect).toBe("deny");
+    expect(row!.effect).toBe(AUDIT_EFFECT.deny);
     expect(row!.detail).toMatchObject({
       phase: "content-inspection",
       projectId: blockProj,
@@ -242,7 +243,7 @@ describe("ADR-0362 content inspection on the governed dispatch", () => {
       expect(res.statusCode, res.body).toBe(200);
       expect(sawMarker(marker)).toBe(true);
       const [row] = await rowsFor("content-inspection");
-      expect(row!.effect).toBe("allow");
+      expect(row!.effect).toBe(AUDIT_EFFECT.allow);
       expect(row!.detail).toMatchObject({
         outcome: "passed_not_scanned",
         engine: { outcome: "engine_off" },
@@ -272,7 +273,7 @@ describe("ADR-0362 content inspection on the governed dispatch", () => {
     expect(ci!.detail).toMatchObject({ outcome: "inspected", engine: { outcome: "result" }, files: [{ index: 0, kind: "document", status: "extracted", type: "pdf" }] });
     expect(((ci!.detail as { files: Array<{ piiCategories?: string[] }> }).files[0]!.piiCategories ?? []).length).toBeGreaterThan(0);
     const [blocked] = await rowsFor("pii-blocked");
-    expect(blocked!.effect).toBe("deny");
+    expect(blocked!.effect).toBe(AUDIT_EFFECT.deny);
     // never the extracted text, never the file name
     for (const r of [ci!, blocked!]) {
       expect(JSON.stringify(r)).not.toContain("123-45-6789");

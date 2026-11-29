@@ -19,6 +19,7 @@ import {
   runMigrations,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import {
   evaluateGuardrails,
@@ -733,7 +734,7 @@ describe("ADR-0042 enforcement on the model dispatch path", () => {
     const denies = await guardrailAudits("guardrail-blocked");
     expect(denies.length).toBeGreaterThan(0);
     const latest = latestRow(denies);
-    expect(latest.effect).toBe("deny");
+    expect(latest.effect).toBe(AUDIT_EFFECT.deny);
     const detail = latest.detail as {
       guardrail: { phase: string; outcome: string; findings: Array<{ detector: string; category: string; mode: string; count: number }> };
     };
@@ -1053,7 +1054,7 @@ describe("ADR-0042 connector path", () => {
     });
     expect(res.statusCode).toBe(403);
     expect(res.json().error).toBe("guardrail_blocked");
-    expect(res.json().decision.effect).toBe("allow"); // governance allowed; the CONTENT gate refused
+    expect(res.json().decision.effect).toBe(AUDIT_EFFECT.allow); // governance allowed; the CONTENT gate refused
     expect((await db.select().from(usageEvents).where(eq(usageEvents.projectId, plainProj))).length).toBe(before);
     const denies = await guardrailAudits("guardrail-blocked");
     expect(denies.some((x) => x.objectType === "connector")).toBe(true);

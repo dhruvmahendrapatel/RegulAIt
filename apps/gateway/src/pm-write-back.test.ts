@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, auditLog, createDb, eq, pmWorkTriggers, pmWriteBacks, runMigrations, workflowInstances, type Db } from "@regulait/db";
+import { and, auditLog, createDb, eq, pmWorkTriggers, pmWriteBacks, runMigrations, workflowInstances, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { runPmWriteBackSweep, syncPmWriteBacks } from "./pm-write-back.js";
 import { removeEgressAllowEntry } from "./testing/egress-allow-cleanup.js";
@@ -170,7 +170,7 @@ describe("ADR-0356 PR 2 write-back", () => {
     const [t] = await db.select().from(pmWorkTriggers).where(eq(pmWorkTriggers.instanceId, instanceId));
     expect(await db.select().from(pmWriteBacks).where(and(eq(pmWriteBacks.triggerId, t!.id), eq(pmWriteBacks.kind, "pr_link")))).toEqual([]);
     const [a] = await db.select().from(auditLog).where(and(eq(auditLog.objectId, t!.id), eq(auditLog.ruleId, "pm-write-back-failed")));
-    expect(a?.effect).toBe("deny");
+    expect(a?.effect).toBe(AUDIT_EFFECT.deny);
     failComments = false;
     const ok = await syncPmWriteBacks(db, DATA_KEY, instanceId);
     expect(ok?.written.map((w) => w.kind)).toEqual(["pr_link"]);

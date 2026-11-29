@@ -16,6 +16,7 @@ import {
   runMigrations,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { governedEvaluate, type ReplayClock } from "./governed-evaluate.js";
@@ -497,12 +498,12 @@ describe("F8: one count path, at the stored timestamps", () => {
       versionId,
       replay: { asOf: base, lookbackHorizon: null, countAllowed: replayCounterFor(db, second) },
     }, undefined, undefined, { actor: null });
-    expect(single.candidateDecision?.effect).toBe("deny");
+    expect(single.candidateDecision?.effect).toBe(AUDIT_EFFECT.deny);
     const atFirst = await governedEvaluate(db, userId, serverId, tool, undefined, null, null, undefined, {
       versionId,
       replay: { asOf: base, lookbackHorizon: null, countAllowed: replayCounterFor(db, first) },
     }, undefined, undefined, { actor: null });
-    expect(atFirst.candidateDecision?.effect).toBe("allow");
+    expect(atFirst.candidateDecision?.effect).toBe(AUDIT_EFFECT.allow);
 
     // and there is no second path: a replay clock without the counter is
     // refused. Before the fix it fell back to a query against `asOf` (a JS

@@ -48,6 +48,7 @@ import {
   sql,
   workloadIdentities,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import {
   bomDigestOf,
@@ -471,7 +472,7 @@ describe("every governed path writes its facts through the one shared writer, in
     const rows = (await assertCaptured(from)).filter((x) => x.row.objectType === "connector" && x.row.objectId === connectorId && (x.row.detail as { policyEpoch?: number }).policyEpoch !== undefined);
     const spent = rows.find((x) => (x.row.detail as { approvedApprovalId?: string }).approvedApprovalId === approvalId);
     expect(spent, "the approved connector call names the approval it spends").toBeDefined();
-    expect(spent!.row.effect).toBe("allow");
+    expect(spent!.row.effect).toBe(AUDIT_EFFECT.allow);
     expect(spent!.facts.rows.map((r) => `${r.table}:${r.id}`)).toContain(`approvals:${approvalId}`);
     // POSITIVE CONTROL: the queued call relied on no approval and binds none
     const queued = rows.find((x) => x.row.effect === "require_approval");
@@ -482,7 +483,7 @@ describe("every governed path writes its facts through the one shared writer, in
     expect(queued!.facts.policy!.killSwitch).toBe("off"); // a safe mode is not the kill switch
     const haltedRow = rows.find((x) => x.facts.policy!.killSwitch === "engaged");
     expect(haltedRow, "the halted decision records the kill switch engaged").toBeDefined();
-    expect(haltedRow!.row.effect).toBe("deny");
+    expect(haltedRow!.row.effect).toBe(AUDIT_EFFECT.deny);
   });
 });
 
@@ -518,7 +519,7 @@ describe("the MCP decision commit re-checks the epoch and the kill switch it was
     const captured = (await assertCaptured(from)).filter((x) => x.row.id === recorded[0]!.id);
     expect(captured).toHaveLength(1);
     expect(captured[0]!.facts.policy).toBeNull();
-    expect(captured[0]!.facts.outcome.effect).toBe("deny");
+    expect(captured[0]!.facts.outcome.effect).toBe(AUDIT_EFFECT.deny);
     return recorded[0]!;
   };
 
@@ -642,7 +643,7 @@ describe("the MCP decision commit re-checks the epoch and the kill switch it was
     const ok = await invoke();
     expect(ok.statusCode, ok.body).toBe(200);
     const [allowed] = await decisionsSince(from, u.id);
-    expect(allowed!.effect).toBe("allow");
+    expect(allowed!.effect).toBe(AUDIT_EFFECT.allow);
     expect((allowed!.detail as { policyEpoch?: number }).policyEpoch).toBe(await currentEpoch());
 
     from = await tipSeq();

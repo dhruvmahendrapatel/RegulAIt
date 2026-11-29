@@ -12,7 +12,7 @@
  * Runs on its OWN scratch database: active ABAC policies are global, and must not reach other suites.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { abacPolicies, abacPolicyVersions, and, auditLog, desc, eq, resourceApprovalRules, usageEvents, type Db } from "@regulait/db";
+import { abacPolicies, abacPolicyVersions, and, auditLog, desc, eq, resourceApprovalRules, usageEvents, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { builderKit, type BuilderKit, type Person } from "./testing/builder-fixture.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
 import { governedEvaluateResource, loadResourceRestrictions } from "./governed-core.js";
@@ -115,7 +115,7 @@ describe("ADR-0251 slice 4: ABAC v5 on the governed core", () => {
         base: allow,
         canQueue: true,
       });
-      expect(read.effect).toBe("allow");
+      expect(read.effect).toBe(AUDIT_EFFECT.allow);
     } finally {
       await dropPolicy(id);
     }
@@ -145,7 +145,7 @@ describe("ADR-0251 slice 4: ABAC v5 on the governed core", () => {
         base: allow,
         canQueue: true,
       });
-      expect(c.effect).toBe("allow");
+      expect(c.effect).toBe(AUDIT_EFFECT.allow);
     } finally {
       await dropPolicy(id);
     }

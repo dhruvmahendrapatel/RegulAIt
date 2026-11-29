@@ -37,6 +37,7 @@ import {
   mcpTools,
   toolGrants,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { fileURLToPath } from "node:url";
@@ -180,7 +181,7 @@ describe("AER-026 — a subject that is not a user is refused, grants or no gran
       // that presented it — a deactivated account knocking is a fact worth
       // keeping, not a request to drop on the floor
       const row = await latestRowFor(userId);
-      expect(row!.effect).toBe("deny");
+      expect(row!.effect).toBe(AUDIT_EFFECT.deny);
       expect(row!.ruleId).toBe("subject_disabled");
       const detail = row!.detail as { proxyConsumer?: unknown; via?: string };
       expect(detail.via).toBe("authz_check");
@@ -218,7 +219,7 @@ describe("AER-026 — a subject that is not a user is refused, grants or no gran
     // that names which Kong consumer carries the bad mapping.
     const row = await latestRowFor(nobody);
     expect(row, "an unknown subject's refusal writes a row").not.toBeNull();
-    expect(row!.effect).toBe("deny");
+    expect(row!.effect).toBe(AUDIT_EFFECT.deny);
     expect(row!.ruleId).toBe("unknown_subject");
     expect(row!.serverId).toBe(serverId);
     const detail = row!.detail as {

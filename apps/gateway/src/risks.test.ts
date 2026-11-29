@@ -36,6 +36,7 @@ import {
   runMigrations,
   shadowAiFindings,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { DEFAULT_RISK_LIBRARY } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -165,7 +166,7 @@ describe("registration and ownership", () => {
     expect(risk.ownerUserId).toBe(omarId);
     const rows = await auditRows(risk.id, "risk-registered");
     expect(rows.length).toBe(1);
-    expect(rows[0]!.effect).toBe("allow");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.allow);
     expect((rows[0]!.detail as { category: string }).category).toBe("tool_misuse");
   });
 

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { autoGrantCreatedAgentsForTest } from "./testing/agent-own-grants.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { auditLog, createDb, eq, runMigrations, usageEvents, type Db } from "@regulait/db";
+import { auditLog, createDb, eq, runMigrations, usageEvents, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { resolveModelProvider, type MockModelProvider } from "@regulait/model-provider";
 import { buildApp } from "./app.js";
 import { installLicenseFixture, removeLicenseFixture } from "./testing/license-fixture.js";
@@ -293,7 +293,7 @@ describe("lead entitlement — checked like any invoke", () => {
       payload: { goal: GOAL, leadAgentId: fastId },
     });
     expect(res.statusCode).toBe(403);
-    expect(res.json().decision.effect).toBe("deny");
+    expect(res.json().decision.effect).toBe(AUDIT_EFFECT.deny);
     expect(res.json().decision.ruleId).toBeTruthy();
   });
 

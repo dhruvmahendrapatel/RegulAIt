@@ -72,6 +72,7 @@ import {
   runMigrations,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import {
@@ -484,7 +485,7 @@ describe("ADR-0100 §3 — a grandfathered poisoned server nobody calls is HELD 
     expect(detail.previousState).toBe("grandfathered");
     expect(detail.admissionState).toBe("held");
     expect(detail.mode).toBe("enforce");
-    expect(scan!.effect).toBe("deny");
+    expect(scan!.effect).toBe(AUDIT_EFFECT.deny);
     expect(scan!.reason).toMatch(/scheduled admission re-scan, not by a call/);
     // ADR-0042's contract, inherited: counts and locations, never the payload
     const serialized = JSON.stringify(detail);
@@ -630,7 +631,7 @@ describe("ADR-0100 §5 — one audited fact per pass, with real counts", () => {
     const facts = await auditSince(since, ["mcp-admission-rescan-swept"]);
     expect(facts.length).toBe(1);
     const fact = facts[0]!;
-    expect(fact.effect).toBe("allow");
+    expect(fact.effect).toBe(AUDIT_EFFECT.allow);
     expect(fact.objectType).toBe("mcp_server");
     const detail = fact.detail as Record<string, unknown>;
     expect(detail.phase).toBe("admission-rescan-sweep");

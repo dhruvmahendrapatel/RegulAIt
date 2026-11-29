@@ -53,6 +53,7 @@ import {
   useCaseFeedback,
   useCaseFeedbackLinks,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
 import { buildApp } from "./app.js";
@@ -221,7 +222,7 @@ describe("A13 submission: ownership of a cited trace, encryption, due times, rou
     expect(bad.statusCode, bad.body).toBe(422);
     expect(bad.json().error).toBe("trace_not_in_use_case");
     const refusal = await lastAudit(FEEDBACK_RULE_IDS.submitRefused);
-    expect(refusal!.effect).toBe("deny");
+    expect(refusal!.effect).toBe(AUDIT_EFFECT.deny);
     expect((refusal!.detail as { traceId: string }).traceId).toBe(foreign.traceId);
 
     const missing = await submit(uc, "member", { kind: "problem", body: "x", traceId: "00000000-0000-4000-8000-000000000001" });
@@ -297,7 +298,7 @@ describe("A13 reading: owner or admin only, every read audited, the queue carrie
     expect(denied.statusCode).toBe(403);
     expect(denied.body).not.toContain("READ-ME");
     const d = await lastAudit(FEEDBACK_RULE_IDS.readDenied, id);
-    expect(d!.effect).toBe("deny");
+    expect(d!.effect).toBe(AUDIT_EFFECT.deny);
     expect(d!.userId).toBe(users.decider.id);
 
     // the submitter is not the owner either
@@ -379,7 +380,7 @@ describe("A13 answering: transitions, the resolution note, separation of duties"
     expect(self.statusCode, self.body).toBe(403);
     expect(self.json().error).toBe("appeal_separation_of_duties");
     const a = await lastAudit(FEEDBACK_RULE_IDS.sodRefused, id);
-    expect(a!.effect).toBe("deny");
+    expect(a!.effect).toBe(AUDIT_EFFECT.deny);
     expect(a!.userId).toBe(users.admin.id);
     const [still] = await db.select().from(useCaseFeedback).where(eq(useCaseFeedback.id, id));
     expect(still!.resolvedAt).toBeNull();

@@ -34,6 +34,7 @@ import {
   users,
   withPrincipal,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { CMDB_SYNC_RUN_MACHINE } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -261,7 +262,7 @@ describe("ADR-0358 CMDB connectors: off by default, export only", () => {
     const [run] = await db.select().from(cmdbSyncRuns).where(eq(cmdbSyncRuns.id, out!.run.id));
     expect(JSON.stringify(run)).not.toContain(PASSWORD);
     const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.ruleId, "cmdb-sync-run"), sql`${auditLog.detail}->>'runId' = ${out!.run.id}`));
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(JSON.stringify(audit)).not.toContain(PASSWORD);
     expect((await sync(fakeServiceNow({ status: 200, body: "not json" })))!.run).toMatchObject({ status: "failed", errorCode: "bad_response" });
   });
