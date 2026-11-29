@@ -531,6 +531,8 @@ import {
 import { registerConversationRoutes } from "./conversations.js";
 import {
   applyProjectApprovalDecision,
+  lockReclassificationForDecisionTx,
+  RECLASSIFICATION_STAGE,
   reapplyReclassificationToInFlight,
   registerProjectRoutes,
   requiredTemplateIdsFor,
@@ -5499,6 +5501,12 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
       // ADR-0187 decision 100 (PR #205 review round 15): an engine run's approval is decided under the
       // lock order every engine path keeps — the run row first, then the approval — so a cancel (or a
       // switch-off) holding the run cannot deadlock with this decision
+      // CXR-CMP-001: a reclassification is decided under the project lock taken BEFORE the approval row (the
+      // order every classification writer keeps), and only while it is the project's one live proposal
+      if (row.objectType === "project" && row.stageId === RECLASSIFICATION_STAGE) {
+        const unbound = await lockReclassificationForDecisionTx(tx as unknown as Db, row);
+        if (unbound) return { updated: null, postCommit: [], aiBomSignoffs: [], refusal: unbound };
+      }
       if (row.objectType === "engine_run") await lockEngineRunOfApprovalTx(tx as unknown as Parameters<typeof lockEngineRunOfApprovalTx>[0], row.id);
       const [updated] = await tx
         .update(approvals)

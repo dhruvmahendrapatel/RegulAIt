@@ -14,6 +14,7 @@ import {
   desc,
   eq,
   gte,
+  ne,
   initiatives,
   projectContextItems,
   projectMembers,
@@ -1018,12 +1019,86 @@ export async function postDispatchProjectAlert(
   return signal;
 }
 
+/** §8.3 reclassification approvals ride the one queue under this stage id. */
+export const RECLASSIFICATION_STAGE = "__reclassification__";
+
+const pendingReclassificationOf = (projectId: string) =>
+  and(
+    eq(approvals.objectType, "project"),
+    eq(approvals.projectId, projectId),
+    eq(approvals.stageId, RECLASSIFICATION_STAGE),
+    eq(approvals.status, "pending"),
+  );
+
+/**
+ * CXR-CMP-001: a project has at most ONE live reclassification proposal, and
+ * the `pending_classifications` slot always belongs to it. Every writer of a
+ * project's classifications takes the project row lock first, then retires
+ * (status `superseded`, audited) any pending proposal: its reviewed diff no
+ * longer describes what an approval would apply. Deciding a superseded
+ * approval is refused by the decide path (`approval_superseded`). Lock order
+ * is project row, then approval row — the same order the decide path keeps.
+ */
+export async function supersedePendingReclassificationsTx(
+  tx: DbOrTx,
+  projectId: string,
+  actorUserId: string,
+  cause: string,
+): Promise<string[]> {
+  await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).for("update");
+  const retired = await tx
+    .update(approvals)
+    .set({ status: "superseded", decisionReason: `superseded: ${cause}` })
+    .where(pendingReclassificationOf(projectId))
+    .returning({ id: approvals.id });
+  if (retired.length > 0) {
+    await tx.insert(auditLog).values({
+      userId: actorUserId,
+      objectType: "project",
+      objectId: projectId,
+      detail: { phase: "reclassification-superseded", supersededApprovalIds: retired.map((r) => r.id), cause },
+      effect: "deny",
+      ruleId: "project-reclassification-superseded",
+      ruleChain: [],
+      reason: `pending reclassification superseded (${cause}); its reviewed diff no longer matches what would be applied`,
+    });
+  }
+  return retired.map((r) => r.id);
+}
+
+/**
+ * CXR-CMP-001, decide side: lock the project row BEFORE the approval row is
+ * updated, then confirm the approval being decided is the project's single
+ * live proposal. Returns a refusal when another pending proposal exists (a
+ * pre-fix database can hold two), so neither approving nor denying it can
+ * apply or clear a proposal the reviewer did not see.
+ */
+export async function lockReclassificationForDecisionTx(
+  tx: DbOrTx,
+  approval: { id: string; projectId: string | null },
+): Promise<{ error: string; detail: string } | null> {
+  if (!approval.projectId) return null;
+  await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, approval.projectId)).for("update");
+  const others = await tx
+    .select({ id: approvals.id })
+    .from(approvals)
+    .where(and(pendingReclassificationOf(approval.projectId), ne(approvals.id, approval.id)))
+    .limit(1);
+  if (others.length === 0) return null;
+  return {
+    error: "reclassification_not_bound",
+    detail:
+      "another reclassification proposal is pending for this project, so this approval is no longer bound to the " +
+      "project's pending tags; decide or supersede the other proposal instead",
+  };
+}
+
 /** Decide-endpoint hook for objectType 'project': budget overages and
  * shared-context conflicts (§9 arbiter resolution) ride the same one queue.
  * Both outcomes of both kinds are audited — never a silent path. */
 export async function applyProjectApprovalDecision(
   db: Db,
-  approvalRow: { projectId: string | null; stageId: string | null },
+  approvalRow: { id: string; projectId: string | null; stageId: string | null },
   decision: "approved" | "denied",
   deciderUserId: string,
 ): Promise<void> {
@@ -1031,8 +1106,12 @@ export async function applyProjectApprovalDecision(
   // §8.3 reclassification: the diff was reviewed — approve commits the
   // proposed tags, deny discards them; the current cascade stays either way
   // until this moment. Never applied silently.
-  if (approvalRow.stageId === "__reclassification__") {
-    const [project] = await db.select().from(projects).where(eq(projects.id, approvalRow.projectId));
+  if (approvalRow.stageId === RECLASSIFICATION_STAGE) {
+    // CXR-CMP-001: the decide path took the project lock before the approval
+    // (lockReclassificationForDecisionTx) and refused unless this approval is
+    // the project's one live proposal, so the pending slot read here is the
+    // exact proposal the reviewer saw.
+    const [project] = await db.select().from(projects).where(eq(projects.id, approvalRow.projectId)).for("update");
     if (!project) return;
     const proposed = (project.pendingClassifications ?? null) as string[] | null;
     if (decision === "approved" && proposed) {
@@ -1062,6 +1141,7 @@ export async function applyProjectApprovalDecision(
       detail: {
         phase: "reclassification-decision",
         decision,
+        approvalId: approvalRow.id,
         from: project.classifications ?? [],
         proposed: proposed ?? [],
       },
@@ -2622,32 +2702,60 @@ export function registerProjectRoutes(app: FastifyInstance, db: Db) {
       profilesForTags(db, current).then(effectiveCompliancePolicy),
       profilesForTags(db, body.classifications).then(effectiveCompliancePolicy),
     ]);
-    await db
-      .update(projects)
-      .set({ pendingClassifications: body.classifications })
-      .where(eq(projects.id, projectId));
-    const [approval] = await db
-      .insert(approvals)
-      .values({
-        userId: req.authCtx.userId ?? body.reviewerUserId,
-        objectType: "project",
-        projectId,
-        stageId: "__reclassification__",
-        approverUserId: body.reviewerUserId,
-      })
-      .returning({ id: approvals.id });
+    const reviewerUserId = body.reviewerUserId;
+    const actorUserId = req.authCtx.userId ?? reviewerUserId;
     const diff = { from: current, to: body.classifications, effectiveBefore: before, effectiveAfter: after };
-    await db.insert(auditLog).values({
-      userId: req.authCtx.userId ?? body.reviewerUserId,
-      objectType: "project",
-      objectId: projectId,
-      detail: { phase: "reclassification-proposed", ...diff },
-      effect: "require_approval",
-      ruleId: "project-reclassification-proposed",
-      ruleChain: [],
-      reason: `reclassification [${current.join(", ")}] -> [${body.classifications.join(", ")}] pends review; the cascade diff is attached — never applied silently`,
+    // CXR-CMP-001: slot, supersession, approval and audit commit together under
+    // the project lock, so the slot can only ever hold the live proposal.
+    const outcome = await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select({ classifications: projects.classifications })
+        .from(projects)
+        .where(eq(projects.id, projectId))
+        .for("update");
+      // the base the diff was computed from must still be current
+      if (JSON.stringify(locked?.classifications ?? []) !== JSON.stringify(current)) return null;
+      const supersededApprovalIds = await supersedePendingReclassificationsTx(
+        tx,
+        projectId,
+        actorUserId,
+        "a newer reclassification was proposed",
+      );
+      await tx
+        .update(projects)
+        .set({ pendingClassifications: body.classifications })
+        .where(eq(projects.id, projectId));
+      const [approval] = await tx
+        .insert(approvals)
+        .values({
+          userId: actorUserId,
+          objectType: "project",
+          projectId,
+          stageId: RECLASSIFICATION_STAGE,
+          approverUserId: reviewerUserId,
+        })
+        .returning({ id: approvals.id });
+      await tx.insert(auditLog).values({
+        userId: actorUserId,
+        objectType: "project",
+        objectId: projectId,
+        detail: { phase: "reclassification-proposed", approvalId: approval!.id, supersededApprovalIds, ...diff },
+        effect: "require_approval",
+        ruleId: "project-reclassification-proposed",
+        ruleChain: [],
+        reason: `reclassification [${current.join(", ")}] -> [${body.classifications.join(", ")}] pends review; the cascade diff is attached — never applied silently`,
+      });
+      return { approvalId: approval!.id, supersededApprovalIds };
     });
-    return reply.status(202).send({ pending: true, approvalId: approval!.id, diff });
+    if (!outcome) {
+      return reply.status(409).send({
+        error: "classifications_changed",
+        detail: "the project's classifications changed while this proposal was prepared; reload and propose again",
+      });
+    }
+    return reply
+      .status(202)
+      .send({ pending: true, approvalId: outcome.approvalId, supersededApprovalIds: outcome.supersededApprovalIds, diff });
   });
 
   app.get("/v1/projects/:projectId/costs", async (req, reply) => {

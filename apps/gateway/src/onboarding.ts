@@ -112,6 +112,7 @@ import { approvalRuleStepUp, CHANGED_CONCURRENTLY, grantMintStepUp, requireStepU
 // ADR-0074: a pack RE-APPLY over an existing profile is an edit of twelve
 // versioned fields, so it goes through the one choke point.
 import { applyRuleEdit, isRuleEditRefusal } from "./rule-writes.js";
+import { supersedePendingReclassificationsTx } from "./projects.js";
 
 type ComplianceProfileRow = typeof complianceProfiles.$inferSelect;
 
@@ -543,10 +544,29 @@ export function registerOnboardingRoutes(
     }
 
     if (project && !alreadyClassified) {
-      await db
-        .update(projects)
-        .set({ classifications: [...project.classifications, pack.tag] })
-        .where(eq(projects.id, project.id));
+      // CXR-CMP-001: adding a tag changes the base a pending reclassification
+      // was reviewed against, so that proposal is superseded in the same
+      // transaction, under the project lock.
+      const target = project;
+      await db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ classifications: projects.classifications })
+          .from(projects)
+          .where(eq(projects.id, target.id))
+          .for("update");
+        const tags = (locked?.classifications ?? []) as string[];
+        if (tags.includes(pack.tag)) return;
+        await supersedePendingReclassificationsTx(
+          tx,
+          target.id,
+          req.authCtx.userId ?? target.id,
+          `the ${pack.label} compliance pack added '${pack.tag}'`,
+        );
+        await tx
+          .update(projects)
+          .set({ classifications: [...tags, pack.tag] })
+          .where(eq(projects.id, target.id));
+      });
     }
 
     await audit(req.authCtx.userId, "project", project?.id ?? null, ONBOARDING_RULE_IDS.packApplied, "allow",
