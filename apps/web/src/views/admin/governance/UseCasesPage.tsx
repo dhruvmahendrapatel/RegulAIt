@@ -70,7 +70,8 @@ const USE_CASE_COLUMNS: Array<DataColumn<UseCaseRow>> = [
     render: (row) => (
       <span className={r.nameCell}>
         <span className={r.nameText}>{row.name}</span>
-        {row.description ? <span className={r.nameSub}>{row.description}</span> : null}
+        {/* the space keeps name and description apart in the cell's text, which names the row's button (WCAG 2.5.3) */}
+        {row.description ? <>{" "}<span className={r.nameSub}>{row.description}</span></> : null}
       </span>
     ),
   },
@@ -226,9 +227,11 @@ export default function UseCasesPage() {
               filters={serverFilters}
               defaultSort={{ key: "created", dir: "desc" }}
               rowKey={(row) => row.id}
-              rowLabel={(row) => `${row.name}, ${rowStatus(row).label} — open preview`}
+              // the name cell's visible text (name, then description) first (WCAG 2.5.3), then the status
+              rowLabel={(row) => `${row.name}${row.description ? `, ${row.description}` : ""}, ${rowStatus(row).label} — open preview`}
               onRowClick={(row) => {
-                opener.current = document.activeElement instanceof HTMLElement && document.activeElement.tagName === "TR" ? document.activeElement : null;
+                // the row's button (UIS-04), focused by the click too; the preview hands focus back to it on close
+                opener.current = document.activeElement instanceof HTMLElement && document.activeElement.matches("[data-row-control]") ? document.activeElement : null;
                 setOpenId(openId === row.id ? null : row.id);
               }}
               onRows={onRows}

@@ -459,6 +459,6 @@ describe("3. export profiles", () => {
   it("the config states the profiles and the pinned versions", async () => {
     const r = await app.inject({ method: "GET", url: "/v1/tracing/config", headers: admin.auth });
     expect(r.json().profiles).toEqual(["otel_genai", "openinference"]);
-    expect(r.json().standards.otelSemanticConventions).toBe("1.43.0");
+    expect(r.json().standards.otelSemanticConventions).toBe("1.45.0");
   });
 });

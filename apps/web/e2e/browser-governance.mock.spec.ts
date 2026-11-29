@@ -156,6 +156,7 @@ test.describe("ADR-0334 D5: Browser governance", () => {
     await page.goto(URL_PAGE);
     await page.getByRole("button", { name: "Allow img.site-c.example" }).click();
     const dialog = page.getByRole("dialog", { name: "Rule for img.site-c.example" });
+    await dialog.getByRole("radio", { name: "Allow" }).check();
     await expect(dialog.getByText("Allowing asks you to confirm it's you")).toBeVisible();
     await dialog.getByLabel(/Required account domains/).fill("Corp.Example");
     await dialog.getByRole("button", { name: "Allow site" }).click();
@@ -164,8 +165,79 @@ test.describe("ADR-0334 D5: Browser governance", () => {
     expect(su.attempts[1]!.body).toEqual({ decision: "allow", accountDomains: ["corp.example"] });
     await page.getByRole("button", { name: "Edit chat.site-a.example" }).click();
     const deny = page.getByRole("dialog", { name: "Rule for chat.site-a.example" });
+    await deny.getByRole("radio", { name: "Deny" }).check();
     await deny.getByRole("button", { name: "Deny site" }).click();
     await expect.poll(() => writes.filter((w) => w.path === "/v1/browser-governance/sites/ep-site-a").map((w) => w.body)).toEqual([{ decision: "deny", accountDomains: [] }]);
+  });
+
+  test("a denied site has no pre-selected rule; Save stays off until one is chosen, and both outcomes are stated", async ({ page }) => {
+    const writes = await mockApi(page);
+    await page.goto(URL_PAGE);
+    await page.getByRole("button", { name: "Allow img.site-c.example" }).click();
+    const dialog = page.getByRole("dialog", { name: "Rule for img.site-c.example" });
+    await expect(dialog.getByRole("radio", { name: "Allow" })).not.toBeChecked();
+    await expect(dialog.getByRole("radio", { name: "Deny" })).not.toBeChecked();
+    await expect(dialog.getByRole("button", { name: "Choose a rule" })).toBeDisabled();
+    const consequence = dialog.getByTestId("site-consequence");
+    await expect(consequence).toContainText("Denied: every enrolled browser blocks it.");
+    await expect(consequence).toContainText("Choose a rule to see what changes.");
+    await dialog.getByRole("radio", { name: "Allow" }).check();
+    await expect(consequence).toContainText("Allowed for any signed-in account.");
+    await dialog.getByLabel(/Required account domains/).fill("corp.example");
+    await expect(consequence).toContainText("Allowed only for accounts in corp.example; anyone else is blocked.");
+    await dialog.getByRole("radio", { name: "Deny" }).check();
+    await expect(consequence).toContainText("on its next policy");
+    expect(writes.filter((w) => w.method === "PUT")).toEqual([]);
+    await axeClean(page, "site rule dialog");
+  });
+
+  test("an allowed site opens on its current rule", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(URL_PAGE);
+    await page.getByRole("button", { name: "Edit chat.site-a.example" }).click();
+    const dialog = page.getByRole("dialog", { name: "Rule for chat.site-a.example" });
+    await expect(dialog.getByRole("radio", { name: "Allow" })).toBeChecked();
+    await expect(dialog.getByTestId("site-consequence")).toContainText("Allowed for accounts in corp.example.");
+  });
+
+  test("mode radios are really disabled while a write is in flight, rapid toggles send one write, and a refusal re-enables them", async ({ page }) => {
+    await mockApi(page);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    const puts: unknown[] = [];
+    let refuse = true;
+    await page.route("**/v1/browser-governance/settings", async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      puts.push(route.request().postDataJSON());
+      if (refuse) {
+        await gate;
+        return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "forbidden" }) });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...SETTINGS, mode: "audit", changed: true }) });
+    });
+    await page.goto(URL_PAGE);
+    const audit = page.getByRole("radio", { name: "Audit only" });
+    const off = page.getByRole("radio", { name: "Off" });
+    // a refused relaxation first confirms it's you elsewhere; here the mock refuses the PUT itself, so choose the strict side
+    const enforce = page.getByRole("radio", { name: "Enforce" });
+    await audit.dispatchEvent("click");
+    await audit.dispatchEvent("click");
+    await expect(audit).toBeDisabled();
+    await expect(off).toBeDisabled();
+    await expect(enforce).toBeDisabled();
+    await expect(audit).not.toHaveAttribute("aria-disabled", /.*/);
+    await off.click({ force: true, trial: false }).catch(() => undefined);
+    await expect(page.getByRole("dialog", { name: "Turn browser governance off?" })).toHaveCount(0);
+    expect(puts).toHaveLength(1);
+    release();
+    await expect(page.getByRole("alert").first()).toBeVisible();
+    await expect(audit).toBeEnabled();
+    await expect(enforce).toBeChecked();
+    // retry after the refusal sends exactly one more write
+    refuse = false;
+    await audit.click();
+    await expect.poll(() => puts.length).toBe(2);
+    expect(puts[1]).toEqual({ enabled: true, mode: "audit" });
   });
 
   test("an enrolment token is issued through a step-up and shown once", async ({ page }) => {

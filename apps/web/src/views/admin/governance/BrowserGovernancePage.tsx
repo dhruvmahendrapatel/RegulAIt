@@ -10,7 +10,7 @@
  * An enrolment token and its managed-storage config are answered once: they live in this page's state only while the
  * dialog is open (never the query cache, storage or a log), and closing the dialog drops them. A revealed prompt too.
  */
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { fmtDateTime, plural } from "../../../api/format";
@@ -99,12 +99,22 @@ function ModeCard({ s }: { s: BrowserGovernanceSettings }) {
   const [days, setDays] = useState(String(s.promptCaptureRetentionDays));
   const [bad, setBad] = useState<string | null>(null);
   const key = s.policySigner.state === "ok" ? s.policySigner : null;
-  const write = (body: Record<string, unknown>) =>
-    void act.run(async () => {
-      await withStepUp((h) => stepUpApi.put("/v1/browser-governance/settings", body, h));
-    });
+  // `act.busy` is state and only changes on the next render, so two clicks in one frame would both pass it; the ref
+  // closes that window (one settings write at a time, a refused write releases it)
+  const inFlight = useRef(false);
+  const write = (body: Record<string, unknown>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    void act
+      .run(async () => {
+        await withStepUp((h) => stepUpApi.put("/v1/browser-governance/settings", body, h));
+      })
+      .finally(() => {
+        inFlight.current = false;
+      });
+  };
   const choose = (m: BrowserMode) => {
-    if (m === mode || act.busy) return;
+    if (m === mode || act.busy || inFlight.current) return;
     if (m === "off") setOffAsk(true);
     else write(modeBody(m));
   };
@@ -128,7 +138,7 @@ function ModeCard({ s }: { s: BrowserGovernanceSettings }) {
               <div className={v.row}>
                 {(["off", "audit", "enforce"] as const).map((m) => (
                   <label key={m} className={v.rowTight}>
-                    <input type="radio" name="bg-mode" checked={mode === m} aria-disabled={act.busy || undefined} aria-describedby={ids.note} onChange={() => choose(m)} />
+                    <input type="radio" name="bg-mode" checked={mode === m} disabled={act.busy} aria-describedby={ids.note} onChange={() => choose(m)} />
                     {MODE_LABEL[m]}
                   </label>
                 ))}
@@ -226,15 +236,26 @@ function SitesCard() {
 
 function SiteModal({ site, close }: { site: BrowserSite; close: () => void }) {
   const act = useAction();
-  const [allow, setAllow] = useState(site.effective !== "allow");
+  // A denied site has no pre-selected rule: relaxing it (Allow) must be an explicit choice, never a default (ADR-0180)
+  const [choice, setChoice] = useState<boolean | null>(site.effective === "allow" ? true : null);
+  const allow = choice === true;
+  const inFlight = useRef(false);
   const [text, setText] = useState(site.accountDomains.join("\n"));
   const p = parseAccountDomains(text);
-  const save = () =>
+  const save = () => {
+    if (choice === null || inFlight.current) return;
+    inFlight.current = true;
     void act
       .run(async () => {
         await withStepUp((h) => stepUpApi.put(`/v1/browser-governance/sites/${encodeURIComponent(site.siteId)}`, { decision: allow ? "allow" : "deny", accountDomains: allow ? p.domains : [] }, h));
       })
-      .then((ok) => ok && close());
+      .then((ok) => ok && close())
+      .finally(() => {
+        inFlight.current = false;
+      });
+  };
+  const now = site.effective === "allow" ? (site.accountDomains.length ? `Allowed for accounts in ${site.accountDomains.join(", ")}.` : "Allowed for any signed-in account.") : "Denied: every enrolled browser blocks it.";
+  const after = choice === null ? "Choose a rule to see what changes." : allow ? (p.domains.length ? `Allowed only for accounts in ${p.domains.join(", ")}; anyone else is blocked.` : "Allowed for any signed-in account.") : "Denied: every enrolled browser blocks it on its next policy.";
   return (
     <Modal
       open
@@ -243,8 +264,8 @@ function SiteModal({ site, close }: { site: BrowserSite; close: () => void }) {
       actions={
         <>
           <Button onClick={close}>Cancel</Button>
-          <Button variant={allow ? "primary" : "danger"} busy={act.busy} disabled={allow && Boolean(p.problem)} onClick={save}>
-            {allow ? "Allow site" : "Deny site"}
+          <Button variant={allow ? "primary" : "danger"} busy={act.busy} disabled={choice === null || (allow && Boolean(p.problem))} onClick={save}>
+            {choice === null ? "Choose a rule" : allow ? "Allow site" : "Deny site"}
           </Button>
         </>
       }
@@ -254,13 +275,23 @@ function SiteModal({ site, close }: { site: BrowserSite; close: () => void }) {
           <div className={v.row}>
             {[true, false].map((x) => (
               <label key={String(x)} className={v.rowTight}>
-                <input type="radio" name="bg-site" checked={allow === x} onChange={() => setAllow(x)} />
+                <input type="radio" name="bg-site" checked={choice === x} disabled={act.busy} onChange={() => setChoice(x)} />
                 {x ? "Allow" : "Deny"}
               </label>
             ))}
           </div>
         </Fieldset>
-        {allow ? (
+        <dl className={v.stackTight} data-testid="site-consequence">
+          <div>
+            <dt className={v.faint}>Now</dt>
+            <dd>{now}</dd>
+          </div>
+          <div>
+            <dt className={v.faint}>After saving</dt>
+            <dd>{after}</dd>
+          </div>
+        </dl>
+        {choice === null ? null : allow ? (
           <>
             <Field label="Required account domains (optional, at most 20, one per line)" error={p.problem}>
               <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} />

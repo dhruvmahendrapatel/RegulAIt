@@ -85,8 +85,9 @@ test("actual artifact upload stays not clean without modelscan and never renders
   await activate(page, page.getByRole("button", { name: "Upload", exact: true }));
   const uploaded = await response; expect(uploaded.status()).toBe(201);
   const artifact = (await uploaded.json()).artifact; expect(artifact.format).toBe("unrecognised");
-  await expect(page.getByRole("button", { name: `Open ${filename}`, exact: true })).toBeVisible();
-  const openArtifact = page.getByRole("button", { name: `Open ${filename}`, exact: true });
+  // the row's toggle is named by its visible text, "Open" or "Close", then the file (WCAG 2.5.3)
+  const openArtifact = page.getByRole("button", { name: `Open ${filename}`, exact: true }).or(page.getByRole("button", { name: `Close ${filename}`, exact: true }));
+  await expect(openArtifact).toBeVisible();
   if (await openArtifact.getAttribute("aria-pressed") !== "true") await activate(page, openArtifact);
   await expect(page.getByTestId("engine-off")).toContainText("no scan can start");
   await expect(page.getByRole("button", { name: "Scan with modelscan", exact: true })).toBeDisabled();

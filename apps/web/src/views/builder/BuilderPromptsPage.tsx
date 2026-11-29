@@ -265,8 +265,12 @@ export default function BuilderPromptsPage() {
         <ul className={s.skillGrid} aria-label="Prompts" style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {list.map((r) => (
             <li key={r.id} style={{ display: "flex" }}>
-              <Link to={`/builder/prompts/${r.id}`} className={p.cardLink} style={{ flex: 1 }} aria-label={`Open prompt ${r.name}`}>
-                <span className={p.cardName}>{r.name}</span>
+              {/* the link sits on the name, so its accessible name is the visible name (WCAG 2.5.3); its ::after
+                  stretches over the card, so the whole card stays one click target with one tab stop */}
+              <div className={p.card} style={{ flex: 1 }}>
+                <Link to={`/builder/prompts/${r.id}`} className={p.cardName}>
+                  {r.name}
+                </Link>
                 <span className={`${s.muted} ${s.clamp2}`}>{r.description || "No description."}</span>
                 <span className={p.facts} style={{ marginTop: "auto", paddingTop: 6 }}>
                   <Badge tone={r.visibility === "private" ? "neutral" : "primary"}>{VISIBILITY_LABEL[r.visibility]}</Badge>
@@ -280,7 +284,7 @@ export default function BuilderPromptsPage() {
                   )}
                   {r.ownerUserId !== auth?.userId && <span>by {r.ownerName ?? "someone else"}</span>}
                 </span>
-              </Link>
+              </div>
             </li>
           ))}
         </ul>
