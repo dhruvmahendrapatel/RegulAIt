@@ -298,6 +298,7 @@
 }
 /* UIS-04: the row's one control (a link or a button) in its primary cell; it looks like the cell's text */
 .rowControl {
+  position: relative;
   display: inline-block;
   padding: 0;
   border: 0;
@@ -313,6 +314,18 @@
 }
 .rowClickable:has(.rowControl:focus-visible) td {
   background: var(--primary-soft);
+}
+/* read by assistive technology, not shown: context a control's name carries after its visible text */
+.srOnly {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* ---- Badge / StatusDot ---- */

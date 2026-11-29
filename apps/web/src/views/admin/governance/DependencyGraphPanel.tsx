@@ -131,7 +131,8 @@ export function DependencyGraphPanel({ useCaseId }: { useCaseId?: string }) {
                   const kicker = [point.x === MIXED_COLUMN ? node.type.replace("_", " ") : null, node.propagatedRisk.band !== "none" ? node.propagatedRisk.band : null]
                     .filter(Boolean).join(" · ");
                   return (
-                    <g key={node.key} role="button" tabIndex={0} aria-label={`${node.label}, propagated risk ${node.propagatedRisk.band}`} onClick={() => setSelectedKey(node.key)}
+                    // WCAG 2.5.3: the name holds the node's visible text in reading order (label, then kicker), then the band
+                    <g key={node.key} role="button" tabIndex={0} aria-label={`${node.label}${kicker ? `, ${kicker}` : ""}, propagated risk ${node.propagatedRisk.band}`} onClick={() => setSelectedKey(node.key)}
                       onKeyDown={(event) => {
                         if (event.key !== "Enter" && event.key !== " ") return;
                         event.preventDefault();
@@ -141,10 +142,11 @@ export function DependencyGraphPanel({ useCaseId }: { useCaseId?: string }) {
                       <title>{node.label}</title>
                       {inherited ? <rect x={point.x - 86} y={point.y - 33} width="172" height="66" rx="12" className={s.graphInheritedRing} /> : null}
                       <rect x={point.x - 80} y={point.y - 27} width="160" height="54" rx="9" className={`${s.graphNodeBox} ${s[`graphBand_${node.propagatedRisk.band}`]}`} />
-                      {kicker ? <text x={point.x} y={point.y - 12} className={s.graphNodeType}>{kicker}</text> : null}
                       {labelLines(node.label).map((line, i, all) => (
                         <text key={i} x={point.x} y={point.y + (kicker ? (all.length === 1 ? 8 : 3 + i * 13) : (all.length === 1 ? 4 : -3 + i * 13))} className={s.graphNodeLabel}>{line}</text>
                       ))}
+                      {/* drawn above the label (its y), but after it in the DOM, so the text reads label first */}
+                      {kicker ? <text x={point.x} y={point.y - 12} className={s.graphNodeType}>{kicker}</text> : null}
                     </g>
                   );
                 })}

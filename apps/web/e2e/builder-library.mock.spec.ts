@@ -129,7 +129,7 @@ test.describe("ADR-0172: skill library", () => {
     expect(created.body).toContain("name:");
     await expect(list.getByRole("listitem")).toHaveCount(4);
 
-    await list.getByRole("button", { name: "Open skill Assess an AI use case" }).click();
+    await list.getByRole("button", { name: "Assess an AI use case", exact: true }).click();
     const edit = page.getByRole("dialog", { name: "Edit skill" });
     await expect(edit.getByLabel("SKILL.md")).toHaveValue(/Read the request/);
     await edit.getByLabel("When to use it").fill("Use for every new AI use case.");
@@ -137,7 +137,7 @@ test.describe("ADR-0172: skill library", () => {
     await expect(edit).toHaveCount(0);
     expect(sent(st, "PATCH", "/v1/builder/skills/sk-0001")[0]).toMatchObject({ description: "Use for every new AI use case." });
 
-    await list.getByRole("button", { name: "Open skill Draft an audit finding" }).click();
+    await list.getByRole("button", { name: "Draft an audit finding", exact: true }).click();
     const ro = page.getByRole("dialog", { name: "Draft an audit finding" });
     await expect(ro.getByText("only its owner can change it")).toBeVisible();
     await expect(ro.getByLabel("Name")).toBeDisabled();

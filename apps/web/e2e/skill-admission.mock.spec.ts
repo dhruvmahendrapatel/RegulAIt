@@ -38,13 +38,15 @@ test.describe("ADR-0175: the skill library", () => {
     st.skills.push(HELD, WAITING, PENDING);
     await page.goto("/ui/builder/skills");
     const list = page.getByRole("list", { name: "Skills" });
-    await expect(list.getByRole("button", { name: "Open skill Partner sign-in" }).getByText("Held for review")).toBeVisible();
-    await expect(list.getByRole("button", { name: "Open skill Vendor triage" }).getByText("Waiting until Oct 11")).toBeVisible();
-    await expect(list.getByRole("button", { name: "Open skill Model card check" }).getByText("Sharing pending approval")).toBeVisible();
-    await expect(list.getByRole("button", { name: "Open skill Partner sign-in" }).getByText("v3")).toBeVisible();
+    // each card's one button is the skill's name (WCAG 2.5.3: its name is its visible text); the card holds the rest
+    const card = (name: string) => list.getByRole("listitem").filter({ has: page.getByRole("button", { name, exact: true }) });
+    await expect(card("Partner sign-in").getByText("Held for review")).toBeVisible();
+    await expect(card("Vendor triage").getByText("Waiting until Oct 11")).toBeVisible();
+    await expect(card("Model card check").getByText("Sharing pending approval")).toBeVisible();
+    await expect(card("Partner sign-in").getByText("v3")).toBeVisible();
     await expectAxeClean(page, "skills with admission status");
 
-    await list.getByRole("button", { name: "Open skill Partner sign-in" }).click();
+    await list.getByRole("button", { name: "Partner sign-in", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Edit skill" });
     const note = drawer.getByTestId("skill-admission-note");
     await expect(note).toContainText("Version 3");
@@ -52,7 +54,7 @@ test.describe("ADR-0175: the skill library", () => {
     await expect(note.getByRole("list", { name: "Admission findings" })).toContainText("skill.confusable.mixed_script in body (medium, ×1)");
     await page.keyboard.press("Escape");
 
-    await list.getByRole("button", { name: "Open skill Model card check" }).click();
+    await list.getByRole("button", { name: "Model card check", exact: true }).click();
     const pending = page.getByRole("dialog", { name: "Edit skill" });
     await expect(pending.getByRole("radio", { name: /Workspace/ })).toBeChecked();
     await expect(pending.getByTestId("skill-share-note")).toContainText("Waiting for an admin to approve sharing");
