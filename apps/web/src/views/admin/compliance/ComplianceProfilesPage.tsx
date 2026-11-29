@@ -5,7 +5,7 @@
  * live cascade preview for any project (with how multiple tags compose — the
  * strictest wins per dimension) and the governed reclassification flow.
  */
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, api } from "../../../api/client";
 import { withStepUp } from "../../../stepup/stepUp";
@@ -471,7 +471,16 @@ function CascadePreviewCard() {
   const projects = useProjects();
   const act = useAction();
   const [projectId, setProjectId] = useState("");
-  const [result, setResult] = useState<ProjectCompliance | null>(null);
+  // CXR-CMP-002: the preview is keyed by the project it was actually read for.
+  // Changing the selection or starting a read clears it, and a late answer for
+  // an earlier request is ignored, so a failed read of B never leaves A's
+  // policy on screen under B's name.
+  const [loaded, setLoaded] = useState<{ projectId: string; data: ProjectCompliance } | null>(null);
+  const requestSeq = useRef(0);
+  const result = loaded && loaded.projectId === projectId ? loaded.data : null;
+  const loadedName = loaded
+    ? (projects.data?.projects.find((p) => p.id === loaded.projectId)?.name ?? loaded.projectId)
+    : "";
 
   return (
     <Card title="Cascade preview — what a project's tags currently drive">
@@ -479,13 +488,25 @@ function CascadePreviewCard() {
         className={a.formRow}
         onSubmit={(e) => {
           e.preventDefault();
+          const target = projectId;
+          const seq = ++requestSeq.current;
+          setLoaded(null);
           void act.run(async () => {
-            setResult(await api.get<ProjectCompliance>(`/v1/projects/${projectId}/compliance`));
+            const data = await api.get<ProjectCompliance>(`/v1/projects/${target}/compliance`);
+            if (seq === requestSeq.current) setLoaded({ projectId: target, data });
           }, null);
         }}
       >
         <Field label="Project" grow>
-          <Select required value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          <Select
+            required
+            value={projectId}
+            onChange={(e) => {
+              requestSeq.current++;
+              setLoaded(null);
+              setProjectId(e.target.value);
+            }}
+          >
             {optionEls(projectOpts(projects.data?.projects), "— select a project —")}
           </Select>
         </Field>
@@ -500,6 +521,10 @@ function CascadePreviewCard() {
       )}
       {result && (
         <div className={v.stack} style={{ marginTop: "var(--s2)" }} data-testid="cascade-preview">
+          <div className={v.row} data-testid="cascade-preview-subject">
+            <span className={v.dim}>showing project:</span>
+            <strong>{loadedName}</strong>
+          </div>
           <div className={v.row}>
             <span className={v.dim}>classifications:</span>
             {result.classifications.length === 0 && <span className={v.faint}>none</span>}
