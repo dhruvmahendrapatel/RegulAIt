@@ -1,0 +1,44 @@
+{
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "kind": "Fresh isolated local PostgreSQL, compiled buildApp injection, normal bootstrap-admin route auth",
+  "baseline": {
+    "issueHttp": 200,
+    "issuanceAuditRows": 1
+  },
+  "fault": "Test-only audit insert trigger rejects billing-statement-issued",
+  "failedIssue": {
+    "httpStatus": 500,
+    "storedStatementStatus": "issued",
+    "issuedAtSet": true,
+    "issuanceAuditRows": 0,
+    "detailHttp": 200,
+    "detailStatus": "issued"
+  },
+  "retry": {
+    "httpStatus": 409,
+    "error": "statement_not_draft"
+  },
+  "zeroUsageFixture": true,
+  "paymentProcessorContact": false,
+  "recordsDeletedOrDropped": false,
+  "productionOrExternalWrites": false,
+  "limits": [
+    "Deliberate local database fault, not production incidence",
+    "Bootstrap-admin and privileged database owner; not member authorisation, RLS or production boot",
+    "Zero usage and no monetary charge; no payment/refund claim",
+    "No actual secrets, statement IDs or personal fixture labels in evidence"
+  ],
+  "fixture_lifecycle": {
+    "fresh_isolated_local_database": true,
+    "pending_migrations": "Existing disposable-database opt-in only; temporary numbering performed by migrator; no repository migration edits",
+    "initial_guard": "Unassigned migrations correctly refused before disposable-database opt-in",
+    "fixtures_retained": true
+  },
+  "scope": "Required issuance-event audit only; no claim that all generic request logs are absent",
+  "finding": "CXR-BIL-002",
+  "issuance_probe_checkpoint_before_close_extension": {
+    "statement_rows": 2,
+    "max_source_usage_event_count": 0,
+    "max_total_usd": 0
+  }
+}

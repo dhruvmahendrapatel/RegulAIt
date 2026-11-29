@@ -1,0 +1,38 @@
+{
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "kind": "Separate real-gateway Close fault in retained isolated local billing database",
+  "baseline": {
+    "closeHttp": 200,
+    "returnedStatementStatus": "draft",
+    "closeAuditRows": 1
+  },
+  "fault": "Test-only final audit trigger extended to billing-period-closed",
+  "failedClose": {
+    "httpStatus": 500,
+    "storedPeriodStatus": "closed",
+    "closedAtSet": true,
+    "storedStatementRows": 1,
+    "storedStatementStatus": "draft",
+    "sourceUsageEventCount": 0,
+    "closeAuditRows": 0,
+    "cutAuditRows": 1
+  },
+  "repeatedClose": {
+    "httpStatus": 200,
+    "alreadyClosed": true,
+    "sameStoredStatement": true,
+    "storedStatementRows": 1,
+    "closeAuditRows": 0
+  },
+  "sameRootCauseAs": "CXR-BIL-002",
+  "newNumberedDefect": false,
+  "recordsDeletedOrDropped": false,
+  "productionOrExternalWrites": false,
+  "limits": [
+    "Deliberate local fault, not production incidence",
+    "Normal bootstrap-admin route auth, privileged local DB; no member/RLS/prodboot test",
+    "Cut audit survives inside existing cut+close transaction; only final Close audit is absent",
+    "Zero usage; no payment/provider contact",
+    "No identifiers or secrets in public evidence"
+  ]
+}

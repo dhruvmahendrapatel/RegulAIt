@@ -33,7 +33,7 @@ The [design guidelines](../../DESIGN_GUIDELINES.md) and current server contracts
 | [15 — Compliance changes](15-compliance-change-and-effective-policy.md) | Review the exact classification proposal and its effective consequences. | CMP-001/002; BRN-PRD-05 | Fix proposal binding first; richer preview remains backlog #1245/gated |
 | [16 — Import review and recovery](16-import-review-and-recovery.md) | Understand preview persistence and recover without partial or duplicate accounting. | CST-007/008 | Reuse importer; atomicity before presentation polish |
 | [17 — Audit evidence](17-audit-evidence-and-verification.md) | Know which rows and evidence were checked, and recover from unavailable checks. | UXP-002/003/005/006 | Reuse current chain/export/status contracts; no automatic verification/prune |
-| [18 — Billing statement review](18-billing-statement-review-and-recovery.md) | Resume the exact stored draft from history; keep state/action, scope and financial basis honest. | BIL-001; UXP-003/005 | Reuse stored detail and existing Issue/Re-derive authority; no payment engine |
+| [18 — Billing statement review](18-billing-statement-review-and-recovery.md) | Resume the exact stored draft from history; keep state/action, scope and financial basis honest. | BIL-001/002; UXP-003/005 | Fix issuance/audit atomicity; reuse stored detail and Issue/Re-derive authority; no payment engine |
 
 IDs above use the `CXR-` prefix in the review. This is a task-first implementation order, subject to the master's
 assigned slices and security prerequisites. It is not permission to open eighteen parallel implementation PRs.

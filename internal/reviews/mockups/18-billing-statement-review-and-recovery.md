@@ -2,7 +2,7 @@
 
 Proposed UI and interaction contract, 2026-11-29. Source baseline:
 `af331b705d7fa5b867ed41608bf6d8d106859b2a`. Existing destination: `/admin/billing` under `/ui`.
-Related feedback: CXR-BIL-001 and the shared explicit-lifecycle/result-context principles.
+Related feedback: CXR-BIL-001/002 and the shared explicit-lifecycle/result-context principles.
 All example amounts, dates and labels below are synthetic. This is a proposal, not a shipped screen.
 
 ## The user task and current gap
@@ -107,6 +107,12 @@ does not add another generic confirmation, mandatory re-authentication or multi-
 If an existing server protection requests proof, use the shared exact-action flow and preserve suitable context.
 No option to disable immutable statement history, object authorisation or sensitive-change audit is proposed.
 
+The [W3C error-prevention guidance for legal/financial/data submissions](https://www.w3.org/WAI/WCAG22/Understanding/error-prevention-legal-financial-data.html),
+retrieved2026-11-29, includes an option to review, confirm and correct information before finalising. For this design,
+show the exact stored version, scope, pricing basis and consequence before the deliberate Issue action. This is an
+error-prevention recommendation, not a claim of conformance or a requirement to add MFA or stacked confirmation
+modals. Identity proof follows the actual server policy; record review and audit durability solve different problems.
+
 ## Existing code to reuse and contract limits
 
 - [BillingPage](../../../apps/web/src/views/admin/cost/BillingPage.tsx): current setup steps, overview, cut/close/issue,
@@ -145,3 +151,33 @@ export-only/air-gapped posture and existing scope-matched list/export queries.
 Research basis: the main review's established visibility-of-status, error recovery and shared navigation guidance.
 Eight mocked lifecycle probes confirm the current UI gap; a separate existing export case passed. They do not
 validate the entire billing subsystem, concurrent database behaviour or measured usability improvement.
+
+## Issuance audit follow-up: server fix before trustworthy outcome copy
+
+CXR-BIL-002 confirms a real local database fault where Issue returns500 but the statement is already issued and its
+required issuance audit is missing. A client-only status fix cannot make this transition atomic. The server must
+commit the conditional state update and required audit together, using the transaction handle for both.
+
+```text
+Issue could not be confirmed
+The request failed. Refresh this recorded statement before deciding the next action.
+[Refresh statement]  [Keep details open]
+```
+
+This is proposed recovery wording for an uncertain failure, not a claim that the current server supplies a typed
+commit receipt or automatic repair API. After a permitted read, show the actual status; never imply missing audit
+has been repaired by refreshing the screen. Known successful Issue followed by refresh failure needs different
+wording. Do not automatically re-issue, re-cut, revoke or delete anything.
+
+Add acceptance for normal transition+audit, required-audit write failure rolling back the transition, and stale
+concurrent Issue intents. Preserve existing sequential non-draft/partial-scope refusals. Close's cut+close transaction
+does not by itself prove its later audit shares that transaction; cover each affected caller separately.
+
+The fault probe used a fresh retained local database, normal bootstrap-admin route authentication and zero usage.
+It made no payment/provider call and establishes no native-device, RLS or production-boot assurance.
+
+The final Close audit boundary has now been fault-tested separately: HTTP500 leaves a closed period, one draft
+and its cut audit, but no final Close audit. A deliberate replay returns the same draft with `alreadyClosed`,
+without creating a duplicate or repairing the audit. Keep this idempotence and the existing cut audit. The missing
+final audit shares BIL-002's cause; it is not another finding count. Resume the returned stored draft through BIL-001's
+UI fix, while fixing each server commit boundary. Other callers and concurrent intents still need their own checks.

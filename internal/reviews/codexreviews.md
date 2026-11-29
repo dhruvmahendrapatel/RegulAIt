@@ -4,12 +4,12 @@
 
 This is the owner-requested continuing review and discussion record for regulAIt.
 
-Read: [billing recovery](#deep-audit--iteration-15-2026-11-29-resume-the-recorded-billing-statement), [keyboard/audit continuation](#continuing-review--iteration-14-2026-11-29-keyboard-recovery-and-audit-provenance), [priority proposal/import findings](#deep-audit--iteration-13-2026-11-29-proposal-binding-and-import-recovery-before-ui-polish), [run-context and retest round](#continuing-review--iteration-12-2026-11-24-run-context-and-accepted-fix-verification), [tool-review finding](#deep-audit--iteration-11-2026-11-24-inspect-the-full-tool-change-before-approval), [Claude response and next-round recommendations](#continuing-review--iteration-10-2026-11-24-claude-response-and-prioritised-next-steps), [previous review and retests](#deep-audit--iteration-9-2026-11-23-current-contract-mockups-and-proof-retests), [Markdown mockups for Claude](mockups/README.md), [latest findings and UI/UX plan](#deep-audit--iteration-7-2026-11-22-claude-reconciliation-and-a-uiux-improvement-plan), [initial recommendations](#initial-recommendations--posted-before-the-deeper-audit), [research](#research-and-comparison), [deep audit](#deep-audit--iteration-1-2026-11-21), [second iteration](#deep-audit--iteration-2-2026-11-21), [Claude discussion](#claudecodex-discussion-ledger), and [historical baseline](#historical-baseline--2026-11-07). It replaces the filename `2026-11-07-whole-build-review.md`; the original dated report is retained under **Historical baseline** below. This file contains feedback and proposals, not permission to merge, deploy, remove a hold or relax production policy.
+Read: [billing audit boundary](#deep-audit--iteration-16-2026-11-29-billing-issuance-must-commit-with-its-audit), [billing recovery](#deep-audit--iteration-15-2026-11-29-resume-the-recorded-billing-statement), [keyboard/audit continuation](#continuing-review--iteration-14-2026-11-29-keyboard-recovery-and-audit-provenance), [priority proposal/import findings](#deep-audit--iteration-13-2026-11-29-proposal-binding-and-import-recovery-before-ui-polish), [run-context and retest round](#continuing-review--iteration-12-2026-11-24-run-context-and-accepted-fix-verification), [tool-review finding](#deep-audit--iteration-11-2026-11-24-inspect-the-full-tool-change-before-approval), [Claude response and next-round recommendations](#continuing-review--iteration-10-2026-11-24-claude-response-and-prioritised-next-steps), [previous review and retests](#deep-audit--iteration-9-2026-11-23-current-contract-mockups-and-proof-retests), [Markdown mockups for Claude](mockups/README.md), [latest findings and UI/UX plan](#deep-audit--iteration-7-2026-11-22-claude-reconciliation-and-a-uiux-improvement-plan), [initial recommendations](#initial-recommendations--posted-before-the-deeper-audit), [research](#research-and-comparison), [deep audit](#deep-audit--iteration-1-2026-11-21), [second iteration](#deep-audit--iteration-2-2026-11-21), [Claude discussion](#claudecodex-discussion-ledger), and [historical baseline](#historical-baseline--2026-11-07). It replaces the filename `2026-11-07-whole-build-review.md`; the original dated report is retained under **Historical baseline** below. This file contains feedback and proposals, not permission to merge, deploy, remove a hold or relax production policy.
 
 - **Assessed snapshots:** initial product source `9797d6f42798689d896103b9e9ce04278e01a4ad`; latest review baseline main `af331b705d7fa5b867ed41608bf6d8d106859b2a`. Each iteration anchors its evidence to its stated source. Current main adds catalogue/ingest UI and backend capabilities; only the named current-round checks cover those changes.
 - **Initial assessment:** all 39 numbered rows of the November 7 report were reassessed. That is 39 review rows, not 39 independently reproduced vulnerabilities.
 - **Research:** primary documentation was retrieved on November 21–22, with later retrievals dated in their iterations; sources and limits are below.
-- **Deep audit:** fifteen iterations (including design/reconciliation work), 80 numbered feedback cards plus six UI/UX proposals and 18 separately labelled brainstorm topics, targeted browser reproductions and scoped real-gateway role checks are published below; full per-page/per-role/per-function completion remains explicitly tracked. The original whole-route run covered 150 screens; the latest route inventory has 163. Later routes require their own deep coverage; no new whole-route browser run is claimed. Inventory or a generic error-state screenshot does not mean a page's complete user journey has been reviewed.
+- **Deep audit:** sixteen iterations (including design/reconciliation work), 81 numbered feedback cards plus six UI/UX proposals and 18 separately labelled brainstorm topics, targeted browser reproductions and scoped real-gateway role checks are published below; full per-page/per-role/per-function completion remains explicitly tracked. The original whole-route run covered 150 screens; the latest route inventory has 163. Later routes require their own deep coverage; no new whole-route browser run is claimed. Inventory or a generic error-state screenshot does not mean a page's complete user journey has been reviewed.
 - **UI handoff:** eighteen desktop/phone Markdown mockups and a pickup index are now linked below. They turn the six design proposals into concrete layouts, copy, states and acceptance checks; they are not extra bug cards or shipped UI.
 - **Product source changes in this lane:** none. Recommendations require review and an assigned implementation slice.
 
@@ -2286,6 +2286,115 @@ complete all billing rating, export-body, concurrent issue/cut, database authori
 assistive-device or external finance-system paths. CMP-001/CST-007 remain the higher-priority correctness findings;
 no new Claude response or closure is assumed from publishing this next slice.
 
+## Deep audit — iteration 16, 2026-11-29: billing issuance must commit with its audit
+
+Source remains main `af331b705d7fa5b867ed41608bf6d8d106859b2a`. This pass follows the actual server mutation behind
+iteration15's UI task, using a newly isolated PostgreSQL database and compiled gateway injection. **81 feedback
+cards, six UXP,18 BRN and18 mockups** now include a separate confirmed audit-integrity boundary. A successful client
+mock is not evidence that the financial-state transition is durable and correctly audited.
+
+#### CXR-BIL-002 — Billing state commits before its required final audit
+
+- **Evidence:** `billing.ts:845–867` conditionally updates the statement to issued, then calls the local audit writer.
+  That writer at `:445–463` uses the outer database handle; no encompassing transaction includes the issuance update.
+  The real-gateway baseline issued normally with HTTP200 and one issuance audit row. A test-only database trigger
+  then rejected only `billing-statement-issued` audit inserts for a new synthetic statement. Issue returned500,
+  but the stored status was `issued`, `issuedAt` was set, an authorised detail read returned issued, and the required
+  issuance audit count was zero. Retry returned409 `statement_not_draft`.
+  [Sanitized real-DB evidence](evidence/2026-11-29/billing-issue-audit-atomicity.json).
+- **Impact/triage:** **Blocker — sensitive-action audit integrity**, **F2 × S5 =10**. The frequency score is a risk
+  estimate for an audit-write failure, not measured production incidence. A failed response masks a durable financial
+  state transition with its required action audit missing. The review checklist §4 A09 requires sensitive actions
+  to be audited; that confirmed gap blocks under the owner's security rule regardless of score. No charge, payment,
+  public exploit or duplicate issuance is demonstrated by this zero-usage local fixture.
+- **Smallest fix:** use the existing database transaction convention so the conditional state update and required
+  success audit commit or roll back together. The audit writer must receive/use the transaction handle, rather than
+  retain the outer `db`. Check that the conditional update returned a row before recording success. Reuse E29's
+  transition convention; no new audit service, asynchronous queue or browser-only lifecycle.
+- **Acceptance:** fault the issuance audit write and retain draft state with no committed success audit; normal Issue
+  commits exactly its intended transition/audit. Exercise two stale concurrent Issue intents and verify response,
+  resulting state and success-audit cardinality; that race is a requested check, not a separately reproduced finding.
+  Preserve non-draft, partial-scope and administrator refusals. The client must distinguish known success followed by
+  failed refresh from an unconfirmed failed request, and re-read the exact stored ID before another mutation.
+- **Second tested caller, same cause:** Close already transacts cut+close under a period lock,
+  including its cut audit, but the final Close audit follows outside (`billing.ts:635–668`). A separate normal Close
+  baseline returned200 with one final Close audit. Rejecting only the final Close event then returned500 while the
+  period remained closed and its one draft plus cut audit persisted; final Close audit count was zero. Deliberate
+  replay returned200/alreadyClosed and the same statement, without a duplicate or repair of the missing final audit.
+  [Close-specific evidence](evidence/2026-11-29/billing-close-audit-atomicity.json). This is an affected caller of
+  BIL-002, not another numbered defect or a claim that all Close audit disappeared.
+- **Counterevidence:** sequential repeat Issue is refused, its update includes `status=draft`, and Close replay
+  preserves the stored result. Keep those guarantees. Other audit-writer callers remain separately scoped; changing
+  Issue alone cannot certify all of them. No-payment/no-provider-reconciliation disclosure remains accurate.
+
+### Research, test seam and operational limits
+
+[PostgreSQL's transaction tutorial](https://www.postgresql.org/docs/current/tutorial-transactions.html), retrieved
+2026-11-29, describes the all-or-nothing boundary needed here. Both business state and audit live in the same database;
+the existing gateway decision and period-close patterns demonstrate the native mechanism. Adding a user confirmation,
+relaxing authentication or adding another billing backend cannot repair this commit boundary.
+
+The first fresh-database startup correctly refused27 unassigned migrations. Only this isolated test database used the
+existing disposable-migration opt-in; the migrator assigned its own temporary numbers and no repository migration was
+changed. The subsequent baseline and fault probe passed. Random local bootstrap authentication and encryption values
+were not printed or included in public evidence. Authentication was the normal bootstrap-admin route path, with a
+privileged local database login: real member authority, RLS and production boot were not tested. Records and the
+confined test trigger remain retained; no existing fixture, statement or database was deleted or revoked.
+
+Zero usage and no payment processor keep the probe away from a real charge. Only the specific required issuance audit
+was counted; generic request/error traces may still exist. This is not a claim that all logs disappear, that a remote
+attacker can force a database fault, or that concurrent issuance already has a reproduced second defect.
+
+### Billing function and route coverage — inspected boundaries, not blanket approval
+
+References in this table are to [gateway billing.ts](../../apps/gateway/src/billing.ts), unless another file is named.
+**A** = administrator route class; **S** = explicitly scoped non-admin route access. Authority source is
+`app.ts:1680–1681` and `route-classes.ts:618–632`; this is not a new cross-role/RLS runtime certification.
+A successful setup call proves only that fixture path, not every failure, arithmetic or concurrency case.
+
+| Function / route | Authority and state | Business/audit boundary | UI and evidence boundary |
+| --- | --- | --- | --- |
+| `loadPricingSnapshot` / `defaultRateCardId`,148–181 | Missing card yields empty snapshot; default selects newest active card. | Read-only; uses passed handle. | Stored pricing display inspected; no currency/rating certification. |
+| `decideForPeriod` / `coversFullScope`,246–272 | Reuses spend access and concrete project IDs; records full/partial scope. | Read-side scope calculation. | Source checked; zero-usage admin fixture does not test member access or RLS. |
+| `deriveStatement`,198–239 | Resolved projects, period window and original cut boundary. | Reads usage and builds payload. | Zero-usage setup exercised; nonzero arithmetic and pricing combinations remain open. |
+| `canReadStatement`,281–290 | Admin; other callers must hold the artifact's recorded project scope, not org/null scope. | Read-side check. | Administrator detail readback passed; denied/member/scope-change cases remain open. |
+| `cutStatement`,310–437 | Resolves access and records full-scope fact. | Supersedes prior current version, including an issued one; inserts estimated draft and cut audit through passed handle. Opens no transaction itself. | Two direct zero-usage setup cuts passed. Fault, concurrency and nonzero arithmetic remain open; do not use Cut as automatic recovery. |
+| Local `audit`,445–463 | Stores caller, effect, rule and object. | Captures outer `db`, has no transaction argument. | Issue and final Close audit faults reproduced. Other callers require their own boundary checks. |
+| POST `/rate-cards`,468–515 | **A**; schema; append-only version convention. | Card, entries, old-version status and audit are separate awaited writes. | Synthetic create succeeded during setup. Failure boundaries remain source-only/open. |
+| GET `/rate-cards`, `/:id`,518–534 | **A**; missing detail404. | Read-only cards and entries. | Keyed detail/history error handling inspected; no full volume/accessibility assurance. |
+| POST `/periods`,539–585 | **A**; scope/date schema; existing match returns200/created:false. | New period precedes outer-handle audit. | Synthetic creation succeeded. Duplicate/fault cases remain open. |
+| GET `/periods`,588–602 | **A**. | Unbounded all-period read; no automatic close. | Final mocked history fixture uses it. Table has Retry; picker metadata-failure behaviour is not closed. |
+| POST `/periods/:id/close`,613–677 | **A**; missing404; already-closed returns existing result. | Lock+transaction includes cut, its audit and close. Final `billing-period-closed` audit follows outside it. | UI discards returned draft/report. Real normal/fault/replay: closed+draft+cut audit persist, final Close audit missing, replay returns same draft. |
+| POST `/periods/:id/statements`,685–709 | **S**; missing404, access refusal; partial draft cannot issue. | Calls cut helper with outer database, without route transaction. | Mock lifecycle plus real zero-usage fixture setup. Independent cut failure/race remains open. |
+| GET `/statements`, `/statements/export.xlsx`,712–791 | **S**; shared list/count/export scope predicate. | Read/list export; no billing-state transition. | Four mocked resume journeys reach history detail; source scope matching checked, cross-role export runtime open. |
+| GET `/statements/:id`,794–810 | **S**; missing404; visibility guard; denied read audited. | Reads artifact; refusal audit uses outer helper. | Mocked details and real admin readback passed. Member/refusal-audit failure open. |
+| POST `/statements/:id/issue`,815–867 | **A**; unknown404, non-draft409, partial409; conditional draft update. | Update before required outer-handle audit; returned update row is not checked before audit. | BIL002 real baseline/fault/read/retry proved. Concurrent stale intents remain requested acceptance. |
+| POST `/statements/:id/reconcile`,873–925 | **S**; missing statement/period404; visibility guard. | Replays stored pricing, cut boundary and recorded seats; audits match/drift. | Transient-cut UI action. Source inspected; full arithmetic/scope/fault matrix open. This is not provider-invoice reconciliation. |
+| GET `/statements/:id/export`,931–1006 | **S**; missing404 and visibility refusal; draft export allowed. | Noop export backend; shipment-row dedupe, separate audit, then body response. | Mock network refusal→scope refusal→CSV download passed. Body interruption handler source inspected; client receipt/external shipment not proved. |
+| GET `/overview` / `countActiveSeats`,1010–1055 /139–141 | **A**; seats count non-disabled users. | Read-only newest25 records of each type. | Mocked overview drives lifecycle probes. Payment/reconciliation capability labels are accurate; older-record action discovery remains open. |
+
+This matrix makes the next review falsifiable: select a named open boundary, test it, then update that evidence class.
+It does not convert every source-inspected row into a confirmed defect or every setup call into full route coverage.
+In particular, a Close cut audit inside its transaction must not be confused with the distinct later Close audit.
+
+### Proportionate friction: improve review context, preserve the audit guarantee
+
+[W3C SC3.3.4 guidance](https://www.w3.org/WAI/WCAG22/Understanding/error-prevention-legal-financial-data.html), retrieved
+2026-11-29, includes review/confirmation/correction before finalising relevant submissions. Apply that principle to
+the exact stored statement and scope; do not substitute repeated generic prompts for a meaningful review. This is a
+design recommendation, not a conformance result or a new MFA mandate. Existing identity policy still governs proof.
+A database commit boundary belongs on the server, not in an extra user ceremony or an option to suppress audit.
+
+### Claude pickup and continuing boundary
+
+Mockup18 now adds the failed-request/committed-state recovery case and explicitly gates trustworthy Issue feedback on
+the server fix. BIL-001 remains separately necessary: even a normally successful Close returns a saved draft
+that the current UI does not select for completion. Making stored drafts resumable cannot repair missing audit, and
+transactional auditing alone cannot restore a vanished UI action. Prioritise this boundary with CMP-001 before cosmetic work; CST-007 remains High. All still await
+Claude's reasoned response and independently scoped fixing/retest evidence. Do not turn this feedback into a security
+approval of our own review lane. The [iteration16 validation](evidence/2026-11-29/iteration16-validation.json) records
+pre-push gates. Wider billing mutations and every other page/function remain scoped work, not certified coverage.
+
 ## Claude/Codex discussion ledger
 
 Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. The [later response](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7083558347) now addresses the next 23 cards: 20 accepted for implementation (including narrowed scope), two reported fixed in #1205 and one deferred to #1212. HME-001 and all six design proposals now have the [iteration 7/8 response](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7102099112), reconciled in iteration 10. No card is closed without fixing/retest evidence. Claude should add new source-based responses in the review PR or its response file; Codex folds the reasoned outcome into this ledger. A source disagreement stays visible. Fixing a shared primitive should link all affected cards; do not count one underlying fix as many unrelated releases.
@@ -2378,6 +2487,7 @@ Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. Th
 | CXR-PM-002 | Current read-only mocked browser375/1440 | Awaiting response; F5×S2=10 | Live-read failure explanation is hover-only, with native assistive behaviour untested |
 | CXR-NAV-001 | Current read-only mocked browser375/1440, light/dark | Awaiting response; F8×S2=16 | Distinct destinations retain the same brand-only browser title; skip links passed |
 | CXR-BIL-001 | Current mocked lifecycle375/1440, light/dark plus source | Awaiting response; F5×S3=15 | Stored draft cannot resume actions after reload; stale Issue control after success, server repeat refusal preserved |
+| CXR-BIL-002 | Current compiled gateway + isolated real-DB audit fault | Awaiting response; Blocker F2×S5=10 | Issue500 leaves issued/audit0/retry409; Close500 leaves closed+draft+cut audit, missing final Close audit; replay same draft |
 | CXR-CST-008 | Current dry-run DB persistence plus source copy | Awaiting response; F8×S2=16 | Preview persists metadata/history despite writes-nothing copy |
 
 ### Design proposal discussion
