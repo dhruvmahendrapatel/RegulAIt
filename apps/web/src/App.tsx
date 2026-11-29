@@ -67,6 +67,8 @@ const RulesEnginePage = screen(() => import("./screens/admin-policies-gates"), "
 const SimulationPage = screen(() => import("./screens/admin-policies-gates"), "SimulationPage");
 const AbacPoliciesPage = screen(() => import("./screens/admin-policies-gates"), "AbacPoliciesPage");
 const GuardrailsPage = screen(() => import("./screens/admin-policies-gates"), "GuardrailsPage");
+// ADR-0363 (lane E13): its own lazy chunk with its own ADR-0344 ceiling, loaded only when sensitivity labels is opened
+const SensitivityLabelsPage = lazy(() => import("./views/admin/governance/SensitivityLabelsPage"));
 const ContentTrustPage = screen(() => import("./screens/admin-policies-gates"), "ContentTrustPage");
 const ModelPolicyPage = screen(() => import("./screens/admin-policies-gates"), "ModelPolicyPage");
 const EvalsPage = screen(() => import("./screens/admin-quality-security"), "EvalsPage");
@@ -90,6 +92,8 @@ const InventoryPage = screen(() => import("./screens/admin-access-reviews"), "In
 const CampaignsPage = screen(() => import("./screens/admin-access-reviews"), "CampaignsPage");
 const RecommendationsPage = screen(() => import("./screens/admin-access-reviews"), "RecommendationsPage");
 const SodRulesPage = screen(() => import("./screens/admin-access-reviews"), "SodRulesPage");
+const AgentRiskPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskPage");
+const AgentRiskDetailPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskDetailPage");
 const PosturePage = screen(() => import("./screens/admin-overview"), "PosturePage");
 const RedTeamPage = screen(() => import("./screens/admin-quality-security"), "RedTeamPage");
 const AdmissionReviewPage = screen(() => import("./screens/admin-integrations"), "AdmissionReviewPage");
@@ -108,6 +112,10 @@ const TracesPage = screen(() => import("./screens/admin-approvals-audit"), "Trac
 // ADR-0173 batch 2c (K)
 const MonitoringPage = screen(() => import("./screens/admin-overview"), "MonitoringPage");
 const WorkflowTemplatesPage = screen(() => import("./screens/admin-policies-gates"), "WorkflowTemplatesPage");
+// ADR-0341 follow-up: the sub-process catalogue, its own lazy chunk
+const SubProcessesPage = lazy(() => import("./views/builder/pipelines/SubProcessesPage"));
+// ADR-0341 — the visual pipeline builder: its own chunk (the canvas inside it is a further lazy chunk)
+const PipelineBuilderPage = lazy(() => import("./views/builder/pipelines/PipelineBuilderPage"));
 const AgentsArea = screen(() => import("./screens/admin-integrations"), "AgentsArea");
 const ModelCredentialsPage = screen(() => import("./screens/admin-integrations"), "ModelCredentialsPage");
 const CustomProvidersPage = screen(() => import("./screens/admin-integrations"), "CustomProvidersPage");
@@ -294,6 +302,7 @@ function ApplicationRoutes() {
                 <Route path="simulation" element={<SimulationPage />} />
                 <Route path="abac-policies" element={<AbacPoliciesPage />} />
                 <Route path="guardrails" element={<GuardrailsPage />} />
+                <Route path="sensitivity-labels" element={<SensitivityLabelsPage />} />
                 {/* ADR-0193 (I4) P0/P1 */}
                 <Route path="content-trust" element={<ContentTrustPage />} />
                 {/* ADR-0173 §3 */}
@@ -329,6 +338,11 @@ function ApplicationRoutes() {
                 <Route path="recommendations" element={<RecommendationsPage />} />
                 {/* ADR-0091 */}
                 <Route path="sod" element={<SodRulesPage />} />
+                {/* ADR-0339 */}
+                <Route path="agent-risk" element={<AgentRiskPage />} />
+                {/* one route per subject kind, so a detail URL never carries an unknown kind (ADR-0339) */}
+                <Route path="agent-risk/agent/:id" element={<AgentRiskDetailPage kind="agent" />} />
+                <Route path="agent-risk/builder_agent/:id" element={<AgentRiskDetailPage kind="builder_agent" />} />
                 <Route path="posture" element={<PosturePage />} />
                 <Route path="redteam" element={<RedTeamPage />} />
                 <Route path="reports" element={<ReportsPage />} />
@@ -355,6 +369,8 @@ function ApplicationRoutes() {
                 {/* ADR-0061 */}
                 <Route path="chatops/*" element={<ChatOpsArea />} />
                 <Route path="workflow-templates" element={<WorkflowTemplatesPage />} />
+                <Route path="workflow-templates/sub-processes" element={<SubProcessesPage />} />
+                <Route path="workflow-templates/:templateId/builder" element={<PipelineBuilderPage />} />
                 <Route path="process-analytics" element={<ProcessAnalyticsPage />} />
                 <Route path="agents/*" element={<AgentsArea />} />
                 <Route path="model-credentials" element={<ModelCredentialsPage />} />

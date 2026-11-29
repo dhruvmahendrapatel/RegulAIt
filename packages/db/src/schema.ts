@@ -172,6 +172,10 @@ import {
   AGENT_RISK_PROOF_OUTCOMES,
   AGENT_RISK_PROOF_TRIGGERS,
   type ModalitySplit,
+  // ADR-0349: the one declared list of terminal workflow statuses (the open-instance index predicates below)
+  WORKFLOW_TERMINAL_STATUSES_SQL_LIST,
+  // ADR-0349 slice 4: a workflow schedule run's outcome lifecycle (the declared machine's states)
+  WORKFLOW_SCHEDULE_RUN_STATES,
   // ADR-0322: the vendor usage pull run states, declared with their machine (ADR-0348)
   VENDOR_USAGE_PULL_RUN_STATUSES,
   // ADR-0346 (migration fairness_evaluation): the fairness-evaluation vocabularies, in lockstep with the CHECKs
@@ -1574,6 +1578,10 @@ export const auditLog = pgTable(
         "role",
         "team",
         "workflow_template",
+        // ADR-0341 follow-up: a sub-process (workflow fragment) version proposed or decided. Plain text column.
+        "workflow_fragment",
+        // ADR-0340 slice 3: a request to migrate a running instance (also an approvals-queue kind)
+        "workflow_migration",
         "approval_delegation",
         // ADR-0025 secure auth: sign-in lifecycle events (login success/
         // failure/lockout, password + MFA changes, session revocations) audit
@@ -1608,6 +1616,13 @@ export const auditLog = pgTable(
         // needed.
         "git_connection",
         "pm_connection",
+        // ADR-0356: work handed to RegulAIt from the PM tool — a trigger's lifecycle, a PM identity link, a
+        // connection's trigger settings. Plain text column — no DDL needed.
+        "pm_work_trigger",
+        "pm_identity_link",
+        "pm_trigger_settings",
+        "pm_write_back",
+        "pm_audit_source",
         // ADR-0043: an `mcp_servers.url` refused by the egress guard — at
         // write time (the 400 on POST/PATCH /v1/servers) or at connect time
         // (the audited refusal a re-pointed or pre-0049 row now gets). Plain
@@ -3529,6 +3544,11 @@ export const workflowInstances = pgTable(
      * re-open. An executor captures it with its claim and commits its result
      * only if it is still current. */
     stageEntry: integer("stage_entry").notNull().default(0),
+    /** ADR-0349 slice 2 (start conflict): the PM tool's key for the work item this instance runs for, as the client
+     * gave it at start (at most 200 characters, CHECK). A verbatim external identifier (ADR-0200 exception: not a
+     * reference to a row we own). With template_ids and change->>'targetSystem' it is the start key: at most one
+     * OPEN instance per key (`workflow_instances_open_start_uq`). Null = no work item, no deduplication. */
+    workItemRef: text("work_item_ref"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -3537,7 +3557,21 @@ export const workflowInstances = pgTable(
     // ADR-0283: built CONCURRENTLY by runMigrations (CONCURRENT_INDEXES), not by a migration statement
     index("workflow_instances_project_open_idx")
       .on(t.projectId)
-      .where(sql`${t.status} NOT IN ('completed', 'aborted', 'denied', 'rolled_back')`),
+      .where(sql`${t.status} NOT IN (${sql.raw(WORKFLOW_TERMINAL_STATUSES_SQL_LIST)})`),
+    // ADR-0349 slice 2: one open instance per template SET (order-independent: regulait_workflow_template_set sorts
+    // the ids) + target + work item. Built CONCURRENTLY by runMigrations (CONCURRENT_INDEXES), NULLS NOT DISTINCT (a
+    // missing target is a value), only where a work item is set.
+    uniqueIndex("workflow_instances_open_start_uq")
+      .on(sql`regulait_workflow_template_set(${t.templateIds})`, sql`(${t.change}->>'targetSystem')`, t.workItemRef)
+      .where(sql`${t.workItemRef} IS NOT NULL AND ${t.status} NOT IN (${sql.raw(WORKFLOW_TERMINAL_STATUSES_SQL_LIST)})`),
+    // ADR-0349 slice 5: the typed search fields of GET /v1/workflows/instances, all built CONCURRENTLY by
+    // runMigrations (CONCURRENT_INDEXES); `projects_classifications_gin` on projects serves the compliance tag
+    index("workflow_instances_template_ids_gin").using("gin", sql`${t.templateIds} jsonb_path_ops`),
+    index("workflow_instances_target_idx").on(sql`(${t.change}->>'targetSystem')`),
+    index("workflow_instances_work_item_idx").on(t.workItemRef).where(sql`${t.workItemRef} IS NOT NULL`),
+    index("workflow_instances_initiator_idx").on(t.initiatorUserId, t.createdAt.desc()),
+    index("workflow_instances_project_idx").on(t.projectId),
+    index("workflow_instances_current_stage_idx").on(sql`(${t.definition} -> 'stages' -> ((${t.state} ->> 'currentStageIndex')::int) ->> 'id')`),
   ],
 );
 
@@ -4868,6 +4902,8 @@ export const LOCAL_SIGN_IN_MODES = ["enabled", "break_glass_only"] as const;
 export type LocalSignInMode = (typeof LOCAL_SIGN_IN_MODES)[number];
 export const BUDGET_ENFORCEMENTS = ["block", "warn_only"] as const;
 export const APPROVAL_QUORUMS = ["all", "any"] as const;
+/** ADR-0349 slice 2: a start whose template set + target + work item already has an open instance */
+export const WORKFLOW_START_CONFLICT_POLICIES = ["refuse", "use_existing"] as const;
 /** ADR-0062: the org's TIGHTENING dial over the deployment-wide egress
  * posture. 'inherit' defers to the env-derived deploy mode; 'strict' raises
  * the floor. There is deliberately no value that lowers it. */
@@ -4924,6 +4960,18 @@ export const orgSettings = pgTable(
     /** ADR-0185 I3: 1 s – 30 days (CHECK, migration 0169); since 0169 a purge
      * sweep DELETES expired rows (before, the TTL only filtered reads) */
     semanticCacheTtlSeconds: integer("semantic_cache_ttl_seconds").notNull().default(3600),
+    /** ADR-0352 (migration semantic_cache_similarity): the meaning-based tier behind the exact
+     * cache. OFF by default; on needs an enabled `text_embedding` embedder (the PUT checks it). */
+    semanticCacheSimilarityEnabled: boolean("semantic_cache_similarity_enabled").notNull().default(false),
+    /** cosine similarity a candidate must reach; 0.80 – 0.999 (CHECK), strict 0.95 */
+    semanticCacheSimilarityMin: doublePrecision("semantic_cache_similarity_min").notNull().default(0.95),
+    /** the local embedder (an external scorer claiming text_embedding); SET NULL if it is deleted */
+    semanticCacheEmbedderId: uuid("semantic_cache_embedder_id").references(() => externalScorers.id, { onDelete: "set null" }),
+    /** ADR-0352 slice 3 (migration stream_output_inspection): how a stream is released under an
+     * output-phase block policy. `buffer` (strict default) = the whole completion is scanned
+     * before one flush (ADR-0042); `incremental` = released piece by piece after windowed scans,
+     * ended by an explicit error event on a block. CHECK in the migration. */
+    streamOutputInspection: text("stream_output_inspection", { enum: ["buffer", "incremental"] }).notNull().default("buffer"),
     /** ADR-0185 I3 (migration 0169): a conversation is deleted this many days
      * after its last message unless an incident that is not closed holds it.
      * Strict 30 (owner decision); longer, up to 2555, is an audited relaxation. */
@@ -5133,6 +5181,12 @@ export const orgSettings = pgTable(
      * is taken for whatever round is current when it is applied. A person in
      * the console (session) may always omit it. */
     checkReportsAllowUnbound: boolean("check_reports_allow_unbound").notNull().default(false),
+    /** ADR-0349 slice 2: what a start does when an OPEN instance already has its template set + target + work
+     * item. 'refuse' (default, ADR-0180) = 409 `workflow_start_conflict` naming the existing instance; 'use_existing'
+     * = the start answers with that instance instead. Relaxing it is a `settings_relax` step-up, audited. */
+    workflowStartConflictPolicy: text("workflow_start_conflict_policy", { enum: WORKFLOW_START_CONFLICT_POLICIES })
+      .notNull()
+      .default("refuse"),
     /** ADR-0022: master switch for approver delegation. ON = active
      * delegation windows widen the delegate's inbox and let them decide
      * on-behalf-of. OFF (the ADR-0181 default, migration 0156; was ON) =
@@ -5676,7 +5730,7 @@ export const orgSettings = pgTable(
     /** Shipped OFF (owner, 10-30). When on, personal data the PII detector finds in a governed dispatch must be a
      * category an active record of processing permits for the dispatch's project, or the dispatch is refused 409
      * `processing_not_permitted` (privacy-ops.ts). Turning it off again is an audited relaxation with a step-up. */
-    privacyOpsEnabled: boolean("privacy_ops_enabled").notNull().default(false),
+    privacyOpsEnabled: boolean("privacy_ops_enabled").notNull().default(PRIVACY_OPS_ENABLED_DEFAULT),
     /** days from a data-subject request's receipt to its due date; 30 is the strict default, shorter is stricter */
     dsrSlaDays: integer("dsr_sla_days").notNull().default(30),
     /** ADR-0090 amendment (lane L11, owner 2026-11-15): how many hours before a certification campaign's due time its
@@ -5695,6 +5749,13 @@ export const orgSettings = pgTable(
     fairnessPromotionGate: boolean("fairness_promotion_gate").notNull().default(false),
     /** ADR-0346 decision 9: the newest run the promotion gate accepts is at most this many days old (strict 90) */
     fairnessRunMaxAgeDays: integer("fairness_run_max_age_days").notNull().default(90),
+    /** ADR-0346 decision 9 (owner 2026-11-21; migration fairness_gate_risk_tiers): the ADR-0085 risk tiers whose model
+     * cards the promotion gate always covers, whatever `fairnessPromotionGate` says. Secure by default: the high-risk
+     * tiers (prohibited, high) are on. Turning a tier off is a stepped-up, audited settings relaxation. */
+    fairnessGateTierProhibited: boolean("fairness_gate_tier_prohibited").notNull().default(true),
+    fairnessGateTierHigh: boolean("fairness_gate_tier_high").notNull().default(true),
+    fairnessGateTierLimited: boolean("fairness_gate_tier_limited").notNull().default(false),
+    fairnessGateTierMinimal: boolean("fairness_gate_tier_minimal").notNull().default(false),
 
     /** ADR-0056 §5 amendment (lane L7, migration copilot_redteam_gate): a model may narrate a copilot answer only
      * while its latest copilot red-team run passed against the model it serves now (strict true; turning it off is a
@@ -5799,6 +5860,11 @@ export const orgSettings = pgTable(
     check(
       "org_settings_semantic_cache_ttl_seconds_check",
       sql`${t.semanticCacheTtlSeconds} BETWEEN 1 AND 2592000`,
+    ),
+    check("org_settings_stream_output_inspection_check", sql`${t.streamOutputInspection} IN ('buffer', 'incremental')`),
+    check(
+      "org_settings_semantic_cache_similarity_min_check",
+      sql`${t.semanticCacheSimilarityMin} BETWEEN 0.8 AND 0.999`,
     ),
     check(
       "org_settings_mcp_upstream_transports_check",
@@ -19071,8 +19137,9 @@ export const workflowTemplateVersions = pgTable(
     definition: jsonb("definition").notNull(),
     contentHash: text("content_hash").notNull(),
     /** ADR-0357: `governance_apply` = written by a reviewed governance-config apply (the pending
-     * `workflow_template_version_origin_apply` migration) */
-    origin: text("origin", { enum: ["baseline", "builder", "governance_apply"] }).notNull(),
+     * `workflow_template_version_origin_apply` migration). ADR-0340 slice 3: `canary_rollback` = the stable
+     * definition published again when a canary ends rolled back (the pending `workflow_template_canary_pinning`) */
+    origin: text("origin", { enum: ["baseline", "builder", "governance_apply", "canary_rollback"] }).notNull(),
     publishedBy: uuid("published_by").references(() => users.id, { onDelete: "set null" }),
     publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -19080,11 +19147,189 @@ export const workflowTemplateVersions = pgTable(
     uniqueIndex("workflow_template_versions_template_version_uq").on(t.templateId, t.version),
     check("workflow_template_versions_version_check", sql`${t.version} >= 1`),
     check("workflow_template_versions_hash_check", sql`${t.contentHash} ~ '^[0-9a-f]{64}$'`),
-    check("workflow_template_versions_origin_check", sql`${t.origin} IN ('baseline', 'builder', 'governance_apply')`),
+    check("workflow_template_versions_origin_check", sql`${t.origin} IN ('baseline', 'builder', 'governance_apply', 'canary_rollback')`),
+    // ADR-0340 slice 3: the target of the composite (template, version) foreign keys below
+    uniqueIndex("workflow_template_versions_template_id_uq").on(t.templateId, t.id),
   ],
 );
 export type WorkflowTemplateVersionRow = typeof workflowTemplateVersions.$inferSelect;
+
+// ADR-0341 follow-up (Camunda gap row 10) — the sub-process catalogue: approved, reusable, versioned fragments.
+/**
+ * A reusable sub-process: a named list of stages that templates call by pinned version. Deployment-wide like
+ * `workflow_templates` (no tenant column, so no RLS policy); the routes are admin-only. Never deleted by a route.
+ */
+export const workflowFragments = pgTable(
+  "workflow_fragments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    description: text("description"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("workflow_fragments_name_uq").on(sql`lower(${t.name})`),
+    check("workflow_fragments_name_check", sql`char_length(${t.name}) BETWEEN 1 AND 100`),
+    check("workflow_fragments_description_check", sql`${t.description} IS NULL OR char_length(${t.description}) <= 500`),
+  ],
+);
+export type WorkflowFragmentRow = typeof workflowFragments.$inferSelect;
+
+/**
+ * Every proposed version of a fragment, append-only. `stages` is a point-in-time snapshot (ADR-0200 exception): the
+ * bytes the reviewer approved, which `content_hash` identifies. The version's state (pending approval, approved,
+ * rejected) is NOT stored here: it is the status of its `approval_id` row in the one Approvals Queue
+ * (`WORKFLOW_FRAGMENT_VERSION_MACHINE` in @regulait/shared, ADR-0348, maps it), so one fact lives in one place. A removed approval row
+ * leaves `approval_id` null, which reads as rejected (fail closed).
+ */
+export const workflowFragmentVersions = pgTable(
+  "workflow_fragment_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fragmentId: uuid("fragment_id")
+      .notNull()
+      .references(() => workflowFragments.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    stages: jsonb("stages").notNull(),
+    contentHash: text("content_hash").notNull(),
+    proposedBy: uuid("proposed_by").references(() => users.id, { onDelete: "set null" }),
+    approvalId: uuid("approval_id").references((): AnyPgColumn => approvals.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("workflow_fragment_versions_fragment_version_uq").on(t.fragmentId, t.version),
+    uniqueIndex("workflow_fragment_versions_approval_uq").on(t.approvalId),
+    check("workflow_fragment_versions_version_check", sql`${t.version} >= 1`),
+    check("workflow_fragment_versions_hash_check", sql`${t.contentHash} ~ '^[0-9a-f]{64}$'`),
+    check("workflow_fragment_versions_stages_check", sql`jsonb_typeof(${t.stages}) = 'array'`),
+  ],
+);
+export type WorkflowFragmentVersionRow = typeof workflowFragmentVersions.$inferSelect;
+
+/**
+ * Which fragment version each call stage of a published template version pinned (a join table, ADR-0200). Append-only:
+ * it is the record of what a template version was built from. It goes with its template version (own-parent cascade).
+ */
+export const workflowTemplateVersionFragments = pgTable(
+  "workflow_template_version_fragments",
+  {
+    templateVersionId: uuid("template_version_id")
+      .notNull()
+      .references(() => workflowTemplateVersions.id, { onDelete: "cascade" }),
+    callStageId: text("call_stage_id").notNull(),
+    fragmentVersionId: uuid("fragment_version_id")
+      .notNull()
+      .references(() => workflowFragmentVersions.id, { onDelete: "restrict" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.templateVersionId, t.callStageId] }),
+    index("workflow_template_version_fragments_fragment_version_idx").on(t.fragmentVersionId),
+  ],
+);
 // ===== end ADR-0341 =====
+
+// ===== ADR-0340 slice 3 (lane E21): canary rollout, instance pinning and governed in-flight migration =====
+// Built on ADR-0341's `workflow_template_versions` (the one version store). Pending migration
+// `workflow_template_canary_pinning`. Deployment-wide like `workflow_templates`: no tenant column, no RLS policy.
+
+export const WORKFLOW_TEMPLATE_CANARY_STATUSES = ["open", "promoted", "rolled_back"] as const;
+
+/** a canary over NEW instances of one template: `percent` of them get the canary version, the rest the stable one */
+export const workflowTemplateCanaries = pgTable(
+  "workflow_template_canaries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** the template both versions belong to: the two composite foreign keys enforce it, so it is not a free copy */
+    templateId: uuid("template_id")
+      .notNull()
+      .references(() => workflowTemplates.id, { onDelete: "cascade" }),
+    canaryVersionId: uuid("canary_version_id").notNull(),
+    stableVersionId: uuid("stable_version_id").notNull(),
+    percent: integer("percent").notNull(),
+    status: text("status", { enum: WORKFLOW_TEMPLATE_CANARY_STATUSES }).notNull().default("open"),
+    startedBy: uuid("started_by").references(() => users.id, { onDelete: "set null" }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedBy: uuid("ended_by").references(() => users.id, { onDelete: "set null" }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endReason: text("end_reason"),
+  },
+  (t) => [
+    foreignKey({ name: "workflow_template_canaries_canary_fk", columns: [t.templateId, t.canaryVersionId], foreignColumns: [workflowTemplateVersions.templateId, workflowTemplateVersions.id] }).onDelete("cascade"),
+    foreignKey({ name: "workflow_template_canaries_stable_fk", columns: [t.templateId, t.stableVersionId], foreignColumns: [workflowTemplateVersions.templateId, workflowTemplateVersions.id] }).onDelete("cascade"),
+    uniqueIndex("workflow_template_canaries_one_open_uq").on(t.templateId).where(sql`${t.status} = 'open'`),
+    index("workflow_template_canaries_canary_version_idx").on(t.templateId, t.canaryVersionId),
+    index("workflow_template_canaries_stable_version_idx").on(t.templateId, t.stableVersionId),
+    check("workflow_template_canaries_percent_check", sql`${t.percent} BETWEEN 1 AND 50`),
+    check("workflow_template_canaries_distinct_check", sql`${t.canaryVersionId} <> ${t.stableVersionId}`),
+    check("workflow_template_canaries_status_check", sql`${t.status} IN ('open', 'promoted', 'rolled_back')`),
+    check(
+      "workflow_template_canaries_end_check",
+      sql`(${t.status} = 'open' AND ${t.endedAt} IS NULL AND ${t.endReason} IS NULL) OR (${t.status} <> 'open' AND ${t.endedAt} IS NOT NULL AND ${t.endReason} IS NOT NULL AND length(${t.endReason}) BETWEEN 10 AND 500)`,
+    ),
+  ],
+);
+export type WorkflowTemplateCanaryRow = typeof workflowTemplateCanaries.$inferSelect;
+
+/** which template version served an instance: a row per template at start, a row per applied migration. Append-only. */
+export const workflowInstanceTemplateVersions = pgTable(
+  "workflow_instance_template_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    instanceId: uuid("instance_id")
+      .notNull()
+      .references(() => workflowInstances.id, { onDelete: "cascade" }),
+    templateVersionId: uuid("template_version_id")
+      .notNull()
+      .references(() => workflowTemplateVersions.id, { onDelete: "cascade" }),
+    /** point-in-time fact of the selection (a canary bucket served it), not a copy of the canary's status */
+    canary: boolean("canary").notNull().default(false),
+    via: text("via", { enum: ["start", "migration"] }).notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("workflow_instance_template_versions_instance_idx").on(t.instanceId),
+    index("workflow_instance_template_versions_version_idx").on(t.templateVersionId),
+    check("workflow_instance_template_versions_via_check", sql`${t.via} IN ('start', 'migration')`),
+  ],
+);
+
+export const WORKFLOW_MIGRATION_STATUSES = ["pending", "applied", "denied", "stale"] as const;
+
+/** a request to move one running instance to another version of its template, decided in the one approvals queue */
+export const workflowInstanceMigrations = pgTable(
+  "workflow_instance_migrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    instanceId: uuid("instance_id")
+      .notNull()
+      .references(() => workflowInstances.id, { onDelete: "cascade" }),
+    targetVersionId: uuid("target_version_id")
+      .notNull()
+      .references(() => workflowTemplateVersions.id, { onDelete: "cascade" }),
+    requestedByUserId: uuid("requested_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    status: text("status", { enum: WORKFLOW_MIGRATION_STATUSES }).notNull().default("pending"),
+    /** point-in-time evidence (ADR-0200 exception): the dry-run plan and RFC 6902 diff the approver reviewed, as
+     * computed at the request; the apply re-plans under the instance lock and refuses a plan that no longer holds */
+    plan: jsonb("plan").$type<Record<string, unknown>>().notNull(),
+    /** SHA-256 of the canonical instance definition the plan was computed against; the apply refuses if it moved */
+    fromDefinitionSha256: text("from_definition_sha256").notNull(),
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("workflow_instance_migrations_instance_idx").on(t.instanceId),
+    index("workflow_instance_migrations_target_idx").on(t.targetVersionId),
+    uniqueIndex("workflow_instance_migrations_one_pending_uq").on(t.instanceId).where(sql`${t.status} = 'pending'`),
+    check("workflow_instance_migrations_status_check", sql`${t.status} IN ('pending', 'applied', 'denied', 'stale')`),
+    check("workflow_instance_migrations_sha_check", sql`${t.fromDefinitionSha256} ~ '^[0-9a-f]{64}$'`),
+    check("workflow_instance_migrations_reason_check", sql`length(${t.reason}) BETWEEN 10 AND 500`),
+  ],
+);
+export type WorkflowInstanceMigrationRow = typeof workflowInstanceMigrations.$inferSelect;
+// ===== end ADR-0340 slice 3 =====
 
 // ADR-0367: singleton policy-content stream. All writes are admin/migration-only under its RLS policy.
 export const detectionFeed = pgTable("detection_feed", {
@@ -19819,10 +20064,71 @@ export const fairnessBreachReviews = pgTable(
   ],
 );
 
+/**
+ * ADR-0346 slice 2 (migration fairness_evaluation_engine_input): the input file the gateway placed for one fairlearn engine run,
+ * pinned when the task starts (the ADR-0242 subject-file pattern). The run's end counts the task's result only when it
+ * names exactly this sha256. One row per engine run; the evaluation is the one the run's config named.
+ */
+export const fairnessEngineInputs = pgTable(
+  "fairness_engine_inputs",
+  {
+    engineRunId: uuid("engine_run_id")
+      .primaryKey()
+      .references(() => engineRuns.id, { onDelete: "cascade" }),
+    evaluationId: uuid("evaluation_id")
+      .notNull()
+      .references(() => fairnessEvaluations.id, { onDelete: "restrict" }),
+    inputSha256: text("input_sha256").notNull(),
+    /** the prompts in the file (one gateway call each) */
+    rowCount: integer("row_count").notNull(),
+    placedAt: timestamp("placed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("fairness_engine_inputs_evaluation_idx").on(t.evaluationId),
+    check("fairness_engine_inputs_sha256_check", sql`${t.inputSha256} ~ '^[0-9a-f]{64}$'`),
+    check("fairness_engine_inputs_row_count_check", sql`${t.rowCount} BETWEEN 1 AND 2000`),
+  ],
+);
+
 export type FairnessEvaluationRow = typeof fairnessEvaluations.$inferSelect;
 export type FairnessRunEvidenceRow = typeof fairnessRunEvidence.$inferSelect;
 export type FairnessBreachReviewRow = typeof fairnessBreachReviews.$inferSelect;
 // ===== end ADR-0346 =====
+
+// ---------------------------------------------------------------------------
+// ADR-0352 (lane E33 slice 2): the meaning-based cache tier. One row per
+// semantic_cache row that the tier may match by meaning. The row's owner
+// (user, agent) is the parent's and is joined for, never copied; lookups filter
+// on BOTH the parent's user/agent and this row's partition commitment.
+// ---------------------------------------------------------------------------
+export const semanticCacheEmbeddings = pgTable(
+  "semantic_cache_embeddings",
+  {
+    /** the cache row this vector indexes; deleted with it (TTL purge, user deletion) */
+    cacheId: uuid("cache_id")
+      .primaryKey()
+      .references(() => semanticCache.id, { onDelete: "cascade" }),
+    /** sha256 commitment to everything in the exact key EXCEPT the input text: user,
+     * agent, project, mode, options, attachments, planner dials and the serving
+     * configuration (ADR-0146). Only rows with the same commitment are ever compared. */
+    partitionKey: text("partition_key").notNull(),
+    /** the embedder that produced the vector; a vector is only compared with vectors
+     * from the same embedder and model */
+    embedderId: uuid("embedder_id")
+      .notNull()
+      .references(() => externalScorers.id, { onDelete: "cascade" }),
+    /** the model identity the embedder reported (repository@revision): an upgrade misses */
+    embedderModel: text("embedder_model").notNull(),
+    /** unit vector (L2-normalised by the gateway). Derived from the prompt, so it is
+     * purged with the cache row. */
+    embedding: doublePrecision("embedding").array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("semantic_cache_embeddings_partition_idx").on(t.partitionKey, t.embedderId, t.embedderModel, t.createdAt),
+    check("semantic_cache_embeddings_dims_check", sql`cardinality(${t.embedding}) BETWEEN 16 AND 4096`),
+  ],
+);
 
 // ===== ADR-0357 (lane E38): business units and tighten-only policy layers =====
 /**
@@ -20475,7 +20781,7 @@ export const customClassifierHashKey = pgTable(
 // ===== end ADR-0363 slice 2 =====
 
 // ===== ADR-0365 (lane E46, slice 1): the live synced context graph (pillar 4, PENDING P2) =====
-// Migration `pending/shared_context_graph.sql` (numbered at merge). Forced row-level security on all four tables; a
+// Migration `0394_shared_context_graph.sql`. Forced row-level security on all four tables; a
 // node is readable by an admin or by a principal who is a member of the project of EVERY one of its scope rows
 // (`regulait_context_graph_node_readable`). A node stores no copy of its source's facts: label, URL, type and missing
 // state are joined from pm_connections / pm_imported_work_items at read (3NF; nothing PM-authoritative is stored).
@@ -20498,6 +20804,8 @@ export const contextGraphSources = pgTable(
     // the cursor's tie-breaker id, FK-free on purpose: it is a position, and the item it names may be gone
     cursorItemId: uuid("cursor_item_id"),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    /** slice 2: when the work-item-to-run links were last projected (the incremental window, re-read with the overlap) */
+    linksSyncedAt: timestamp("links_synced_at", { withTimezone: true }),
   },
   (t) => [
     uniqueIndex("context_graph_sources_connection_uq").on(t.pmConnectionId),
@@ -20506,8 +20814,8 @@ export const contextGraphSources = pgTable(
   ],
 );
 
-export const CONTEXT_GRAPH_NODE_KINDS = ["pm_project", "pm_work_item"] as const;
-export const CONTEXT_GRAPH_EDGE_KINDS = ["contains"] as const;
+export const CONTEXT_GRAPH_NODE_KINDS = ["pm_project", "pm_work_item", "orchestration_run"] as const;
+export const CONTEXT_GRAPH_EDGE_KINDS = ["contains", "tracks"] as const;
 
 /** A graph node: a bound connection's PM project (one per source) or one imported work item. */
 export const contextGraphNodes = pgTable(
@@ -20519,15 +20827,19 @@ export const contextGraphNodes = pgTable(
       .references(() => contextGraphSources.id, { onDelete: "cascade" }),
     kind: text("kind", { enum: CONTEXT_GRAPH_NODE_KINDS }).notNull(),
     pmImportedWorkItemId: uuid("pm_imported_work_item_id").references(() => pmImportedWorkItems.id, { onDelete: "cascade" }),
+    /** slice 2 (migration `shared_context_graph_runs`): the run an `orchestration_run` node stands for */
+    orchestrationRunId: uuid("orchestration_run_id").references(() => orchestrationRuns.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("context_graph_nodes_work_item_uq").on(t.pmImportedWorkItemId).where(sql`${t.pmImportedWorkItemId} IS NOT NULL`),
     uniqueIndex("context_graph_nodes_project_uq").on(t.sourceId).where(sql`${t.kind} = 'pm_project'`),
     index("context_graph_nodes_source_kind_idx").on(t.sourceId, t.kind, t.id),
+    uniqueIndex("context_graph_nodes_source_run_uq").on(t.sourceId, t.orchestrationRunId).where(sql`${t.orchestrationRunId} IS NOT NULL`),
+    index("context_graph_nodes_run_idx").on(t.orchestrationRunId).where(sql`${t.orchestrationRunId} IS NOT NULL`),
     check(
       "context_graph_nodes_kind_check",
-      sql`CASE ${t.kind} WHEN 'pm_project' THEN ${t.pmImportedWorkItemId} IS NULL WHEN 'pm_work_item' THEN ${t.pmImportedWorkItemId} IS NOT NULL ELSE false END`,
+      sql`CASE ${t.kind} WHEN 'pm_project' THEN ${t.pmImportedWorkItemId} IS NULL AND ${t.orchestrationRunId} IS NULL WHEN 'pm_work_item' THEN ${t.pmImportedWorkItemId} IS NOT NULL AND ${t.orchestrationRunId} IS NULL WHEN 'orchestration_run' THEN ${t.orchestrationRunId} IS NOT NULL AND ${t.pmImportedWorkItemId} IS NULL ELSE false END`,
     ),
   ],
 );
@@ -20550,7 +20862,7 @@ export const contextGraphEdges = pgTable(
   (t) => [
     uniqueIndex("context_graph_edges_triple_uq").on(t.fromNodeId, t.toNodeId, t.kind),
     index("context_graph_edges_to_idx").on(t.toNodeId),
-    check("context_graph_edges_kind_check", sql`${t.kind} IN ('contains')`),
+    check("context_graph_edges_kind_check", sql`${t.kind} IN ('contains', 'tracks')`),
     check("context_graph_edges_no_loop_check", sql`${t.fromNodeId} <> ${t.toNodeId}`),
   ],
 );
@@ -20571,6 +20883,27 @@ export const contextGraphNodeScopes = pgTable(
     index("context_graph_node_scopes_project_idx").on(t.projectId, t.nodeId),
   ],
 );
+/**
+ * ADR-0365 slice 2: a second access scope, by user. When a node has rows here the reader must be one of them (an admin
+ * aside), on top of every project scope. A run node gets its run's initiator: a run is visible to its initiator and
+ * admins only, so a project scope alone would widen it. The sync writes it from `orchestration_runs` (an access
+ * assignment, like the project scope from the source; the full pass rewrites it).
+ */
+export const contextGraphNodeUserScopes = pgTable(
+  "context_graph_node_user_scopes",
+  {
+    nodeId: uuid("node_id")
+      .notNull()
+      .references(() => contextGraphNodes.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ name: "context_graph_node_user_scopes_pk", columns: [t.nodeId, t.userId] }),
+    index("context_graph_node_user_scopes_user_idx").on(t.userId, t.nodeId),
+  ],
+);
 // ===== end ADR-0365 =====
 
 // ===== ADR-0232 §3–§5, lane E49 slice 1: pipeline runs (migration pending/workflow_template_pipeline_runs.sql) =====
@@ -20579,6 +20912,7 @@ export const contextGraphNodeScopes = pgTable(
 // of `workflow_instances.status` (the source of truth). Runs are never deleted; steps are append-only. RLS ENABLED and
 // FORCED on both: the requester and an admin read, an admin request or the system writes.
 import { PIPELINE_RUN_STATES as PIPELINE_RUN_STATES_E49 } from "@regulait/shared";
+import { PRIVACY_OPS_ENABLED_DEFAULT } from "@regulait/shared";
 
 export const pipelineRuns = pgTable(
   "pipeline_runs",
@@ -21179,6 +21513,192 @@ export const adoptionAnalyticsPolicy = pgTable(
 export type AdoptionAnalyticsPolicyRow = typeof adoptionAnalyticsPolicy.$inferSelect;
 // ===== end ADR-0358 (lane E39) adoption analytics =====
 
+// ===== ADR-0356: work assigned from the PM tool (migration `pm_work_triggers`, numbered at merge) =====
+/**
+ * One row per PM connection that may start work from the PM tool. Admin-managed, OFF by default (ADR-0180): no row,
+ * or `enabled = false`, and every trigger signal on the connection is ignored. `agent_id` is the registry agent the work
+ * runs on (the triggering person must be entitled to it); `project_id` is the project the started workflow bills to.
+ */
+export const pmTriggerSettings = pgTable("pm_trigger_settings", {
+  connectionId: uuid("connection_id")
+    .primaryKey()
+    .references(() => pmConnections.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  agentId: uuid("agent_id")
+    .notNull()
+    .references(() => agents.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  // ADR-0200 3NF exception (schema-validated configuration document): the agent's PM identities, the mechanisms and the
+  // change attributes, validated by @regulait/pm-provider's pmTriggerSettingsSchema on every write and read.
+  config: jsonb("config").notNull(),
+  updatedByUserId: uuid("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type PmTriggerSettingsRow = typeof pmTriggerSettings.$inferSelect;
+
+/**
+ * The trust artifact (the ADR-0061 identity-link pattern): a PM identity is an ASSERTION until an admin binds it to an
+ * EXISTING enabled RegulAIt user. One PM identity per connection maps to one user and one user is reachable through
+ * one PM identity, so "who triggered it?" has one answer. Matched case-insensitively.
+ */
+export const pmIdentityLinks = pgTable(
+  "pm_identity_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => pmConnections.id, { onDelete: "cascade" }),
+    // ADR-0200 3NF exception (verbatim external payload): the PM tool's own identity (a Jira accountId, an Azure DevOps
+    // identity id or unique name). It is the tool's key, not a RegulAIt reference.
+    pmUserId: text("pm_user_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    verifiedSource: text("verified_source", { enum: ["idp", "scim", "admin_asserted"] }).notNull(),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("pm_identity_links_pm_user_uq").on(t.connectionId, sql`lower(${t.pmUserId})`),
+    uniqueIndex("pm_identity_links_user_uq").on(t.connectionId, t.userId),
+    index("pm_identity_links_user_idx").on(t.userId),
+    check("pm_identity_links_source_ck", sql`${t.verifiedSource} IN ('idp', 'scim', 'admin_asserted')`),
+  ],
+);
+export type PmIdentityLinkRow = typeof pmIdentityLinks.$inferSelect;
+
+/**
+ * One row per trigger: an item handed to RegulAIt from the PM tool. `state` moves only along
+ * @regulait/pm-provider's PM_TRIGGER_TRANSITIONS, by a compare-and-set update; the CHECK holds the same states. One
+ * item has at most one open trigger (received, accepted, running).
+ */
+export const pmWorkTriggers = pgTable(
+  "pm_work_triggers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => pmConnections.id, { onDelete: "cascade" }),
+    // ADR-0200 3NF exception (verbatim external payload): the PM tool's id for the item, as pm_links stores it.
+    externalId: text("external_id").notNull(),
+    mechanism: text("mechanism", { enum: ["assignment", "mention", "rule"] }).notNull(),
+    // ADR-0200 3NF exception (point-in-time evidence): the actor's PM identity AS THE DELIVERY ASSERTED IT, kept even
+    // when no link maps it (the denial's evidence). `user_id` is the mapped user, when there is one.
+    actorPmUserId: text("actor_pm_user_id"),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    state: text("state", {
+      enum: ["received", "accepted", "denied", "running", "written_back", "failed"],
+    })
+      .notNull()
+      .default("received"),
+    /** a short code for a denial or failure: not_linked, user_disabled, not_entitled, no_workflow, … */
+    outcomeCode: text("outcome_code"),
+    /** the plain-words explanation, written by the gateway (never PM-supplied text) */
+    outcomeDetail: text("outcome_detail"),
+    instanceId: uuid("instance_id").references(() => workflowInstances.id, { onDelete: "set null" }),
+    /** the S-03 delivery this trigger came from (pm_webhook_deliveries.content_sha256) */
+    deliveryContentSha256: text("delivery_content_sha256").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("pm_work_triggers_open_item_uq")
+      .on(t.connectionId, t.externalId)
+      .where(sql`${t.state} IN ('received', 'accepted', 'running')`),
+    index("pm_work_triggers_conn_created_idx").on(t.connectionId, t.createdAt),
+    index("pm_work_triggers_instance_idx").on(t.instanceId),
+    index("pm_work_triggers_user_idx").on(t.userId),
+    check(
+      "pm_work_triggers_state_ck",
+      sql`${t.state} IN ('received', 'accepted', 'denied', 'running', 'written_back', 'failed')`,
+    ),
+    check("pm_work_triggers_mechanism_ck", sql`${t.mechanism} IN ('assignment', 'mention', 'rule')`),
+  ],
+);
+export type PmWorkTriggerRow = typeof pmWorkTriggers.$inferSelect;
+
+/**
+ * ADR-0356 PR 2 (migration `pm_write_backs`): the write-back ledger. One row per write-back to a triggering item,
+ * keyed by the trigger, the kind and the source (an approval id and status, a PR url, a terminal status). Recorded
+ * BEFORE the PM call and released (deleted) when the call fails, so a write-back is made at most once when it
+ * succeeds and retried when it does not. A marker, not evidence: the audit trail holds that.
+ */
+export const pmWriteBacks = pgTable(
+  "pm_write_backs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    triggerId: uuid("trigger_id")
+      .notNull()
+      .references(() => pmWorkTriggers.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["started", "signoff_request", "approval", "pr_link", "outcome"] }).notNull(),
+    sourceKey: text("source_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("pm_write_backs_key_uq").on(t.triggerId, t.kind, t.sourceKey),
+    check("pm_write_backs_kind_ck", sql`${t.kind} IN ('started', 'signoff_request', 'approval', 'pr_link', 'outcome')`),
+  ],
+);
+
+/**
+ * ADR-0356 PR 3 (migration `pm_audit_events`): a read-only feed of an Atlassian organisation's audit log (Rovo-agent
+ * and Remote MCP activity), attached to the PM connection of that organisation's Jira. OFF by default; enabling is a
+ * settings_relax step-up. The org admin API key is stored AES-256-GCM-encrypted (the connection-token discipline).
+ */
+export const pmAuditSources = pgTable(
+  "pm_audit_sources",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => pmConnections.id, { onDelete: "restrict" }),
+    // ADR-0200 3NF exception (verbatim external payload): Atlassian's organisation id, its key, not ours.
+    orgId: text("org_id").notNull(),
+    baseUrl: text("base_url").notNull(),
+    apiKeyCiphertext: text("api_key_ciphertext").notNull(),
+    // ADR-0200 3NF exception (schema-validated configuration document): the action filters, validated on every write.
+    actionFilters: jsonb("action_filters").$type<string[]>().notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    /** the events-stream cursor after the last stored page; NULL = from the start of the configured window */
+    cursor: text("cursor"),
+    lastPolledAt: timestamp("last_polled_at", { withTimezone: true }),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("pm_audit_sources_conn_org_uq").on(t.connectionId, t.orgId)],
+);
+export type PmAuditSourceRow = typeof pmAuditSources.$inferSelect;
+
+/**
+ * One Atlassian audit event stored as THIRD-PARTY EVIDENCE: append-only (UPDATE, DELETE and TRUNCATE refused), never
+ * a decision, never driving a state machine. `attributes` is the allow-listed point-in-time copy of a verbatim external
+ * payload (ADR-0200 exception). Dedup on (source, Atlassian event id). Each row names the audit-chain row of its batch.
+ */
+export const pmAuditEvents = pgTable(
+  "pm_audit_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => pmAuditSources.id, { onDelete: "restrict" }),
+    eventId: text("event_id").notNull(),
+    action: text("action").notNull(),
+    actorAccountId: text("actor_account_id"),
+    attributes: jsonb("attributes").$type<Record<string, unknown>>().notNull(),
+    observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    recordSha256: text("record_sha256").notNull(),
+    auditLogId: uuid("audit_log_id").notNull(),
+  },
+  (t) => [
+    uniqueIndex("pm_audit_events_dedup_uq").on(t.sourceId, t.eventId),
+    index("pm_audit_events_source_observed_idx").on(t.sourceId, t.observedAt.desc()),
+  ],
+);
+export type PmAuditEventRow = typeof pmAuditEvents.$inferSelect;
+// ===== end ADR-0356 =====
+
 // ===== ADR-0366 (lane E52): rogue-agent containment =====
 import {
   CONTAINMENT_AUTO_THRESHOLDS as CONTAINMENT_AUTO_THRESHOLDS_E52,
@@ -21776,4 +22296,276 @@ export const contentInspectionResults = pgTable(
   ],
 );
 export type ContentInspectionResultRow = typeof contentInspectionResults.$inferSelect;
+
+/**
+ * ADR-0362 slice 1b-ii (pending migration `content_inspection_settings`): one project's content-inspection setting. No
+ * row means the shipped default: off, and a file that cannot be read refuses the dispatch (`refuse`). Inspection is also
+ * forced on, whatever this row says, when the project's effective compliance cascade PII mode is `block`; the floor then
+ * also forces `refuse`. Turning it off or choosing `pass_not_scanned` is a `settings_relax` step-up, audited.
+ */
+export const projectContentInspection = pgTable(
+  "project_content_inspection",
+  {
+    projectId: uuid("project_id")
+      .primaryKey()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    onUninspectable: text("on_uninspectable").notNull().default("refuse"),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("project_content_inspection_updated_by_idx").on(t.updatedBy),
+    check("project_content_inspection_on_uninspectable_check", sql`${t.onUninspectable} IN ('refuse', 'pass_not_scanned')`),
+  ],
+);
+export type ProjectContentInspectionRow = typeof projectContentInspection.$inferSelect;
 // ===== end ADR-0362 =====
+
+// ===== ADR-0349 slice 4 (lane E30): workflow schedules =====
+/** what a fire does while the schedule's previous instance is still open: skip it (default), keep one to start when
+ * the open instance ends, or start anyway. `buffer_one` and `allow` are audited, step-up relaxations. */
+export const WORKFLOW_SCHEDULE_OVERLAP_POLICIES = ["skip", "buffer_one", "allow"] as const;
+export type WorkflowScheduleOverlapPolicy = (typeof WORKFLOW_SCHEDULE_OVERLAP_POLICIES)[number];
+/** why a run row exists */
+export const WORKFLOW_SCHEDULE_RUN_TRIGGERS = ["scheduled", "buffered", "backfill"] as const;
+/** what one fire time came to: the declared lifecycle's states (`WORKFLOW_SCHEDULE_RUN_MACHINE`, @regulait/shared) */
+export const WORKFLOW_SCHEDULE_RUN_OUTCOMES = WORKFLOW_SCHEDULE_RUN_STATES;
+
+/**
+ * A template that starts on a calendar (Temporal Schedules). Deployment-wide like `workflow_templates` (no tenant
+ * column, no RLS policy); the routes are admin-only. Every start goes through `startGovernedWorkflow` AS `run_as_user_id`
+ * (the admin who created the schedule): a schedule never runs as a system identity.
+ */
+export const workflowSchedules = pgTable(
+  "workflow_schedules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    templateId: uuid("template_id")
+      .notNull()
+      .references(() => workflowTemplates.id, { onDelete: "cascade" }),
+    /** a five-field cron expression, read by cron-parser in `time_zone` */
+    cronExpression: text("cron_expression").notNull(),
+    /** an IANA time zone name */
+    timeZone: text("time_zone").notNull().default("UTC"),
+    /** the change each start submits (ADR-0200 exception: a schema-validated configuration document, parsed with
+     * `changeDescriptorSchema` on every write and again at every fire) */
+    change: jsonb("change").$type<Record<string, unknown>>().notNull(),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    /** the PM work item each start names (a verbatim external id; with it the start conflict policy applies) */
+    workItemRef: text("work_item_ref"),
+    runAsUserId: uuid("run_as_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    overlapPolicy: text("overlap_policy", { enum: WORKFLOW_SCHEDULE_OVERLAP_POLICIES }).notNull().default("skip"),
+    /** how far back a missed fire time is still started after downtime; at least the sweep's own grace (5 minutes) */
+    catchupWindowSeconds: integer("catchup_window_seconds").notNull().default(0),
+    /** each fire is delayed by a deterministic 0..jitter seconds derived from the schedule id and the fire time */
+    jitterSeconds: integer("jitter_seconds").notNull().default(0),
+    /** the next NOMINAL fire time: the claim column, advanced compare-and-swap so two sweeps fire it once. Null while
+     * paused */
+    nextFireAt: timestamp("next_fire_at", { withTimezone: true }),
+    /** buffer_one: the one fire time waiting for the open instance to end */
+    bufferedFireAt: timestamp("buffered_fire_at", { withTimezone: true }),
+    pausedAt: timestamp("paused_at", { withTimezone: true }),
+    pausedByUserId: uuid("paused_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** why it was paused: a person's note, or the reason a fire paused it (scrubbed, prose-scrub.ts) */
+    pauseNote: text("pause_note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("workflow_schedules_name_uq").on(t.name),
+    index("workflow_schedules_template_idx").on(t.templateId),
+    index("workflow_schedules_due_idx").on(t.nextFireAt).where(sql`${t.pausedAt} IS NULL`),
+    check("workflow_schedules_overlap_check", sql`${t.overlapPolicy} IN ('skip', 'buffer_one', 'allow')`),
+    check("workflow_schedules_catchup_check", sql`${t.catchupWindowSeconds} BETWEEN 0 AND 604800`),
+    check("workflow_schedules_jitter_check", sql`${t.jitterSeconds} BETWEEN 0 AND 3600`),
+    check("workflow_schedules_name_check", sql`char_length(${t.name}) BETWEEN 1 AND 200`),
+  ],
+);
+export type WorkflowScheduleRow = typeof workflowSchedules.$inferSelect;
+
+/** One row per fire time a schedule reached, unique, so a fire time starts at most once (the exactly-once record). */
+export const workflowScheduleRuns = pgTable(
+  "workflow_schedule_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    scheduleId: uuid("schedule_id")
+      .notNull()
+      .references(() => workflowSchedules.id, { onDelete: "cascade" }),
+    /** the nominal fire time (before jitter) */
+    fireAt: timestamp("fire_at", { withTimezone: true }).notNull(),
+    trigger: text("trigger", { enum: WORKFLOW_SCHEDULE_RUN_TRIGGERS }).notNull(),
+    outcome: text("outcome", { enum: WORKFLOW_SCHEDULE_RUN_OUTCOMES }).notNull(),
+    instanceId: uuid("instance_id").references(() => workflowInstances.id, { onDelete: "set null" }),
+    /** a refused start's error code, as the start answered it */
+    refusal: text("refusal"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("workflow_schedule_runs_fire_uq").on(t.scheduleId, t.fireAt),
+    index("workflow_schedule_runs_instance_idx").on(t.instanceId),
+    check("workflow_schedule_runs_trigger_check", sql`${t.trigger} IN ('scheduled', 'buffered', 'backfill')`),
+    check(
+      "workflow_schedule_runs_outcome_check",
+      sql`${t.outcome} IN ('starting', 'started', 'reused', 'skipped_overlap', 'buffered', 'skipped_missed', 'refused')`,
+    ),
+  ],
+);
+export type WorkflowScheduleRunRow = typeof workflowScheduleRuns.$inferSelect;
+// ===== end ADR-0349 slice 4 =====
+
+// ===== ADR-0358 (lane E39): CMDB sync (ServiceNow first, vendor-neutral adapter) =====
+/**
+ * One CMDB the AI asset inventory is exported to. Created DISABLED (ADR-0180): enabling needs a live credential, a
+ * step-up and a reason, and is refused under REGULAIT_DEPLOY_MODE=air_gapped. Export only by default:
+ * `read_back_ownership` is off until an admin turns it on (a relaxation, step-up). `instance_url` is an https origin;
+ * its host must also be on the egress allow-list (the guarded fetch enforces that at send time).
+ * `ci_classes` is a schema-validated configuration document (ADR-0200 3NF exception): the CI class per asset kind.
+ * Row-level security: an admin principal, `system_task` and `migration` only.
+ */
+export const CMDB_KINDS = ["servicenow"] as const;
+export const CMDB_ASSET_KINDS = ["agent", "mcp_server", "model", "endpoint"] as const;
+export const CMDB_SYNC_RUN_STATUSES = ["running", "succeeded", "failed", "refused"] as const;
+export const CMDB_SYNC_ERROR_CODES = [
+  "in_progress",
+  "disabled",
+  "air_gapped",
+  "no_credential",
+  "no_data_key",
+  "secret_unreadable",
+  "egress_blocked",
+  "unauthorized",
+  "http_error",
+  "rate_limited",
+  "bad_response",
+  "network",
+  "timeout",
+  "stale",
+  "internal",
+] as const;
+export const cmdbConnectors = pgTable(
+  "cmdb_connectors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    kind: text("kind", { enum: CMDB_KINDS }).notNull(),
+    instanceUrl: text("instance_url").notNull(),
+    /** the IRE data source (a `discovery_source` choice the admin registered on cmdb_ci) */
+    sourceName: text("source_name").notNull(),
+    ciClasses: jsonb("ci_classes").$type<Record<(typeof CMDB_ASSET_KINDS)[number], string>>().notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    readBackOwnership: boolean("read_back_ownership").notNull().default(false),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("cmdb_connectors_name_uq").on(sql`lower(${t.name})`),
+    check("cmdb_connectors_kind_check", sql`${t.kind} IN ('servicenow')`),
+    check("cmdb_connectors_url_check", sql`${t.instanceUrl} ~ '^https://[^/?#@]+$'`),
+    check("cmdb_connectors_ci_classes_check", sql`jsonb_typeof(${t.ciClasses}) = 'object'`),
+  ],
+);
+export type CmdbConnectorRow = typeof cmdbConnectors.$inferSelect;
+
+/**
+ * The connector's credential: a data-key envelope (CIPHERTEXT_COLUMNS), never returned or logged, destroyed (NULL)
+ * on revoke or replacement. At most one live credential per connector. `username` is the integration user's name (not
+ * a secret, shown so the admin can see which account is in use).
+ */
+export const cmdbCredentials = pgTable(
+  "cmdb_credentials",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectorId: uuid("connector_id")
+      .notNull()
+      .references(() => cmdbConnectors.id, { onDelete: "cascade" }),
+    username: text("username").notNull(),
+    secretCiphertext: text("secret_ciphertext"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedBy: uuid("revoked_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    uniqueIndex("cmdb_credentials_live_uq").on(t.connectorId).where(sql`${t.revokedAt} IS NULL`),
+    check("cmdb_credentials_live_secret_check", sql`(${t.revokedAt} IS NULL) = (${t.secretCiphertext} IS NOT NULL)`),
+  ],
+);
+
+/**
+ * One sync pass, open-first like `scheduler_runs`: a run opens `running` and ends in exactly one terminal state
+ * (CMDB_SYNC_RUN_TRANSITIONS in @regulait/shared). At most one `running` run per connector (partial unique index); a
+ * second pass is written already `refused` (`in_progress`). `error_code` is a fixed vocabulary, never vendor text.
+ */
+export const cmdbSyncRuns = pgTable(
+  "cmdb_sync_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectorId: uuid("connector_id")
+      .notNull()
+      .references(() => cmdbConnectors.id, { onDelete: "cascade" }),
+    trigger: text("trigger", { enum: ["manual", "schedule"] }).notNull(),
+    status: text("status", { enum: CMDB_SYNC_RUN_STATUSES }).notNull(),
+    initiatedBy: uuid("initiated_by").references(() => users.id, { onDelete: "set null" }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    itemsExamined: integer("items_examined").notNull().default(0),
+    itemsPushed: integer("items_pushed").notNull().default(0),
+    itemsUnchanged: integer("items_unchanged").notNull().default(0),
+    itemsFailed: integer("items_failed").notNull().default(0),
+    ownershipRead: integer("ownership_read").notNull().default(0),
+    errorCode: text("error_code", { enum: CMDB_SYNC_ERROR_CODES }),
+  },
+  (t) => [
+    index("cmdb_sync_runs_connector_idx").on(t.connectorId, t.startedAt),
+    uniqueIndex("cmdb_sync_runs_running_uq").on(t.connectorId).where(sql`${t.status} = 'running'`),
+    check("cmdb_sync_runs_trigger_check", sql`${t.trigger} IN ('manual', 'schedule')`),
+    check("cmdb_sync_runs_status_check", sql`${t.status} IN ('running', 'succeeded', 'failed', 'refused')`),
+    check("cmdb_sync_runs_finished_check", sql`(${t.status} = 'running') = (${t.finishedAt} IS NULL)`),
+    check(
+      "cmdb_sync_runs_error_check",
+      sql`(${t.status} = 'failed' OR ${t.status} = 'refused') = (${t.errorCode} IS NOT NULL)`,
+    ),
+  ],
+);
+export type CmdbSyncRunRow = typeof cmdbSyncRuns.$inferSelect;
+
+/**
+ * The idempotency ledger: one row per (connector, exported asset). `source_key` is the stable key sent as IRE's
+ * `source_native_key` (`regulait:<kind>:<id>`); `payload_sha256` is the hash of the last payload the CMDB accepted, so
+ * an unchanged asset is not re-sent. The ownership read-back is RECORDED here (the email the CMDB reported, and the
+ * RegulAIt user it matched by email, joined at write time); it never changes RegulAIt's own owner fields.
+ * `cmdb_owner_email` is a verbatim external value (ADR-0200 exception): what the CMDB said, kept as evidence.
+ */
+export const cmdbCiLinks = pgTable(
+  "cmdb_ci_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectorId: uuid("connector_id")
+      .notNull()
+      .references(() => cmdbConnectors.id, { onDelete: "cascade" }),
+    assetKind: text("asset_kind", { enum: CMDB_ASSET_KINDS }).notNull(),
+    sourceKey: text("source_key").notNull(),
+    ciClass: text("ci_class").notNull(),
+    ciSysId: text("ci_sys_id").notNull(),
+    payloadSha256: text("payload_sha256").notNull(),
+    lastPushedAt: timestamp("last_pushed_at", { withTimezone: true }).notNull().defaultNow(),
+    lastRunId: uuid("last_run_id").references(() => cmdbSyncRuns.id, { onDelete: "set null" }),
+    cmdbOwnerEmail: text("cmdb_owner_email"),
+    cmdbOwnerUserId: uuid("cmdb_owner_user_id").references(() => users.id, { onDelete: "set null" }),
+    ownershipReadAt: timestamp("ownership_read_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("cmdb_ci_links_connector_key_uq").on(t.connectorId, t.sourceKey),
+    check("cmdb_ci_links_asset_kind_check", sql`${t.assetKind} IN ('agent', 'mcp_server', 'model', 'endpoint')`),
+    check("cmdb_ci_links_sha_check", sql`${t.payloadSha256} ~ '^[0-9a-f]{64}$'`),
+    check("cmdb_ci_links_sys_id_check", sql`${t.ciSysId} ~ '^[0-9a-f]{32}$'`),
+  ],
+);
+export type CmdbCiLinkRow = typeof cmdbCiLinks.$inferSelect;
+// ===== end ADR-0358 (lane E39) CMDB sync =====

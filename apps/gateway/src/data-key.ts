@@ -248,6 +248,8 @@ export const CIPHERTEXT_COLUMNS: ReadonlyArray<{ table: string; column: string; 
   { table: "pm_connections", column: "token_ciphertext", what: "PM tool tokens" },
   { table: "pm_connections", column: "webhook_secret_ciphertext", what: "PM webhook secrets" },
   { table: "pm_connections", column: "previous_webhook_secret_ciphertext", what: "PM webhook secrets in a rotation window" },
+  // ADR-0356 PR 3 (lane E37): an Atlassian organisation audit feed's admin API key (never returned)
+  { table: "pm_audit_sources", column: "api_key_ciphertext", what: "Atlassian organisation audit feed API keys (ADR-0356)" },
   // ADR-0364 (lane E45 S2): a robot's live and test secrets, filled only on their bound origin by the runner (S3)
   { table: "robot_secrets", column: "value_ciphertext", what: "robot secrets (live and test)" },
   { table: "deploy_targets", column: "credential_ciphertext", what: "deploy-target credentials" },
@@ -298,6 +300,8 @@ export const CIPHERTEXT_COLUMNS: ReadonlyArray<{ table: string; column: string; 
   { table: "vendor_control_delegated_requests", column: "code_verifier_ciphertext", what: "delegated vendor control sign-in PKCE verifiers (ADR-0338)" },
   { table: "vendor_control_delegated_requests", column: "refresh_token_ciphertext", what: "delegated vendor control refresh tokens held until a second admin approves (ADR-0338)" },
   { table: "vendor_usage_credentials", column: "secret_ciphertext", what: "vendor usage/cost pull credentials (ADR-0322)" },
+  // ADR-0358 (lane E39): the CMDB integration credential (ServiceNow first)
+  { table: "cmdb_credentials", column: "secret_ciphertext", what: "CMDB sync credentials" },
   // ADR-0360 slice 2 (lane E41): an EDR connection's vendor credential and its inbound webhook secret (never returned)
   { table: "edr_connections", column: "secret_ciphertext", what: "EDR connection credentials (ADR-0360)" },
   { table: "edr_connections", column: "webhook_secret_ciphertext", what: "EDR inbound webhook secrets (ADR-0360)" },

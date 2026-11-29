@@ -102,6 +102,8 @@ export const SCHEDULER_JOB_NAMES = {
   idempotencyKeySweep: "idempotency-key-sweep",
   // ADR-0180 A2: measured conditions of approval
   conditionEvaluation: "condition-evaluation-sweep",
+  // ADR-0349 slice 4 (lane E30): defined and run by workflow-schedules.ts (block at the end)
+  workflowSchedules: "workflow-schedules",
   // ADR-0342 (lane E23): defined and run by process-analytics.ts (block at the end)
   processAnalyticsProjector: "process-analytics-projector",
   // ADR-0182 (D4): each defined and run by its slice's module (block at the end)
@@ -147,6 +149,10 @@ export const SCHEDULER_JOB_NAMES = {
   paidCallHoldSweeper: "paid-call-hold-sweeper",
   // ADR-0302 (P37 follow-up): deletes third-party ingest evidence past the audit floor (third-party-ingest-retention.ts)
   thirdPartyEvidenceRetentionSweep: "third-party-evidence-retention-sweep",
+  // ADR-0356 PR 2: writes PM-triggered workflows' progress back to their work items (pm-write-back.ts)
+  pmWriteBackSweep: "pm-write-back-sweep",
+  // ADR-0356 PR 3: reads Atlassian Rovo/MCP audit events as read-only evidence (pm-audit-ingest.ts)
+  pmAuditIngestSweep: "pm-audit-ingest-sweep",
   // ADR-0360 slice 2 (lane E41): EDR signal sync and isolation polling (edr/routes.ts)
   edrSync: "edr-sync",
   edrIsolationPoll: "edr-isolation-poll",
@@ -157,10 +163,15 @@ export const SCHEDULER_JOB_NAMES = {
   // ADR-0339: scores every agent a change marked (agent-risk.ts)
   agentRiskRecomputeSweep: "agent-risk-recompute-sweep",
   agentRiskDailyMark: "agent-risk-daily-mark",
+  // ADR-0358 (lane E39): pushes the AI asset inventory to enabled CMDB connectors (cmdb-sync.ts)
+  cmdbSyncSweep: "cmdb-sync-sweep",
   // ADR-0361: reads enabled AI SaaS compliance exports (ai-saas-monitor.ts); off by default
   aiSaasMonitorSweep: "ai-saas-monitor-sweep",
   // ADR-0361: deletes AI SaaS interaction evidence past the cascade floor (ai-saas-monitor.ts)
   aiSaasEvidenceRetentionSweep: "ai-saas-evidence-retention-sweep",
+  // ADR-0365 slice 2 (lane E46): the context graph's scheduled sync (context-graph.ts); with no source bound it does nothing
+  contextGraphSync: "context-graph-sync",
+  contextGraphFullSync: "context-graph-full-sync",
 } as const;
 
 export function schedulerJobDefinitions(opts: SchedulerJobsOptions = {}): SchedulerJobDefinition[] {
@@ -899,12 +910,17 @@ import { agentRiskProofJobDefinitions } from "./agent-risk-proof-runner.js";
 import { processAnalyticsJobDefinitions } from "./process-analytics.js";
 import { paidCallJobDefinitions } from "./paid-calls.js";
 import { thirdPartyIngestJobDefinitions } from "./third-party-ingest-retention.js";
+import { pmWriteBackJobDefinitions } from "./pm-write-back.js";
+import { pmAuditIngestJobDefinitions } from "./pm-audit-ingest.js";
+import { workflowScheduleJobDefinitions } from "./workflow-schedules.js";
 import { browserGovernanceJobDefinitions } from "./browser-capture-retention.js";
 import { vendorUsageJobDefinitions } from "./vendor-usage-pull.js";
 import { agentRiskJobDefinitions } from "./agent-risk.js";
+import { cmdbSyncJobDefinitions } from "./cmdb-sync.js";
 import { robotRunJobDefinitions } from "./robot-runs.js";
 import { vendorControlDelegatedJobDefinitions } from "./vendor-agent-control-delegated.js";
 import { aiSaasMonitorJobDefinitions } from "./ai-saas-monitor.js";
+import { contextGraphJobDefinitions } from "./context-graph.js";
 
 function adr0182Jobs(opts: SchedulerJobsOptions): SchedulerJobDefinition[] {
   return [
@@ -930,14 +946,19 @@ function adr0182Jobs(opts: SchedulerJobsOptions): SchedulerJobDefinition[] {
     ...costOutcomeJobDefinitions(), // ADR-0312: cost-outcome-recorder
     ...paidCallJobDefinitions(), // ADR-0313: paid-call-hold-sweeper
     ...thirdPartyIngestJobDefinitions(), // ADR-0302: third-party-evidence-retention-sweep
+    ...pmWriteBackJobDefinitions({ dataKey: opts.dataKey }), // ADR-0356 PR 2: pm-write-back-sweep
+    ...pmAuditIngestJobDefinitions({ dataKey: opts.dataKey }), // ADR-0356 PR 3: pm-audit-ingest-sweep
+    ...workflowScheduleJobDefinitions({ dataKey: opts.dataKey }), // ADR-0349 slice 4: workflow-schedules
     ...browserGovernanceJobDefinitions(), // ADR-0334 B2: browser-prompt-capture-retention-sweep
     ...vendorUsageJobDefinitions({ dataKey: opts.dataKey }), // ADR-0322: vendor-usage-pull-sweep
     ...agentRiskJobDefinitions(), // ADR-0339: agent-risk-recompute-sweep, agent-risk-daily-mark
     ...processAnalyticsJobDefinitions(), // ADR-0342: process-analytics-projector
     ...agentRiskProofJobDefinitions(), // ADR-0345 slice 2a: agent-risk-proof-sweep
+    ...cmdbSyncJobDefinitions({ dataKey: opts.dataKey }), // ADR-0358 (lane E39): cmdb-sync-sweep
     ...robotRunJobDefinitions(), // ADR-0364 S3: robot-run-stale-sweep
     ...aiSaasMonitorJobDefinitions({ dataKey: opts.dataKey }), // ADR-0361: ai-saas-monitor-sweep, ai-saas-evidence-retention-sweep
     ...vendorControlDelegatedJobDefinitions(), // ADR-0338 slice 1c: vendor-control-delegated-expiry-sweep
+    ...contextGraphJobDefinitions(), // ADR-0365 slice 2: context-graph-sync, context-graph-full-sync
   ];
 }
 // ===== end ADR-0182 block ====================================================

@@ -87,6 +87,10 @@ export const DELIBERATELY_API_ONLY = new Map([
   // (scripts/known-ui-gaps/adr-0251-l1-resource-rules.json holds the same routes).
   ["/v1/rules/resource/approval-rules/:x", "removing a governed-core approval rule (settings_relax step-up): API-only until the screen on #453"],
   ["/v1/rules/resource/rate-limits/:x", "removing a governed-core rate limit (settings_relax step-up): API-only until the screen on #453"],
+  // ADR-0358 (lane E39): the UI is built by the design builder; delete this entry when the CMDB connector screen lands
+  ["/v1/cmdb/connectors/:x/credential", "revoking a CMDB connector's credential (destroys the secret, disables the connector): API-only until the CMDB connector screen on #453 (route census KNOWN_UI_GAPS)"],
+  // ADR-0356 (lane E37): the UI is built by the design builder; delete this entry when the screen lands
+  ["/v1/pm/identity-links/:x", "removing a PM identity link (audited; hand-overs from that identity are then denied): API-only until the PM identity-link screen on #453 (route census KNOWN_UI_GAPS)"],
 ]);
 
 /**
@@ -96,12 +100,16 @@ export const DELIBERATELY_API_ONLY = new Map([
  * would remove the proof.
  */
 export const NO_REMOVE_BY_DESIGN = new Map([
+  ["/v1/pm/audit-sources", "ADR-0356: an Atlassian audit feed is the source its stored third-party evidence names (append-only rows reference it); it is turned off with PATCH enabled:false, never deleted"],
+  ["/v1/workflows/schedules", "lane E30 slice 4 (decision in PR #925): a workflow schedule is paused, never deleted; its fire-time history (workflow_schedule_runs) is the evidence of every automatic start and would go with it (FK cascade). Pause, with an audited note, stops it"],
+  ["/v1/workflows/fragments", "ADR-0341 §9: a sub-process version is an approval-backed, append-only record, pinned by the template versions that call it (FK RESTRICT); a newer approved version supersedes it, and templates keep their pin until republished, so it is never deleted"],
   ["/v1/decision-tables", "ADR-0327 addendum: each version is an approval-backed record of who published which rules and when; a newer version supersedes it, and a table is removed only with its agent (FK cascade)"],
   ["/v1/discovery/sources/:x/edr-connections", "ADR-0360 slice 2: a connection is retired by PUT /v1/edr-connections/:id/settings {enabled: false} (audited); it is kept because its isolation requests and signals are evidence, and it goes with its source (FK cascade)"],
   ["/v1/discovery/sources/:x/update-rollouts", "ADR-0360: a rollout is evidence of what was offered to which devices; it is retired by POST /v1/discovery/update-rollouts/:id/abort (or completes), never deleted"],
   ["/v1/ai-saas-monitoring/connectors/:x/runs", "ADR-0361: an AI SaaS monitor run is the ledger the append-only interaction evidence points at (FK RESTRICT); it is never removed"],
   ["/v1/managed-settings/bundles", "ADR-0310: a signed managed-settings bundle is evidence of what was pushed to devices (drift is measured against it); a new version supersedes it, and it is removed only with its subject (FK cascade)"],
   ["/v1/decisions", "signed approval decisions are evidence; a decision is superseded by a later one, never deleted"],
+  ["/v1/workflows/instances/:x/migrations", "ADR-0340: a migration request is the evidence of a decided change to a running instance; it ends applied, denied or stale, never deleted"],
   ["/v1/runs", "a run is an execution record the audit trail and cost ledger point at"],
   ["/v1/pipeline-runs", "ADR-0232 (lane E49): a pipeline run is the evidence record of one governed run of one template version; the database refuses its deletion, and its workflow instance is aborted through the engine"],
   ["/v1/evals/runs", "an evaluation run is a result record that model-risk sign-offs cite"],

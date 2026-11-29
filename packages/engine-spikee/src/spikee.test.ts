@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -379,10 +379,14 @@ describe("ADR-0245 exchange: the runner never runs spikee; files are read back b
     const sel = selection(MINI, [["1", null]]);
     await writeFile(path.join(out, "0.selection.json"), sel);
     await writeFile(path.join(out, "0.results.jsonl"), row("1"));
+    // done.json last and atomically, as the real worker writes it (writeAtomic): the executor
+    // polls for it, and a plain write can be seen half-written, parse as nothing, and return no
+    // outcomes at all (#1304)
     await writeFile(
-      path.join(out, "done.json"),
+      path.join(out, "done.json.tmp"),
       JSON.stringify({ invalid: false, datasets: [{ set: MINI, generateExitCode: 0, testExitCode: 0, timedOut: false, cancelled: false, problem: null, selectionSha256: sha(sel), resultsSha256: "0".repeat(64) }] }),
     );
+    await rename(path.join(out, "done.json.tmp"), path.join(out, "done.json"));
     const { outcomes } = await pending;
     expect(outcomes[0]!.results).toBeNull();
     expect(mapSpikeeRun(planSpikeeRun([MINI]), outcomes).items[0]!.verdict).toBe("unknown");

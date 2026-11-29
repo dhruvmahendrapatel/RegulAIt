@@ -99,6 +99,8 @@ export const APPROVAL_OBJECT_TYPES = [
   "compliance_profile",
   // ADR-0251: a model call held by a model approval rule, released once by the identical re-submitted call
   "model_call",
+  // ADR-0341 follow-up: a proposed sub-process (workflow fragment) version, listed and callable only once approved
+  "workflow_fragment",
   // ADR-0363 slice 2: a drafted customer-classifier version, published only when its named reviewer approves
   "custom_classifier",
   // ADR-0327 addendum: a proposed decision-table version, published only when its named reviewer approves it
@@ -122,6 +124,8 @@ export const APPROVAL_OBJECT_TYPES = [
   "agent_containment",
   // ADR-0361 slice 3: deleting a monitored AI SaaS conversation through the vendor API, run once by the requester
   "ai_saas_remediation",
+  // ADR-0340 slice 3: moving one running workflow instance to another template version (stageId = migration:<id>)
+  "workflow_migration",
 ] as const;
 export type ApprovalObjectType = (typeof APPROVAL_OBJECT_TYPES)[number];
 
@@ -144,6 +148,7 @@ export const APPROVAL_OBJECT_TYPE_LABELS: Record<ApprovalObjectType, string> = {
   eval_run: "eval run (offensive built-in dataset)",
   compliance_profile: "compliance profile change",
   model_call: "model call",
+  workflow_fragment: "sub-process version",
   custom_classifier: "customer classifier version",
   decision_table: "decision table version",
   agent_risk_proof: "agent risk proof acknowledgement",
@@ -155,6 +160,7 @@ export const APPROVAL_OBJECT_TYPE_LABELS: Record<ApprovalObjectType, string> = {
   saas_finding_review: "SaaS entitlement finding (remove the grant, or accept the risk)",
   agent_containment: "rogue-agent containment",
   ai_saas_remediation: "AI SaaS conversation deletion",
+  workflow_migration: "workflow instance migration",
 };
 
 /**

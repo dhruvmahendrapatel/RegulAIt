@@ -127,7 +127,7 @@ test.describe("Apps and agents", () => {
     await expect(bot.getByRole("button", { name: "Unlink Sample bot" })).toHaveCount(0);
     await expectAxeClean(page, "apps and agents");
 
-    await bot.getByRole("button", { name: "Link an agent to Sample bot" }).click();
+    await bot.getByRole("button", { name: "Link to an agent: Sample bot", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("option", { name: "Old agent" })).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "Link", exact: true })).toHaveAttribute("aria-disabled", "true");
@@ -184,7 +184,7 @@ test.describe("Apps and agents", () => {
     await mockApi(page);
     await page.goto(PAGE_URL);
     const bot = card(page, "Apps").getByRole("row").filter({ hasText: "Sample bot" });
-    await bot.getByRole("button", { name: "Link an agent to Sample bot" }).click();
+    await bot.getByRole("button", { name: "Link to an agent: Sample bot", exact: true }).click();
     await expect(page.getByRole("dialog").getByRole("option", { name: "Old agent" })).toHaveCount(0);
   });
 

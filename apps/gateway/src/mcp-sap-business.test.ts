@@ -13,6 +13,7 @@
  * Global state (M-068): every org setting this file moves is put back in afterAll.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,7 +41,7 @@ import {
   users,
   type Db,
 } from "@regulait/db";
-import { BATCH4_STRICT_DEFAULTS } from "@regulait/shared";
+import { ALL_INTERNATIONAL_CATEGORIES, BATCH4_STRICT_DEFAULTS, detectPII } from "@regulait/shared";
 import { buildApp } from "./app.js";
 import { executeGovernedToolCall } from "./mcp-proxy.js";
 import { approvalRuleQuorumsMatchingNow } from "./governed-evaluate.js";
@@ -50,6 +51,23 @@ import { relaxIdentityForTest } from "./testing/identity-posture.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
 import { grantStepUpForTest, stepUpRequest } from "./testing/step-up-grant.js";
 import { relaxApprovalSigningForTest } from "./testing/approval-signing-posture.js";
+
+// Idempotency keys travel in the tool arguments, and the gateway swaps the caller's key for
+// the stored key it derives (an HMAC of the data key, the server and the user, formatted as
+// a hex UUID) before the PII guard scans them. About 1 in 480 hex UUIDs holds a 13-19 digit
+// run that passes the Luhn check, which the guard then correctly blocks as a credit card
+// (#1009; the product side is #1005). sapKey therefore picks, deterministically, the first
+// fixed candidate whose caller key AND derived key the real detector (every category) finds clean, so a test
+// key can never be a Luhn-valid PAN and the guard itself is untouched.
+function sapKey(label: string, serverId: string, userId: string = callerId): string {
+  for (let attempt = 0; attempt < 16; attempt += 1) {
+    const hex = createHash("sha256").update(`sap-test-key:${label}:${attempt}`).digest("hex").replace(/[0-9]/g, (d) => "abcdef".charAt(Number(d) % 6));
+    const key = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+    const stored = deriveSapIdempotencyKey(DATA_KEY, { id: serverId, url: upstreamUrl }, userId, key);
+    if (stored && detectPII(key, ALL_INTERNATIONAL_CATEGORIES).length === 0 && detectPII(stored, ALL_INTERNATIONAL_CATEGORIES).length === 0) return key;
+  }
+  throw new Error(`no PII-free idempotency key for '${label}' in 16 attempts`);
+}
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL must name a disposable test database");
@@ -253,7 +271,7 @@ describe("ADR-0230 A2: an SAP business server is approve-first", () => {
   it("a budgeted write goes to the kernel and is queued for the quorum approval; the upstream is not called", async () => {
     const projectId = await mkProject(100);
     const hits = upstreamHits.tool;
-    const out = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: WRITE, projectId, arguments: { idempotencyKey: crypto.randomUUID() } });
+    const out = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: WRITE, projectId, arguments: { idempotencyKey: sapKey("budgeted-write", serverId) } });
     expect(out.kind).toBe("approval_required");
     expect(upstreamHits.tool).toBe(hits);
   });
@@ -265,7 +283,7 @@ describe("ADR-0230 A2: an SAP business server is approve-first", () => {
     expect(unattributed.kind).toBe("denied");
     if (unattributed.kind === "denied") expect(unattributed.decision.ruleId).toBe(SAP_BUSINESS_RULE_IDS.needsProject);
     const projectId = await mkProject(100);
-    const queued = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: READ, projectId, arguments: { idempotencyKey: crypto.randomUUID() } });
+    const queued = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: READ, projectId, arguments: { idempotencyKey: sapKey("read-queued", serverId) } });
     expect(queued.kind, JSON.stringify(queued)).toBe("approval_required");
     expect(upstreamHits.tool).toBe(hits);
   });
@@ -412,7 +430,7 @@ describe("ADR-0230 A3: the idempotency key, its approval binding, and the busine
   it("an approval for one key cannot authorise another, even under a tool-scoped rule", async () => {
     // relax the seeded rule to 'tool' scope behind the product's back: the SAP binding must hold anyway
     await db.update(approvalRules).set({ approvalScope: "tool" }).where(eq(approvalRules.serverId, serverId));
-    const k1 = crypto.randomUUID();
+    const k1 = sapKey("approved-first", serverId);
     const queued = await call({ idempotencyKey: k1, quantity: 1 });
     expect(queued.kind, JSON.stringify(queued)).toBe("approval_required");
     if (queued.kind !== "approval_required") return;
@@ -422,7 +440,7 @@ describe("ADR-0230 A3: the idempotency key, its approval binding, and the busine
     await decide(queued.approvalId, adminId);
     await decide(queued.approvalId, approverB);
     // the same fields under another key are not authorised by it
-    const other = await call({ idempotencyKey: crypto.randomUUID(), quantity: 1 });
+    const other = await call({ idempotencyKey: sapKey("approved-other", serverId), quantity: 1 });
     expect(other.kind, JSON.stringify(other)).toBe("approval_required");
     // the approved key runs, once; the upstream receives the stored key, never the caller's
     upstream.nextDocument = { documentNumber: "4711", replayed: false };
@@ -445,7 +463,7 @@ describe("ADR-0230 A3: the idempotency key, its approval binding, and the busine
   });
 
   it("code review #882: two concurrent first uses of one key with different fields cannot both pass; the claim is in the ADR-0179 store", async () => {
-    const k = crypto.randomUUID();
+    const k = sapKey("concurrent-first-use", serverId);
     const [a, b] = await Promise.all([call({ idempotencyKey: k, quantity: 7 }), call({ idempotencyKey: k, quantity: 8 })]);
     const refused = [a, b].filter((o) => o.kind === "denied" && o.decision.ruleId === SAP_BUSINESS_RULE_IDS.keyReused);
     expect(refused.length, JSON.stringify([a.kind, b.kind])).toBe(1);
@@ -460,7 +478,7 @@ describe("ADR-0230 A3: the idempotency key, its approval binding, and the busine
   it("a key reused with other fields is refused; a replay is recorded and not charged; SAP error text is never kept", async () => {
     // the approval rule is not what this case is about: removed here so the calls run straight through
     await db.delete(approvalRules).where(eq(approvalRules.serverId, serverId));
-    const k = crypto.randomUUID();
+    const k = sapKey("reuse-after-run", serverId);
     upstream.nextDocument = { documentNumber: "4712", replayed: false };
     expect((await call({ idempotencyKey: k, quantity: 2 })).kind).toBe("allowed");
     const hits = upstreamHits.tool;
@@ -477,12 +495,12 @@ describe("ADR-0230 A3: the idempotency key, its approval binding, and the busine
     expect((await lastAudit(SAP_BUSINESS_RULE_IDS.outcome, serverId))?.detail).toMatchObject({ sap: { replayed: true } });
     // an SAP error: the code is kept if it is a code; free text in it is dropped
     upstream.nextDocument = { errorCode: "V1/320", message: "Sold-to party 4711 Main St is blocked" };
-    expect((await call({ idempotencyKey: crypto.randomUUID(), quantity: 4 })).kind).toBe("allowed");
+    expect((await call({ idempotencyKey: sapKey("fresh-after-reuse", serverId), quantity: 4 })).kind).toBe("allowed");
     const failed = await lastAudit(SAP_BUSINESS_RULE_IDS.outcome, serverId);
     expect(JSON.stringify(failed?.detail)).not.toContain("Main St");
     expect(failed?.detail).toMatchObject({ sap: { errorCode: null, documentNumber: null } });
     upstream.nextDocument = { errorCode: "V1_320" };
-    expect((await call({ idempotencyKey: crypto.randomUUID(), quantity: 5 })).kind).toBe("allowed");
+    expect((await call({ idempotencyKey: sapKey("fresh-after-replay", serverId), quantity: 5 })).kind).toBe("allowed");
     expect((await lastAudit(SAP_BUSINESS_RULE_IDS.outcome, serverId))?.detail).toMatchObject({ sap: { errorCode: "V1_320" } });
     upstream.nextDocument = null;
   });
@@ -551,7 +569,7 @@ describe("ADR-0230 owner decision 2026-11-15: the SAP defaults are org settings"
       const serverId = await mkServer("quorum-one");
       const marked = await app.inject({ method: "POST", url: `/v1/servers/${serverId}/system-class`, headers: adminKey, payload: { systemClass: "sap_business", approverRoleId: roleId } });
       expect(marked.statusCode, marked.body).toBe(201);
-      const out = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: WRITE, projectId: await mkProject(100), arguments: { idempotencyKey: crypto.randomUUID() } });
+      const out = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: WRITE, projectId: await mkProject(100), arguments: { idempotencyKey: sapKey("budget-cap", serverId) } });
       expect(out.kind).toBe("approval_required");
       const [pending] = await db.select({ id: approvals.id }).from(approvals).where(and(eq(approvals.userId, callerId), eq(approvals.serverId, serverId)));
       const callerKey = await app.inject({ method: "POST", url: `/v1/users/${callerId}/keys`, headers: boot, payload: { name: "self" } });
@@ -575,9 +593,9 @@ describe("ADR-0230 owner decision 2026-11-15: the SAP defaults are org settings"
     expect(marked.statusCode, marked.body).toBe(201);
     await setSap({ sapUnattributedWritesAllowed: true });
     try {
-      const out = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: WRITE, arguments: { idempotencyKey: crypto.randomUUID() } });
+      const out = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: WRITE, arguments: { idempotencyKey: sapKey("no-project", serverId) } });
       expect(out.kind, JSON.stringify(out)).toBe("approval_required");
-      const unbudgeted = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: WRITE, projectId: await mkProject(null), arguments: { idempotencyKey: crypto.randomUUID() } });
+      const unbudgeted = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: WRITE, projectId: await mkProject(null), arguments: { idempotencyKey: sapKey("unbudgeted", serverId) } });
       expect(unbudgeted.kind).toBe("denied");
       if (unbudgeted.kind === "denied") expect(unbudgeted.decision.ruleId).toBe(SAP_BUSINESS_RULE_IDS.needsProject);
     } finally {
@@ -602,7 +620,7 @@ describe("security review #798 (3bf47251): every reader of a tool's kind agrees 
     const serverId = await mkServer("recheck");
     const marked = await app.inject({ method: "POST", url: `/v1/servers/${serverId}/system-class`, headers: adminKey, payload: { systemClass: "sap_business", approverRoleId: roleId } });
     expect(marked.statusCode, marked.body).toBe(201);
-    const out = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: READ, projectId: await mkProject(100), arguments: { idempotencyKey: crypto.randomUUID() } });
+    const out = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: READ, projectId: await mkProject(100), arguments: { idempotencyKey: sapKey("read-budgeted", serverId) } });
     expect(out.kind, JSON.stringify(out)).toBe("approval_required");
     // a row written before this fix (or by any path that trusted the upstream hint) still says 'read'
     await db.update(mcpTools).set({ kind: "read" }).where(and(eq(mcpTools.serverId, serverId), eq(mcpTools.name, READ)));

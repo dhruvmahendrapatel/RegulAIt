@@ -277,6 +277,18 @@
     "limit": "4.5 kB"
   },
   {
+    "name": "chunk: PipelineBuilderPage",
+    "path": "dist/assets/PipelineBuilderPage-????????.js",
+    "gzip": true,
+    "limit": "10.6 kB"
+  },
+  {
+    "name": "chunk: PipelineCanvas",
+    "path": "dist/assets/PipelineCanvas-????????.js",
+    "gzip": true,
+    "limit": "3.8 kB"
+  },
+  {
     "name": "chunk: PmAndDecisions",
     "path": "dist/assets/PmAndDecisions-????????.js",
     "gzip": true,
@@ -343,6 +355,12 @@
     "limit": "5.5 kB"
   },
   {
+    "name": "chunk: SensitivityLabelsPage",
+    "path": "dist/assets/SensitivityLabelsPage-????????.js",
+    "gzip": true,
+    "limit": "5.7 kB"
+  },
+  {
     "name": "chunk: SpdxFieldsPanel",
     "path": "dist/assets/SpdxFieldsPanel-????????.js",
     "gzip": true,
@@ -361,6 +379,12 @@
     "limit": "2.5 kB"
   },
   {
+    "name": "chunk: SubProcessesPage",
+    "path": "dist/assets/SubProcessesPage-????????.js",
+    "gzip": true,
+    "limit": "5.0 kB"
+  },
+  {
     "name": "chunk: SupplierAccessPanel",
     "path": "dist/assets/SupplierAccessPanel-????????.js",
     "gzip": true,
@@ -377,6 +401,12 @@
     "path": "dist/assets/ThemesCard-????????.js",
     "gzip": true,
     "limit": "3.0 kB"
+  },
+  {
+    "name": "chunk: TokenExchange",
+    "path": "dist/assets/TokenExchange-????????.js",
+    "gzip": true,
+    "limit": "5.7 kB"
   },
   {
     "name": "chunk: TotpQrCode",
@@ -413,6 +443,12 @@
     "path": "dist/assets/admin-access-reviews-????????.js",
     "gzip": true,
     "limit": "14.0 kB"
+  },
+  {
+    "name": "chunk: admin-agent-risk",
+    "path": "dist/assets/admin-agent-risk-????????.js",
+    "gzip": true,
+    "limit": "8.7 kB"
   },
   {
     "name": "chunk: admin-ai-governance",
@@ -677,6 +713,12 @@
     "path": "dist/assets/registry.module-????????.js",
     "gzip": true,
     "limit": "2.6 kB"
+  },
+  {
+    "name": "chunk: runGraphLayout",
+    "path": "dist/assets/runGraphLayout-????????.js",
+    "gzip": true,
+    "limit": "74.8 kB"
   },
   {
     "name": "chunk: runs",

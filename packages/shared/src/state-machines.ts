@@ -5,7 +5,10 @@
  * Each table's states equal the column's CHECK constraint; a gateway test holds the two equal.
  */
 import { defineMachine, type StateMachine } from "./state-machine.js";
+// ADR-0358 (lane E39): declared beside its contract, listed here so every machine is in one registry
+import { CMDB_SYNC_RUN_MACHINE } from "./cmdb-sync.js";
 import { MCP_ADMISSION_STATES } from "./mcp-admission.js";
+import { WORKFLOW_FRAGMENT_VERSION_MACHINE } from "./workflow-fragment-machine.js";
 import { INCIDENT_STATUSES } from "./accountability.js";
 import { SHADOW_AI_DISPOSITIONS } from "./shadow-ai.js";
 import { ENDPOINT_COMMAND_EXCEPTION_MACHINE } from "./endpoint-command-exceptions.js";
@@ -14,8 +17,11 @@ import { EDR_ISOLATION_MACHINE } from "./edr.js";
 import { CLASSIFIER_VERSION_STATUSES } from "./custom-classifiers.js";
 import { AGENT_NHI_LINK_STATUSES } from "./agent-identity.js";
 import { VENDOR_ACTION_MACHINE, VENDOR_CONTROL_DELEGATED_MACHINE } from "./vendor-agent-control.js";
+import { FAIRNESS_BREACH_REVIEW_STATUSES, FAIRNESS_EVALUATION_STATUSES } from "./fairness-evaluation.js";
 import { CONTAINMENT_MACHINE } from "./rogue-containment.js";
 import { APPROVAL_SLA_MACHINE } from "./workbench.js";
+import { WORKFLOW_MIGRATION_MACHINE, WORKFLOW_TEMPLATE_CANARY_MACHINE } from "./workflow-template-versions.js";
+import { PM_WORK_TRIGGER_MACHINE } from "./pm-trigger-machine.js";
 
 /** `training_jobs.status` (ADR-0065). Same values as `TRAINING_JOB_STATUSES` in @regulait/db. */
 export const TRAINING_JOB_MACHINE = defineMachine({
@@ -925,6 +931,41 @@ export const PIPELINE_RUN_MACHINE = defineMachine({
   },
 });
 
+/** `workflow_schedule_runs.outcome` (ADR-0349 slice 4, lane E30): what one fire time of a workflow schedule came to.
+ * One row per (schedule, fire time), unique, so a fire time starts at most once. A row is inserted `starting` inside
+ * the claim and settled by the governed start in the same call; every other outcome is recorded once, as it is
+ * decided, and never changes. A `starting` row left by a process that died before the start answered stays
+ * `starting`: the fire time is not retried (at most once, ADR-0349). */
+export const WORKFLOW_SCHEDULE_RUN_STATES = ["starting", "started", "reused", "skipped_overlap", "buffered", "skipped_missed", "refused"] as const;
+export type WorkflowScheduleRunState = (typeof WORKFLOW_SCHEDULE_RUN_STATES)[number];
+export const WORKFLOW_SCHEDULE_RUN_MACHINE = defineMachine({
+  id: "workflow_schedule_run",
+  stored: "workflow_schedule_runs.outcome",
+  states: WORKFLOW_SCHEDULE_RUN_STATES,
+  initial: ["starting", "skipped_overlap", "buffered", "skipped_missed"],
+  terminal: ["started", "reused", "skipped_overlap", "buffered", "skipped_missed", "refused"],
+  transitions: {
+    start: {
+      from: ["starting"],
+      to: "started",
+      by: ["system"],
+      summary: "The governed start, run as the schedule's run-as user, created a new workflow instance.",
+    },
+    reuse: {
+      from: ["starting"],
+      to: "reused",
+      by: ["system"],
+      summary: "Under the `use_existing` start conflict policy, the start answered with the instance already open.",
+    },
+    refuse: {
+      from: ["starting"],
+      to: "refused",
+      by: ["system"],
+      summary: "The run-as user can no longer start it, the stored change no longer validates, or the governed start refused.",
+    },
+  },
+});
+
 /** `builder_agents.autonomy_enforcement` (ADR-0180 addendum, 2026-11-21, lane E51). Whether an unmet autonomy floor
  * blocks dispatch for a `delegated` or `autonomous` builder agent. Every agent starts `enforced` (ADR-0180: the strict
  * value is the default, existing agents included). Only an admin relaxes it, with a reason and a step-up; restoring it
@@ -972,6 +1013,55 @@ export const REPORT_DEFINITION_MACHINE = defineMachine({
       to: "archived",
       by: ["admin"],
       summary: "Archive the definition: its schedules are disabled and stop firing, no new report is generated from it, and every run it already generated is kept and stays readable.",
+    },
+  },
+});
+
+/** `fairness_breach_reviews.status` (ADR-0346 decision 8). A breaching run opens one review in the Approvals Queue;
+ * an approver accepts it (time-boxed risk acceptance, at most 90 days) or rejects it; a later passing run
+ * supersedes it. A lapsed acceptance stays `accepted` with its end date in the past: time decides it, not a write. */
+export const FAIRNESS_BREACH_REVIEW_MACHINE = defineMachine({
+  id: "fairness_breach_review",
+  stored: "fairness_breach_reviews.status",
+  states: FAIRNESS_BREACH_REVIEW_STATUSES,
+  initial: ["pending"],
+  terminal: ["rejected", "superseded"],
+  transitions: {
+    accept: {
+      from: ["pending"],
+      to: "accepted",
+      by: ["approver"],
+      summary: "An approver accepted the breach with a reason and an end date; until then the run no longer holds the card.",
+    },
+    reject: {
+      from: ["pending"],
+      to: "rejected",
+      by: ["approver"],
+      summary: "An approver refused to accept the breach; the run keeps holding the card.",
+    },
+    supersede: {
+      from: ["pending", "accepted"],
+      to: "superseded",
+      by: ["system"],
+      summary: "A later run on the card passed, so this breach no longer decides anything.",
+    },
+  },
+});
+
+/** `fairness_evaluations.status` (ADR-0346 decision 1). Archived, never deleted (its runs cite it); final, so the
+ * definition a run executed never changes under it. */
+export const FAIRNESS_EVALUATION_MACHINE = defineMachine({
+  id: "fairness_evaluation",
+  stored: "fairness_evaluations.status",
+  states: FAIRNESS_EVALUATION_STATUSES,
+  initial: ["active"],
+  terminal: ["archived"],
+  transitions: {
+    archive: {
+      from: ["active"],
+      to: "archived",
+      by: ["admin"],
+      summary: "An admin retired the evaluation; its schedule stops and its past runs stay as evidence.",
     },
   },
 });
@@ -1137,6 +1227,8 @@ export const REDTEAM_LIBRARY_MACHINE = defineMachine({
 export const STATE_MACHINES: Readonly<Record<string, StateMachine<string, string>>> = Object.freeze({
   [TRAINING_JOB_MACHINE.def.id]: TRAINING_JOB_MACHINE,
   [MCP_ADMISSION_MACHINE.def.id]: MCP_ADMISSION_MACHINE,
+  // ADR-0341 §9: a sub-process version, read from its approval row
+  [WORKFLOW_FRAGMENT_VERSION_MACHINE.def.id]: WORKFLOW_FRAGMENT_VERSION_MACHINE,
   [INCIDENT_MACHINE.def.id]: INCIDENT_MACHINE,
   [EVAL_RUN_MACHINE.def.id]: EVAL_RUN_MACHINE,
   [CLASSIFIER_VERSION_MACHINE.def.id]: CLASSIFIER_VERSION_MACHINE,
@@ -1174,6 +1266,9 @@ export const STATE_MACHINES: Readonly<Record<string, StateMachine<string, string
   [USE_CASE_MACHINE.def.id]: USE_CASE_MACHINE,
   [APPROVAL_MACHINE.def.id]: APPROVAL_MACHINE,
   [REDTEAM_LIBRARY_MACHINE.def.id]: REDTEAM_LIBRARY_MACHINE,
+  [CMDB_SYNC_RUN_MACHINE.def.id]: CMDB_SYNC_RUN_MACHINE,
+  // ADR-0356 (lane E37)
+  [PM_WORK_TRIGGER_MACHINE.def.id]: PM_WORK_TRIGGER_MACHINE,
   // ADR-0180 addendum (lane E51): an unmet autonomy floor blocks dispatch unless an admin relaxed it
   [AUTONOMY_ENFORCEMENT_MACHINE.def.id]: AUTONOMY_ENFORCEMENT_MACHINE,
   [REPETITIVE_ASK_CLUSTER_MACHINE.def.id]: REPETITIVE_ASK_CLUSTER_MACHINE,
@@ -1183,4 +1278,12 @@ export const STATE_MACHINES: Readonly<Record<string, StateMachine<string, string
   [CONTAINMENT_MACHINE.def.id]: CONTAINMENT_MACHINE,
   // ADR-0342 slice 2: a human task's SLA clock in the approvals queue (ADR-0046 sweep; re-armed by a reschedule)
   [APPROVAL_SLA_MACHINE.def.id]: APPROVAL_SLA_MACHINE,
+  // ADR-0340 slice 3: a governed migration of a running workflow instance, and a canary over new instances
+  [WORKFLOW_MIGRATION_MACHINE.def.id]: WORKFLOW_MIGRATION_MACHINE,
+  [WORKFLOW_TEMPLATE_CANARY_MACHINE.def.id]: WORKFLOW_TEMPLATE_CANARY_MACHINE,
+  // ADR-0349 slice 4 (lane E30): one fire time of a workflow schedule
+  [WORKFLOW_SCHEDULE_RUN_MACHINE.def.id]: WORKFLOW_SCHEDULE_RUN_MACHINE,
+  // ADR-0346 (lane E27): fairness breach reviews and evaluations
+  [FAIRNESS_BREACH_REVIEW_MACHINE.def.id]: FAIRNESS_BREACH_REVIEW_MACHINE,
+  [FAIRNESS_EVALUATION_MACHINE.def.id]: FAIRNESS_EVALUATION_MACHINE,
 } as Record<string, StateMachine<string, string>>);

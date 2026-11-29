@@ -1728,6 +1728,17 @@ export const startInstanceSchema = z.object({
   change: changeDescriptorSchema,
   /** admin-only explicit template pick, bypassing assignment rules */
   templateId: z.string().uuid().optional(),
+  /** ADR-0349 slice 2: the PM tool's key for the work item this change is for (e.g. a Jira or Azure DevOps id).
+   * With it, at most one OPEN instance may exist per template set + target system + work item. Printable, no
+   * leading or trailing space (checked without a regex on caller input, M-074). */
+  workItem: z
+    .string()
+    .min(1)
+    .max(200)
+    .refine((v) => v.trim() === v && [...v].every((c) => c >= " " && c !== "\u007f"), {
+      message: "workItem must be printable text with no leading or trailing space",
+    })
+    .optional(),
 });
 
 export const submitArtifactSchema = z.object({
@@ -2447,6 +2458,8 @@ export const summarizerSelectionSchema = z.enum(["cheapest", "fixed_agent"]);
 export const orgPiiModeSchema = z.enum(["none", "log", "warn", "block"]);
 export const budgetEnforcementSchema = z.enum(["block", "warn_only"]);
 export const approvalQuorumSchema = z.enum(["all", "any"]);
+/** ADR-0349 slice 2: what a start does when an open instance already has its template set + target + work item */
+export const workflowStartConflictPolicySchema = z.enum(["refuse", "use_existing"]);
 export const mfaRequirementSchema = z.enum(["off", "admins", "all"]);
 /** ADR-0174: may people sign in with a local account? 'break_glass_only' keeps
  * the door open only for the designated break-glass admins. */
@@ -2504,6 +2517,14 @@ export const updateOrgSettingsSchema = z
       .max(INTERNATIONAL_PII_CATEGORIES.length)
       .optional(),
     envKeyFallbackEnabled: z.boolean().optional(),
+    /** ADR-0352: the meaning-based tier behind the exact semantic cache. Off by default;
+     * turning it on needs an enabled `text_embedding` embedder (checked server side). */
+    semanticCacheSimilarityEnabled: z.boolean().optional(),
+    semanticCacheSimilarityMin: z.number().min(0.8).max(0.999).optional(),
+    semanticCacheEmbedderId: z.string().uuid().nullable().optional(),
+    /** ADR-0352 slice 3: `buffer` (strict default) or `incremental` windowed release of a
+     * stream under an output-phase block policy; turning it to incremental is audited */
+    streamOutputInspection: z.enum(["buffer", "incremental"]).optional(),
     envFallbackProviders: z
       .array(z.enum(ENV_FALLBACK_MODEL_PROVIDERS))
       .max(ENV_FALLBACK_MODEL_PROVIDERS.length)
@@ -2641,6 +2662,8 @@ export const updateOrgSettingsSchema = z
     /** AER-048 (migration 0130): allow key-authenticated workflow check
      * reports that name no `round` (false = refused 422 round_required). */
     checkReportsAllowUnbound: z.boolean().optional(),
+    /** ADR-0349 slice 2: `use_existing` is the audited, step-up relaxation of the default `refuse` */
+    workflowStartConflictPolicy: workflowStartConflictPolicySchema.optional(),
     // ADR-0022: approver-delegation master switch + persisted default
     // infra-remediation approver (null clears it)
     approvalDelegationEnabled: z.boolean().optional(),
@@ -3781,6 +3804,9 @@ export {
   CONTROL_EVALUATION_STATUSES,
   DEFAULT_COMPLIANCE_PACKS,
   EVIDENCE_COLLECTORS,
+  // ADR-0351 slice 3: the endpoint benchmark collector's closed check list
+  ENDPOINT_BENCHMARK_CHECKS,
+  type EndpointBenchmarkCheck,
   PACK_STATUSES,
   assessPackControl,
   buildPackScorecard,
@@ -5064,6 +5090,10 @@ export * from "./iso-packs.js";
 export * from "./sector-packs.js";
 // ADR-0319 (gap G11): the AIUC-1 ID-only pack
 export * from "./aiuc-packs.js";
+// ADR-0351 slice 2: the EU AI Act deployer-obligation register (pack and lifecycle table)
+export * from "./eu-ai-act-deployer.js";
+// ADR-0351 slice 3: the CIS-style AI coding-agent endpoint benchmark pack
+export * from "./endpoint-benchmark-pack.js";
 // ADR-0243 (P24): the OWASP MCP and LLM Top 10 packs
 export * from "./owasp-packs.js";
 export * from "./agent-risk-proofs.js";
@@ -5123,6 +5153,7 @@ export * from "./shadow-catalog-v2.js";
 export * from "./shadow-catalog-v3.js";
 export * from "./repo-manifests.js";
 export * from "./repo-analysis.js";
+export * from "./agent-config-audit.js";
 // ADR-0195 SD0: shadow-AI active discovery (sources, credentials, runs, evidence kinds)
 export * from "./discovery/index.js";
 // ADR-0337 (lane E18): the SaaS entitlement graph vocabulary (batch shape and checks, the frozen scope classifier)
@@ -5139,6 +5170,8 @@ export * from "./project-archive-rename.js";
 export * from "./library-lifecycle.js";
 // ADR-0220: trained runtime detectors (PII recogniser, injection classifier, harm model) behind the external-scorer contract
 export * from "./trained-detectors.js";
+// ADR-0352: the meaning-based cache tier (pure half)
+export * from "./semantic-cache-similarity.js";
 // ADR-0237: native adapters for third-party guardrail providers (OpenAI Moderation, Azure AI Content Safety, Lakera Guard)
 export * from "./guardrail-vendor-adapters.js";
 // ADR-0224 (P13 c): privacy operations — records of processing, data-subject requests, the processing limit
@@ -5159,12 +5192,16 @@ export * from "./fairness.js";
 // ADR-0348: declared lifecycle state machines (one transition table each; agents read `describe`)
 export * from "./state-machine.js";
 export * from "./state-machines.js";
+export * from "./workflow-fragment-machine.js";
+// ADR-0340 slice 3: the workflow migration and template canary lifecycles
+export * from "./workflow-template-versions.js";
 export * from "./pipeline-steps.js";
 export * from "./kill-switch-guard.js";
 export * from "./vendor-agent-control.js";
 // ADR-0366: rogue-agent containment signals, the decision and the lifecycle (pure)
 export * from "./rogue-containment.js";
 export * from "./robots.js";
+export * from "./pm-trigger-machine.js";
 export * from "./robots-run.js";
 // ADR-0261 (P37): third-party security telemetry ingest — the DefenseClaw JSONL parser and mapping (pure)
 export * from "./third-party-ingest/index.js";
@@ -5193,8 +5230,12 @@ export * from "./endpoint-actions.js";
 // ADR-0358 (lane E39): AI adoption analytics — the shared contract (pure)
 export * from "./adoption-analytics.js";
 
+// ADR-0358 (lane E39): CMDB sync — the shared contract (pure)
+export * from "./cmdb-sync.js";
+
 // ADR-0341: RFC 6902 patches for diff views
 export { jsonPatch, type JsonPatchOperation } from "./json-patch.js";
+export * from "./workflow-status.js";
 // ADR-0357: governance configuration as code (the document schema and the dry-run plan)
 export * from "./governance-config.js";
 // ADR-0357 §4: tighten-only policy inheritance (the declared merge table)

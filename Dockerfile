@@ -59,8 +59,11 @@ COPY apps ./apps
 # tests) stays in the build context, because every workspace install must resolve it (a context without it fails
 # with ERR_PNPM_WORKSPACE_PKG_NOT_FOUND), and is deleted here, after the production install, so it never reaches the
 # runtime image. Engine images take only `pnpm deploy --prod` of their own package and never contain it.
-RUN NODE_OPTIONS=--max-old-space-size=3072 pnpm install --frozen-lockfile \
- && NODE_OPTIONS=--max-old-space-size=3072 pnpm -r build \
+#
+# The gateway type-check needs about 5 GB, so the build stage gets the same 6 GB heap the CI jobs that build the
+# gateway use (055f7fe6). Build stage only; the runtime image's heap is set where it runs.
+RUN NODE_OPTIONS=--max-old-space-size=6144 pnpm install --frozen-lockfile \
+ && NODE_OPTIONS=--max-old-space-size=6144 pnpm -r build \
  && rm -rf node_modules apps/*/node_modules packages/*/node_modules \
  && pnpm install --frozen-lockfile --prod --offline --filter "@regulait/gateway..." \
  && rm -rf packages/mcp-vuln-fixtures
@@ -74,8 +77,10 @@ LABEL org.regulait.build-stage="runtime (production dependencies only)"
 # then drop what apt and dpkg wrote with wall-clock content (the lists, their logs and ldconfig's
 # aux-cache), so the layer stays byte-reproducible (ADR-0187 addendum 2026-10-21: build and rebuild
 # must match). Remove this when a rebuilt base digest already carries the fix.
+# CVE-2026-124851 (libzstd1, HIGH, 2026-11-25): the same treatment. Neither the pinned base digest nor the
+# newest published one ships the fix; trixie-security has 1.5.7+dfsg-1+deb13u1. Remove with the zlib1g pin.
 RUN apt-get update \
- && apt-get install -y --only-upgrade --no-install-recommends zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
+ && apt-get install -y --only-upgrade --no-install-recommends zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 libzstd1=1.5.7+dfsg-1+deb13u1 \
  && rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 
 # ADR-0184: the runtime runs only `node` and `sh` (docker-start.sh), never a

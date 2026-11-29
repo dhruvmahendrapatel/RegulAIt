@@ -698,6 +698,11 @@ describe("every sweep is registered", () => {
         // is no second adjudication. Driven end-to-end in
         // mcp-admission-rescan.test.ts; this list pins its registration.
         SCHEDULER_JOB_NAMES.mcpAdmissionRescan,
+        // ADR-0356 PR 2: writes PM-triggered workflows' progress back to their work items, each once; the backstop for
+        // transitions no route reports. Driven end-to-end in pm-write-back.test.ts; this list pins its registration.
+        SCHEDULER_JOB_NAMES.pmWriteBackSweep,
+        // ADR-0356 PR 3: reads Atlassian Rovo/MCP audit events as read-only evidence. Driven in pm-audit-ingest.test.ts.
+        SCHEDULER_JOB_NAMES.pmAuditIngestSweep,
         // ADR-0126's ACTIVE half: probes every registered upstream — broken ones
         // first — and feeds the result to the breaker, so a dead server is
         // refused before a user finds it and a recovered one resumes without
@@ -832,6 +837,9 @@ describe("every sweep is registered", () => {
         // ADR-0302: third-party ingest evidence past the audit floor; driven end to end in
         // zz-adr0302-evidence-retention.test.ts (with no floor configured it deletes nothing)
         SCHEDULER_JOB_NAMES.thirdPartyEvidenceRetentionSweep,
+        // ADR-0349 slice 4 (lane E30): starts due workflow schedules as their creators; driven end to end in
+        // zz-adr0349-schedules.test.ts (with no schedule it starts nothing)
+        SCHEDULER_JOB_NAMES.workflowSchedules,
         // ADR-0360 slice 2 (lane E41): EDR signal sync, and isolation polling with the webhook replay-table prune
         SCHEDULER_JOB_NAMES.edrSync,
         SCHEDULER_JOB_NAMES.edrIsolationPoll,
@@ -851,6 +859,9 @@ describe("every sweep is registered", () => {
         // ADR-0345 slice 2a (lane E26): runs the due agent-risk proofs and records their evidence; driven end to end
         // in zz-adr0345-proof-runner.test.ts
         AGENT_RISK_PROOF_JOB_NAME,
+        // ADR-0358 (lane E39): pushes the AI asset inventory to enabled CMDB connectors; driven end to end in
+        // zz-adr0358-cmdb-sync.test.ts (with no connector enabled it sends nothing)
+        SCHEDULER_JOB_NAMES.cmdbSyncSweep,
         // ADR-0364 S3 (lane E45): ends robot runs no gateway still holds; driven in zz-adr0364-robots-s3.test.ts
         ROBOT_RUN_STALE_SWEEP_JOB_NAME,
         // ADR-0361: AI SaaS compliance-export reads (nothing while the org policy is off, the default) and their
@@ -860,6 +871,10 @@ describe("every sweep is registered", () => {
         // ADR-0338 slice 1c (lane E19): expires delegated control sign-ins and destroys what they held; driven in
         // zz-adr0338-1c-delegated.test.ts
         VENDOR_CONTROL_DELEGATED_EXPIRY_JOB_NAME,
+        // ADR-0365 slice 2 (lane E46): the context graph's hourly incremental and daily full sync; driven end to end in
+        // zz-adr0365-context-graph-sync.test.ts (with no source bound it does nothing)
+        SCHEDULER_JOB_NAMES.contextGraphSync,
+        SCHEDULER_JOB_NAMES.contextGraphFullSync,
       ].sort(),
     );
     const discovery = registry.get(SCHEDULER_JOB_NAMES.discoveryScanSweep)!;

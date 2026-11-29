@@ -4,11 +4,11 @@
  * define:
  *
  *  - `gen_ai.*`, `mcp.*` and every other non-`regulait.*` key: an `ATTR_*`
- *    export of `@opentelemetry/semantic-conventions/incubating` (1.43.0, pinned
+ *    export of `@opentelemetry/semantic-conventions/incubating` (1.45.0, pinned
  *    exactly in the lockfile). This module IS the oracle — not a copy of it.
  *  - event names: an `EVENT_*` export of the same module.
  *  - OpenInference keys (profile `openinference` only): a value exported by
- *    `@arizeai/openinference-semantic-conventions` (2.14.0), where a flattened
+ *    `@arizeai/openinference-semantic-conventions` (2.18.0), where a flattened
  *    list key (`llm.input_messages.0.message.role`) must be a known prefix,
  *    an index, and a known suffix.
  *  - `regulait.*`: ours, namespaced, and allowed.
@@ -17,9 +17,9 @@
  * keeps "conversation compacted" out of `gen_ai.*` until the convention
  * publishes it.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as semconv from "@opentelemetry/semantic-conventions/incubating";
 import * as oiConventions from "@arizeai/openinference-semantic-conventions";
@@ -32,6 +32,26 @@ import {
   type TraceExportProfile,
   type TraceRecord,
 } from "./tracing.js";
+
+/**
+ * The installed version of a package, read from its own package.json. Neither
+ * package exports its package.json, and the entry moved from `build/` to
+ * `dist/` in semconv 1.44, so walk up from the resolved entry to the first
+ * package.json that names the package instead of assuming a directory layout.
+ */
+function installedVersion(name: string): string {
+  let dir = dirname(createRequire(import.meta.url).resolve(name));
+  for (;;) {
+    const file = join(dir, "package.json");
+    if (existsSync(file)) {
+      const pkg = JSON.parse(readFileSync(file, "utf8")) as { name?: string; version?: string };
+      if (pkg.name === name && pkg.version) return pkg.version;
+    }
+    const up = dirname(dir);
+    if (up === dir) throw new Error(`no package.json found for ${name}`);
+    dir = up;
+  }
+}
 
 const exported = (prefix: string) =>
   new Set(
@@ -155,10 +175,10 @@ function collect(profile: TraceExportProfile) {
 
 describe("OTLP conformance against the pinned conventions", () => {
   it("the oracle is the pinned module, and it is the version we pinned", () => {
-    // the package does not export its package.json, so read it beside its entry
-    const entry = createRequire(import.meta.url).resolve("@opentelemetry/semantic-conventions");
-    const pkg = JSON.parse(readFileSync(join(entry.slice(0, entry.lastIndexOf("/build/")), "package.json"), "utf8"));
-    expect(pkg.version).toBe(TRACE_STANDARDS_PINS.otelSemanticConventions);
+    expect(installedVersion("@opentelemetry/semantic-conventions")).toBe(TRACE_STANDARDS_PINS.otelSemanticConventions);
+    expect(installedVersion("@arizeai/openinference-semantic-conventions")).toBe(
+      TRACE_STANDARDS_PINS.openInferenceSemanticConventions,
+    );
     expect(SEMCONV_ATTRS.has("gen_ai.provider.name")).toBe(true);
     expect(SEMCONV_EVENTS.has("gen_ai.evaluation.result")).toBe(true);
   });
@@ -204,8 +224,7 @@ describe("OTLP conformance against the pinned conventions", () => {
    */
   for (const profile of ["otel_genai", "openinference"] as const) {
     it(`${profile}: every exported ResourceSpans and ScopeSpans carries the pinned schemaUrl`, () => {
-      const entry = createRequire(import.meta.url).resolve("@opentelemetry/semantic-conventions");
-      const installed = JSON.parse(readFileSync(join(entry.slice(0, entry.lastIndexOf("/build/")), "package.json"), "utf8")).version;
+      const installed = installedVersion("@opentelemetry/semantic-conventions");
       expect(OTEL_SCHEMA_URL).toBe(`https://opentelemetry.io/schemas/${installed}`);
       const { body } = buildOtlpPayload({
         serviceName: "svc",
