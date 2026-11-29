@@ -122,8 +122,8 @@ import {
 } from "./mcp-admission.js";
 import { definitionPinRefusal, recordDefinitionPins } from "./mcp-definition-pins.js";
 import { highRiskRefusal, recordRiskClassification } from "./mcp-high-risk.js";
-import { prepareSapWrite, readSapOutcome, recordSapOutcome, recordSapRefusal, sapWriteRefusal, type SapCallFacts, type SapWritePreparation } from "./mcp-sap-business.js";
-import { sapStoredToolKind, serverSystemClass } from "./sap-tool-kind.js";
+import { dropSapReadConfirmation, prepareSapWrite, readSapOutcome, recordSapOutcome, recordSapRefusal, sapWriteRefusal, settleSapOutcome, type SapCallFacts, type SapWritePreparation } from "./mcp-sap-business.js";
+import { sapConfirmedReads, sapEffectiveToolKind, sapStoredToolKind, sapToolDefinitionDigest, serverSystemClass } from "./sap-tool-kind.js";
 import { loadEntitlements } from "./entitlements.js";
 // ADR-0185 G3 — the non-tool MCP methods
 import {
@@ -1053,9 +1053,10 @@ async function executeGovernedToolCallInner(
       kind = toolKind(found);
     }
     // ADR-0230 A2 (review #798): on an SAP business server a tool's kind is NOT taken from the upstream's own
-    // `readOnlyHint`. Every tool is a write, so the approval rule, the write-only rate limit and the project
-    // requirement cannot be skipped by a manifest that annotates a posting tool as read-only.
-    if (serverRow.systemClass === "sap_business") kind = "write";
+    // `readOnlyHint`. Every tool is a write unless an admin confirmed it on the server's read allow-list, so the
+    // approval rule, the write-only rate limit and the project requirement cannot be skipped by a manifest that
+    // annotates a posting tool as read-only.
+    if (serverRow.systemClass === "sap_business") kind = await sapEffectiveToolKind(db, serverId, toolName, serverRow.systemClass, "write");
 
     // ADR-0246 addendum: a high-risk (offensive) server needs its policy template and an authorised target, and
     // every call's arguments are audited, redacted; refused here before the kernel decision and any tool call
@@ -1833,7 +1834,11 @@ async function executeGovernedToolCallInner(
     // figure. Denied calls and upstream failures still bill nothing.
     // ADR-0188 S4: stamped with the acting agent; settled along its chain in the same transaction
     // ADR-0230 A3: an SAP business call's outcome (document number, replay, SAP error code), from the raw result
-    const sapOutcome = sapFacts ? readSapOutcome(sapFacts, content) : null;
+    // code review #882: a `replayed: true` is honoured (charged 0) only when the stored key's claim records an earlier
+    // run that did the work; otherwise it is charged and recorded as an unverified replay
+    const sapOutcome = sapFacts
+      ? await settleSapOutcome(db, { userId, serverId, toolError: (content as { isError?: unknown }).isError === true }, readSapOutcome(sapFacts, content))
+      : null;
     // ADR-0313: a paid call bills what it settles at (the upstream-reported charge, never above its hold, else the
     // quoted price) instead of the flat list price. ADR-0230 A3: an idempotent replay returned an earlier result and
     // did no new work, so it is recorded, not charged (a paid hold on a replay settles at zero)
@@ -2366,19 +2371,29 @@ export async function syncUpstreamTools(
     // security review #798: on an SAP business server every stored kind is 'write', whatever the hint says
     // code review #798: FOR SHARE, so a sync waits for a mark in progress instead of storing hint kinds after it
     const systemClass = await serverSystemClass(tx, serverId, { lock: true });
+    // ADR-0230 (review #798): a confirmed read stays a read only while the server serves the definition the admin
+    // confirmed; another description or input schema drops the confirmation in this transaction, audited
+    const confirmed = systemClass === "sap_business" ? await sapConfirmedReads(tx, serverId) : new Map<string, string>();
     for (const tool of returned) {
+      let confirmedRead = false;
+      const digest = confirmed.get(tool.name);
+      if (digest !== undefined) {
+        confirmedRead = digest === sapToolDefinitionDigest({ description: tool.description, inputSchema: tool.inputSchema });
+        if (!confirmedRead) await dropSapReadConfirmation(tx, serverId, tool.name, trigger);
+      }
+      const storedKind = sapStoredToolKind(systemClass, toolKind(tool), confirmedRead);
       await tx
         .insert(mcpTools)
         .values({
           serverId,
           name: tool.name,
-          kind: sapStoredToolKind(systemClass, toolKind(tool)),
+          kind: storedKind,
           description: tool.description ?? null,
           inputSchema: tool.inputSchema,
         })
         .onConflictDoUpdate({
           target: [mcpTools.serverId, mcpTools.name],
-          set: { kind: sapStoredToolKind(systemClass, toolKind(tool)), description: tool.description ?? null, inputSchema: tool.inputSchema },
+          set: { kind: storedKind, description: tool.description ?? null, inputSchema: tool.inputSchema },
         });
     }
     if (onStored) await onStored(tx, returned);

@@ -517,7 +517,7 @@ import { registerMcpToolSyncRoutes } from "./mcp-tool-sync.js";
 import { registerMcpDefinitionPinRoutes } from "./mcp-definition-pins.js";
 import { registerAgentRiskProofRoutes } from "./agent-risk-proof-routes.js";
 import { registerMcpHighRiskRoutes } from "./mcp-high-risk.js";
-import { registerMcpSapBusinessRoutes } from "./mcp-sap-business.js";
+import { registerMcpSapBusinessRoutes, sapBusinessHint } from "./mcp-sap-business.js";
 import { sapStoredToolKind, serverSystemClass } from "./sap-tool-kind.js";
 // ADR-0101 — federated MCP registries. Admin-only through the default gate;
 // a sync writes only the catalogue and an import is an explicit operator act.
@@ -2405,7 +2405,9 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
       }
       return created;
     });
-    return reply.status(201).send(mcpServerView(row));
+    // ADR-0230 (security review #798): a server whose name or URL looks like SAP is told it is not marked SAP business
+    const sapHint = sapBusinessHint({ name: row.name, url: row.url, systemClass: row.systemClass ?? null });
+    return reply.status(201).send({ ...mcpServerView(row), ...(sapHint ? { sapBusinessHint: sapHint } : {}) });
   });
 
   /** ADR-0043: update an MCP server's destination / private-range posture.

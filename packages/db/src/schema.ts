@@ -1336,6 +1336,26 @@ export const mcpTools = pgTable(
 );
 
 /**
+ * ADR-0230 (review #798, the pending `sap_business_read_tools` migration) — THE ADMIN-CONFIRMED READ ALLOW-LIST of an
+ * SAP business server. On a marked server every tool is a write (sap-tool-kind.ts) unless an admin confirmed it here,
+ * behind a settings_relax step-up. One row per confirmed tool; the server is the tool's (joined, never copied). Marking
+ * a server clears its rows, so a fresh mark starts with every tool a write.
+ */
+export const sapBusinessReadTools = pgTable("sap_business_read_tools", {
+  toolId: uuid("tool_id")
+    .primaryKey()
+    .references(() => mcpTools.id, { onDelete: "cascade" }),
+  /** POINT-IN-TIME SNAPSHOT (deliberate ADR-0200 exception): sha256 of the canonical {description, inputSchema} the
+   * admin confirmed. A manifest sync that serves another definition drops the row, so the tool is a write again. */
+  definitionDigest: text("definition_digest").notNull(),
+  confirmedByUserId: uuid("confirmed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check("sap_business_read_tools_digest_check", sql`${t.definitionDigest} ~ '^[0-9a-f]{64}$'`),
+  index("sap_business_read_tools_confirmed_by_idx").on(t.confirmedByUserId),
+]);
+
+/**
  * ADR-0246 (the pending `mcp_definition_pins` migration) — MCP DEFINITION PINNING (rug-pull detection). One row per tool, prompt, resource or
  * resource template a server has served since its admission baseline, keyed by (server, kind, name). A tool's
  * name is its name; a resource's is its URI; a template's is its URI template.
