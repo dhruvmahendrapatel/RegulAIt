@@ -132,8 +132,8 @@ test.describe("ADR-0363: sensitivity labels", () => {
     await su.expectResentOnce();
     expect(su.attempts[1]!.body).toEqual({ protectedAction: "redact" });
 
-    await expect(page.getByRole("button", { name: "Remove the mapping of Finance" })).toBeDisabled();
-    await page.getByRole("button", { name: "Remove the mapping of Public" }).click();
+    await expect(page.getByRole("button", { name: "Remove mapping of Finance" })).toBeDisabled();
+    await page.getByRole("button", { name: "Remove mapping of Public" }).click();
     await page.getByRole("dialog", { name: "Remove the mapping of Public?" }).getByRole("button", { name: "Remove mapping" }).click();
     await expect.poll(() => state.deletes).toEqual([PUB]);
   });

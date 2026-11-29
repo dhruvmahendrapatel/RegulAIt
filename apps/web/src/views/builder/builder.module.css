@@ -284,6 +284,7 @@
   gap: var(--s3);
 }
 .agentCard {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--s2);
@@ -297,9 +298,22 @@
   border-color: var(--rg-line-strong);
   box-shadow: var(--rg-shadow-md);
 }
-.agentCard:focus-visible {
+.agentCard:has(.agentLink:focus-visible) {
   outline: 2px solid var(--rg-signal-ring);
   outline-offset: 2px;
+}
+/* the card's one link sits on the agent's name; its ::after covers the card, so a click anywhere opens the agent */
+.agentLink {
+  color: inherit;
+  text-decoration: none;
+}
+.agentLink:focus-visible {
+  outline: none;
+}
+.agentLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 .agentHead {
   display: flex;
