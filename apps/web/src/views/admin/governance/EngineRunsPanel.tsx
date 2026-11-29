@@ -119,6 +119,8 @@ export function EngineRunsPanel(props: { surface: EngineSurface }) {
   const enabledEngines = agentEngines.filter((e) => e.enabled);
   const offEngines = agentEngines.filter((e) => !e.enabled);
   const engineById = new Map((engines.data?.engines ?? []).map((e) => [e.id, e]));
+  /** the engine cell's text: the engine's display name and the version that ran */
+  const engineLabel = (r: { engineId: string; engineVersion: string }) => `${engineById.get(r.engineId)?.displayName ?? r.engineId} ${r.engineVersion}`;
   const agentName = new Map((agents.data?.agents ?? []).map((x) => [x.id, x.name]));
   const projectName = new Map((projects.data?.projects ?? []).map((p) => [p.id, p.name]));
   const problem = runFormProblem(form);
@@ -267,10 +269,11 @@ export function EngineRunsPanel(props: { surface: EngineSurface }) {
           onRows={onRunRows}
           rowKey={(r) => r.id}
           onRowClick={(r) => setSelectedRun(r.id)}
-          rowLabel={(r) => `Engine run ${r.engineId}, ${r.status.replaceAll("_", " ")}, id ${r.id}`}
+          // starts with the engine cell's visible text (WCAG 2.5.3), then the status and the run id
+          rowLabel={(r) => `${engineLabel(r)}, ${r.status.replaceAll("_", " ")}, engine run ${r.id}`}
           empty={<EmptyState title="No engine runs yet" body="Start one above once an engine is enabled." />}
           columns={[
-            { key: "engine", header: "Engine", main: true, sortable: true, render: (r) => `${engineById.get(r.engineId)?.displayName ?? r.engineId} ${r.engineVersion}` },
+            { key: "engine", header: "Engine", main: true, sortable: true, render: (r) => engineLabel(r) },
             { key: "status", header: "Status", main: true, sortable: true, required: "Status is always shown", render: (r) => <EngineRunStatusBadge status={r.status} /> },
             {
               key: "verdict",
