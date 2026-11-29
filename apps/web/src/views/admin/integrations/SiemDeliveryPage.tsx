@@ -175,7 +175,7 @@ export default function SiemDeliveryPage() {
                         </Button>
                       }
                       rest={
-                        <Button size="sm" variant="ghost" aria-label={`Rotate the secret of ${d.name}`} disabled={why.rotate !== null || act.busy} title={why.rotate ?? undefined} onClick={() => setRotateFor(d)}>
+                        <Button size="sm" variant="ghost" aria-label={`Rotate secret of ${d.name}`} disabled={why.rotate !== null || act.busy} title={why.rotate ?? undefined} onClick={() => setRotateFor(d)}>
                           Rotate secret
                         </Button>
                       }

@@ -640,9 +640,9 @@ test("FS-18 and D5: the dependency graph is a group of buttons, names each band 
   await expect(graphGroup).toBeVisible();
   await expect(page.getByRole("img", { name: /AI dependency/ })).toHaveCount(0);
   // the propagated band is written in the node, not carried by the outline colour alone
-  const model = graphGroup.getByRole("button", { name: "mock-balanced, propagated risk high" });
+  const model = graphGroup.getByRole("button", { name: /^mock-balanced, (.+, )?propagated risk high$/ });
   await expect(model).toContainText("model · high");
-  await expect(graphGroup.getByRole("button", { name: "Acme Model Services, propagated risk high" })).toContainText("high");
+  await expect(graphGroup.getByRole("button", { name: /^Acme Model Services, (.+, )?propagated risk high$/ })).toContainText("high");
   await model.focus();
   await page.keyboard.press("Space");
   await expect(page.getByText("Propagation path")).toBeVisible();

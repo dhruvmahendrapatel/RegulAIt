@@ -218,8 +218,9 @@ test.describe("ADR-0172: the model portal", () => {
     await expect(snippet).toContainText('import OpenAI from "openai"');
 
     // copy puts exactly the visible sample on the clipboard
-    await page.getByRole("button", { name: "Copy TypeScript sample" }).click();
-    await expect(page.getByRole("button", { name: "Copy TypeScript sample" })).toHaveText("Copied");
+    await page.getByRole("button", { name: "Copy TypeScript sample", exact: true }).click();
+    // the button's name follows its visible text (WCAG 2.5.3)
+    await expect(page.getByRole("button", { name: "Copied TypeScript sample", exact: true })).toHaveText("Copied");
     const copied = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? "");
     expect(copied).toBe(await snippet.textContent());
     expect(copied).toContain("process.env.REGULAIT_API_KEY");

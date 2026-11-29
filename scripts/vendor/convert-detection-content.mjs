@@ -132,8 +132,17 @@ manifest('agt-mcp-heuristics','agt',heuristics.length,omittedAgt);
 //     match exactly; an unbounded rule falls back to one RE2 scan of the text when it has a hit.
 // The program layout is re2js's; the derivation is pinned to the exact version that defines it.
 const re2jsPackage = JSON.parse(readFileSync(path.join(path.dirname(createRequire(path.join(root, 'packages/shared/package.json')).resolve('re2js')), '..', 'package.json'), 'utf8'));
-if (re2jsPackage.version !== '2.8.8') throw Error(`Scan plans are derived from the re2js 2.8.8 program layout; review it for ${re2jsPackage.version}`);
-const OP = { ALT: 1, ALT_MATCH: 2, CAPTURE: 3, EMPTY_WIDTH: 4, FAIL: 5, MATCH: 6, NOP: 7, RUNE: 8, RUNE1: 9, RUNE_ANY: 10, RUNE_ANY_NOT_NL: 11 };
+if (re2jsPackage.version !== '2.10.0') throw Error(`Scan plans are derived from the re2js 2.10.0 program layout; review it for ${re2jsPackage.version}`);
+// 2.10.0 layout: opcodes 1-11 as in 2.8.8, plus LB_WRITE (12) and LB_CHECK (13) for lookbehind, and the program fields
+// inst, start, numCap, lbStarts, numLb, lbInst. Lookbehind is opt-in (RE2JS.LOOKBEHINDS); rules never enable it, and a lookbehind program would get no scan plan.
+const OP = { ALT: 1, ALT_MATCH: 2, CAPTURE: 3, EMPTY_WIDTH: 4, FAIL: 5, MATCH: 6, NOP: 7, RUNE: 8, RUNE1: 9, RUNE_ANY: 10, RUNE_ANY_NOT_NL: 11, LB_WRITE: 12, LB_CHECK: 13 };
+{ // Fail loudly if the layout this derivation reads is not the pinned one (fields and opcode numbering).
+  const probe = RE2JS.compile('(x)(?<=a)b|c+', RE2JS.LOOKBEHINDS).re2().prog;
+  const fields = Object.keys(probe).sort().join(',');
+  if (fields !== 'inst,lbInst,lbStarts,numCap,numLb,start') throw Error(`re2js program fields changed: ${fields}`);
+  const ops = new Set(probe.inst.map((i) => i.op));
+  for (const op of [OP.ALT, OP.CAPTURE, OP.FAIL, OP.MATCH, OP.RUNE1, OP.LB_WRITE, OP.LB_CHECK]) if (!ops.has(op)) throw Error(`re2js opcode ${op} missing from a probe program; the opcode numbering changed`);
+}
 const PREFILTER_POSITIONS = 24, MAX_RUNE = 0x10ffff;
 function runeRanges(inst) {
   if (inst.op === OP.RUNE_ANY) return [[0, MAX_RUNE]];
@@ -192,6 +201,7 @@ function scanPlan(pattern, caseInsensitive) {
     else if (i.op === OP.CAPTURE || i.op === OP.EMPTY_WIDTH || i.op === OP.NOP) value = longest(i.out);
     else if (i.op === OP.MATCH) value = 0;
     else if (i.op === OP.FAIL) value = -Infinity;
+    else if (i.op === OP.LB_WRITE || i.op === OP.LB_CHECK) value = Infinity; // lookbehind: unbounded, so never a window
     else value = (runeRanges(i).some(([, hi]) => hi > 0xffff) ? 2 : 1) + longest(i.out);
     active.delete(pc); memo.set(pc, value); return value;
   };

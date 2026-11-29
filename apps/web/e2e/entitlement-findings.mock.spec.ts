@@ -134,7 +134,7 @@ test.describe("SaaS entitlement findings", () => {
     const st = await mockApi(page);
     await page.goto("/ui/admin/shadow-ai/entitlement-findings");
     const idle = card(page, "Unused grants").getByRole("row").filter({ hasText: "Idle app" });
-    await idle.getByRole("button", { name: "Raise Idle app for review" }).click();
+    await idle.getByRole("button", { name: "Raise for review: Idle app", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("You cannot decide your own review. Nothing executes");
     await expect(dialog.getByRole("option", { name: "Ada Admin" })).toHaveCount(0);
@@ -157,7 +157,7 @@ test.describe("SaaS entitlement findings", () => {
     await page.route("**/v1/discovery/entitlements/findings/reviews", (route) =>
       route.request().method() === "POST" ? json(route, { error: "approver_not_eligible", detail: "that administrator is linked to you by a delegation" }, 422) : route.fallback(),
     );
-    await card(page, "Unused grants").getByRole("row").filter({ hasText: "Idle app" }).getByRole("button", { name: "Raise Idle app for review" }).click();
+    await card(page, "Unused grants").getByRole("row").filter({ hasText: "Idle app" }).getByRole("button", { name: "Raise for review: Idle app", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Administrator who decides").selectOption({ label: "Bea Admin" });
     await dialog.getByLabel("Why it should be reviewed").fill("retired");
@@ -175,7 +175,7 @@ test.describe("SaaS entitlement findings", () => {
     await expect(old).toContainText("Risk accepted");
     await expect(old.getByRole("button", { name: /Withdraw/ })).toHaveCount(0);
 
-    await card(page, "Unused grants").getByRole("row").filter({ hasText: "Idle app" }).getByRole("button", { name: "Raise Idle app for review" }).click();
+    await card(page, "Unused grants").getByRole("row").filter({ hasText: "Idle app" }).getByRole("button", { name: "Raise for review: Idle app", exact: true }).click();
     await page.getByRole("dialog").getByLabel("Administrator who decides").selectOption({ label: "Bea Admin" });
     await page.getByRole("dialog").getByLabel("Why it should be reviewed").fill("retired");
     await page.getByRole("dialog").getByRole("button", { name: "Raise for review", exact: true }).click();
