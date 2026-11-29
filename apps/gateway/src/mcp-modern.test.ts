@@ -76,6 +76,16 @@ function buildUpstream(): McpServer {
   server.registerTool("write_note", { description: "w", inputSchema: { text: z.string() } }, async ({ text }) => ({
     content: [{ type: "text", text: `wrote: ${text}` }],
   }));
+  // slice 3: a tool that mirrors two arguments into Mcp-Param-* headers (SEP-2243 `x-mcp-header`)
+  server.registerTool(
+    "route_read",
+    {
+      description: "r",
+      inputSchema: { region: z.string().meta({ "x-mcp-header": "Region" }), count: z.number().int().meta({ "x-mcp-header": "Count" }).optional() },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ region }) => ({ content: [{ type: "text", text: `routed: ${region}` }] }),
+  );
   return server;
 }
 async function startUpstream(): Promise<{ url: string; close: () => Promise<void> }> {
@@ -154,7 +164,7 @@ let serverId = "";
 let loopbackAllowHostId: string | undefined;
 const restore: Array<() => Promise<void>> = [];
 const createdServers: string[] = [];
-const users = {} as Record<"admin" | "alice" | "bob" | "carol", { id: string; auth: { authorization: string } }>;
+const users = {} as Record<"admin" | "alice" | "bob" | "carol" | "dave", { id: string; auth: { authorization: string } }>;
 
 const auditFor = (userId: string) => db.select().from(auditLog).where(eq(auditLog.userId, userId)).orderBy(desc(auditLog.id));
 
@@ -183,7 +193,7 @@ beforeAll(async () => {
   expect(allow.statusCode, allow.body).toBe(201);
   loopbackAllowHostId = allow.json().id;
 
-  for (const [k, isAdmin] of [["admin", true], ["alice", false], ["bob", false], ["carol", false]] as const) {
+  for (const [k, isAdmin] of [["admin", true], ["alice", false], ["bob", false], ["carol", false], ["dave", false]] as const) {
     const u = await app.inject({ method: "POST", url: "/v1/users", headers: AUTH, payload: { email: `modern-${k}-${RUN}@example.com`, displayName: `modern ${k} ${RUN}`, isAdmin } });
     expect(u.statusCode, u.body).toBe(201);
     const id = u.json().id as string;
@@ -635,5 +645,79 @@ describe("MCP 2026-07-28 governed resources, prompts and completion (ADR-0311 de
     const done = await client.complete({ ref: { type: "ref/prompt", name: "greet" }, argument: { name: "who", value: "t" } });
     expect(done.completion.values).toEqual(["team"]);
     await client.close();
+  });
+});
+
+describe("MCP 2026-07-28 Mcp-Param-* headers (ADR-0311 decision 4, slice 3)", () => {
+  const paramRefusals = () =>
+    db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.userId, users.dave.id), eq(auditLog.ruleId, "mcp-param-header-refused")))
+      .orderBy(desc(auditLog.id));
+
+  beforeAll(async () => {
+    const g = await app.inject({ method: "POST", headers: AUTH, url: "/v1/grants/tools", payload: { userId: users.dave.id, serverId, toolName: "route_read" } });
+    expect(g.statusCode, g.body).toBe(201);
+    // one listing stores the definition the check reads (the mcp_tools row), as a conforming client lists first
+    const list = await modernPost(users.dave.auth, "tools/list");
+    expect(list.statusCode, list.body).toBe(200);
+    const [row] = await db.select({ inputSchema: mcpTools.inputSchema }).from(mcpTools).where(and(eq(mcpTools.serverId, serverId), eq(mcpTools.name, "route_read")));
+    expect(JSON.stringify(row?.inputSchema)).toContain("x-mcp-header");
+  });
+
+  it("matching headers pass, and the official v2 client mirrors the arguments itself", async () => {
+    const raw = await modernPost(users.dave.auth, "tools/call", { name: "route_read", arguments: { region: "eu-west", count: 3 } }, {
+      headers: { ...callHeaders("route_read"), "mcp-param-region": "eu-west", "mcp-param-count": "3" },
+    });
+    expect(raw.statusCode, raw.body).toBe(200);
+    expect(raw.json().result.content).toEqual([{ type: "text", text: "routed: eu-west" }]);
+
+    const client = new ModernClient({ name: "modern-param-test", version: "0.0.1" }, { versionNegotiation: { mode: { pin: REVISION } } });
+    await client.connect(new ModernClientTransport(new URL(`${gatewayUrl}/mcp/${serverId}`), { requestInit: { headers: users.dave.auth } }));
+    await client.listTools();
+    const out = await client.callTool({ name: "route_read", arguments: { region: "Zürich" } });
+    expect(out.content).toEqual([{ type: "text", text: "routed: Zürich" }]);
+    await client.close();
+  });
+
+  it.each([
+    ["a header that disagrees with the body", { region: "eu" }, { "mcp-param-region": "us" }, "param-header-mismatch"],
+    ["a missing header", { region: "eu" }, {}, "param-header-missing"],
+    ["a header the body leaves out", {}, { "mcp-param-count": "1" }, "param-header-unexpected"],
+    ["an undeclared header", { region: "eu" }, { "mcp-param-region": "eu", "mcp-param-tenant": "t1" }, "param-header-undeclared"],
+    ["a bad Base64 sentinel", { region: "eu" }, { "mcp-param-region": "=?base64?***?=" }, "param-header-invalid-encoding"],
+  ])("tools/call with %s is -32020 (400), audited, and reaches no governed call or upstream", async (_label, args, headers, cell) => {
+    const before = upstreamRequests;
+    const allowsBefore = (await auditFor(users.dave.id)).filter((e) => e.effect === "allow").length;
+    const r = await modernPost(users.dave.auth, "tools/call", { name: "route_read", arguments: args }, { headers: { ...callHeaders("route_read"), ...headers } });
+    expect(r.statusCode, r.body).toBe(400);
+    expect(r.json().error).toMatchObject({ code: -32020, data: { cell } });
+    expect(upstreamRequests, "a refused header must not reach the upstream").toBe(before);
+    expect((await auditFor(users.dave.id)).filter((e) => e.effect === "allow").length).toBe(allowsBefore);
+    // audit ids are random uuids, so the row is found by its cell (each case refuses a different one)
+    const rows = (await paramRefusals()).filter((e) => (e.detail as { cell?: string }).cell === cell);
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
+    expect(row).toMatchObject({ effect: "deny", serverId, toolName: "route_read" });
+    expect(row!.detail).toMatchObject({ cell, protocolRevision: REVISION, method: "tools/call" });
+    expect(JSON.stringify(row), "the audit row names the header, never its value").not.toMatch(/"us"|t1|\*\*\*/);
+  });
+
+  it("a repeated Mcp-Param header is refused (Node would join the values)", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: `/mcp/${serverId}`,
+      headers: { ...modernHeaders("tools/call"), ...users.dave.auth, ...callHeaders("route_read"), "mcp-param-region": ["eu", "us"] },
+      payload: modernBody("tools/call", { name: "route_read", arguments: { region: "eu" } }),
+    });
+    expect(res.statusCode, res.body).toBe(400);
+    expect(res.json().error.data.cell).toBe("param-header-duplicate");
+  });
+
+  it("an Mcp-Param header on a method other than tools/call is refused", async () => {
+    const r = await modernPost(users.dave.auth, "tools/list", {}, { headers: { "mcp-param-region": "eu" } });
+    expect(r.statusCode, r.body).toBe(400);
+    expect(r.json().error).toMatchObject({ code: -32020, data: { cell: "param-header-undeclared" } });
   });
 });

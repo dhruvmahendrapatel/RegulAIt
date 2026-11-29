@@ -1,6 +1,6 @@
 # ADR-0311: MCP 2026-07-28 conformance check, the transport fixes it found, and the staged move to the stateless protocol
 
-- **Status**: Accepted for the check and the fixes (lane E1 brief, gap G10 of `internal/product/MARKET_ANALYSIS_2026-11.md` §3). Decision 4 (the staged move to the stateless protocol) is **Accepted** (owner, 2026-11-21); slice 1, the 2026-07-28 server side for `tools/*`, and slice 2, its governed resources, prompts and completions, are built.
+- **Status**: Accepted for the check and the fixes (lane E1 brief, gap G10 of `internal/product/MARKET_ANALYSIS_2026-11.md` §3). Decision 4 (the staged move to the stateless protocol) is **Accepted** (owner, 2026-11-21); slice 1, the 2026-07-28 server side for `tools/*`, slice 2, its governed resources, prompts and completions, and slice 3, `Mcp-Param-*` header validation, are built.
 - **Date**: 2026-11-19
 - **Index**: **MCP 2026-07-28 conformance (G10).** The 2026-07-28 revision is a breaking, stateless protocol, not a hardening pass, so the gateway does not conform yet. This ADR records the gap matrix for the server and client sides and fixes now the transport MUSTs that hold in every revision the gateway serves: browser `Origin` validation, no JSON-RPC batches from 2025-06-18 on, and DELETE answered 405. It proposes a staged move to SDK v2 that serves both protocol generations.
 - **Built in**: lane E1 (slice 3).
@@ -66,7 +66,7 @@ It found the following:
    | RFC 9728 metadata, `WWW-Authenticate resource_metadata`, RFC 8707 audience | 2025-06-18, kept | S | done (ADR-0097, ADR-0188) | none |
    | `insufficient_scope` step-up challenge | SHOULD | S | not sent (403 carries no challenge, by design) | recorded; scopes are not the gateway's authorization model (pillar 1 per-tool entitlements) |
    | No `initialize`; `_meta` protocolVersion/clientCapabilities; `server/discover` | 2026-07-28 | S/C | v1 handshake | **slice 1** (S); the client side is (d) |
-   | `Mcp-Method`/`Mcp-Name` headers, `HeaderMismatchError` | 2026-07-28 | S/C | absent | **slice 1** (S, by the SDK's validation ladder); `Mcp-Param-*` deferred; the client side is (d) |
+   | `Mcp-Method`/`Mcp-Name` headers, `HeaderMismatchError` | 2026-07-28 | S/C | absent | **slice 1** (S, by the SDK's validation ladder); `Mcp-Param-*` **slice 3** (S); the client side is (d) |
    | `resultType`, `ttlMs`/`cacheScope`, renumbered errors | 2026-07-28 | S | absent | **slice 1** (`ttlMs: 0`, `cacheScope: private`, the SDK defaults) |
    | `InputRequiredResult` instead of server-to-client requests | 2026-07-28 | S/C | sampling, elicitation and roots already refused (ADR-0185 G3) | decision 4; nothing to unwind |
    | Deterministic `tools/list` order | 2026-07-28, SHOULD | S | upstream order, filtered | **slice 1** on the 2026-07-28 path (code-point order by name); the 2025-era path keeps upstream order |
@@ -149,10 +149,40 @@ It found the following:
      gets its audit row after the fact (`detail.answeredBy: "sdk"`). A non-spec name under an always-refused prefix
      reaches the primitive and is refused by name, as on the v1 path. An unknown method stays an audited `-32601`.
 
+   **Slice 3 (built, 2026-11-29; lane N-MCP).** `Mcp-Param-*` header validation on the server side, strict and
+   default-deny (`apps/gateway/src/mcp-param-headers.ts`, called from `serveModernMcp`).
+   - The 2026-07-28 transport (SEP-2243) lets a tool mark primitive `inputSchema` properties with `x-mcp-header`; a
+     client mirrors those arguments into `Mcp-Param-{Name}` headers so intermediaries can route without reading the
+     body. A header that disagrees with the body would let a router act on a value the governed call never saw.
+   - Open source first: the v2 SDK 2.4.0 has the scan and the comparison, but runs them only for its high-level
+     `McpServer` and exports neither (they live in its bundled core-internal). The gateway serves the revision with
+     the low-level `Server`, so the module follows the SDK's scan and comparison exactly (the `properties`-only
+     reachability sweep, RFC 9110 tokens, case-insensitive uniqueness, the Base64 sentinel with canonical Base64 and
+     fatal UTF-8, numeric equality for integers). Re-check when the SDK exports them: the module should then call the
+     SDK and keep only the stricter rules.
+   - The check runs before the SDK sees the request, so a refusal reaches no handler, no governed decision and no
+     upstream. A `tools/call` is held to the named tool's stored definition (the `mcp_tools` row that the 2025-era
+     path and the governed call read), so nothing is connected for it.
+   - Stricter than the SDK (ADR-0180), each refused: a tool whose `x-mcp-header` declarations are invalid, the
+     `number`-typed case included (conforming clients exclude it, so it is not callable on this path); a repeated
+     `Mcp-Param-*` header (Node would join the values with ", "); a header the tool does not declare; any
+     `Mcp-Param-*` header on a method other than `tools/call`; a header for an argument the body leaves out or sets
+     to null; a declared argument that cannot be mirrored (an object, an array, a non-finite or unsafe number); and a
+     plain value outside visible ASCII (other values must use the Base64 sentinel).
+   - A refusal answers HTTP 400 with `-32020` (`HeaderMismatch`, the SDK's shape for the standard-header checks) and
+     `data.cell` naming the rule, and writes one deny row (`mcp-param-header-refused`, `detail.cell`, `detail.header`,
+     `detail.protocolRevision`). Messages and rows name the header and the rule, never a header or argument value.
+   - Order: the check runs before the SDK's own ladder, so a request that fails both a standard-header or revision
+     check and an `Mcp-Param-*` check gets the `Mcp-Param-*` answer. Both are client errors, and both are refused.
+   - Known limit: a tool the gateway has never listed has no stored definition, so it declares nothing until the
+     first `tools/list` stores it (a conforming client lists first, since it needs the schema to send the headers),
+     and any `Mcp-Param-*` header on such a call is refused as undeclared.
+   - No setting relaxes the check: the 2025-era path, which has no such headers, stays available to a client that
+     cannot send them.
+
    Deferred to later slices: subscriptions; `InputRequiredResult`; per-request log levels
-   (`io.modelcontextprotocol/logLevel`, logging being deprecated); `Mcp-Param-*` header validation (the SDK checks
-   it only for its high-level `McpServer`); the upstream client side (d); MCP Apps `ui://` governance (e); dropping
-   the oldest versions (f).
+   (`io.modelcontextprotocol/logLevel`, logging being deprecated); the upstream client side (d); MCP Apps `ui://`
+   governance (e); dropping the oldest versions (f).
 
 ## Consequences
 
