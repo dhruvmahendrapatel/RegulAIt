@@ -897,6 +897,14 @@ const badgeTone: Record<Tone, string> = {
   info: `${s.badge} ${s.badgeInfo}`,
   primary: `${s.badge} ${s.badgePrimary}`,
 };
+/**
+ * Text for assistive technology only: read as part of its parent's name, not shown. Use it to give a control context
+ * after its visible text, instead of an aria-label that would replace that text (WCAG 2.5.3, Label in Name).
+ */
+export function VisuallyHidden(props: { children: ReactNode }) {
+  return <span className={s.srOnly}>{props.children}</span>;
+}
+
 export function Badge(props: {
   tone?: Tone;
   title?: string;
@@ -1083,7 +1091,11 @@ export type TableProps<T> = {
   rowHref?: (row: T) => string;
   /** a row that selects or opens something in place: its primary cell holds a real button that calls this */
   onRowClick?: (row: T) => void;
-  /** the accessible name of the row's link or button; without it, the primary cell's text names it */
+  /**
+   * The accessible name of the row's link or button; without it, the primary cell's text names it. It replaces that
+   * text in the name, so it must contain the cell's visible text (WCAG 2.5.3, axe label-content-name-mismatch): leave
+   * it out when the cell shows more than the label would say.
+   */
   rowLabel?: (row: T) => string;
   /**
    * A sort the server applies (DataList): the rows arrive already sorted, a column with `sort` set is sortable and its
