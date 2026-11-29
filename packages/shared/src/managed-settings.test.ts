@@ -17,6 +17,7 @@ import {
   managedServerKey,
   type EffectiveMcpPolicy,
 } from "./managed-settings.js";
+import { ENDPOINT_SIGNATURE_SEED } from "./endpoint-discovery/endpoint-signatures.js";
 
 const S1 = "11111111-1111-4111-8111-111111111111";
 const S2 = "22222222-2222-4222-8222-222222222222";
@@ -139,5 +140,27 @@ describe("vendor coverage (#902 review)", () => {
   it("names every MANAGED_VENDOR_CONFIG_PATHS entry exactly once", () => {
     const all = managedVendorCoverage([]).flatMap((c) => c.missingPaths);
     expect(all.sort()).toEqual(Object.values(MANAGED_VENDOR_CONFIG_PATHS).flat().sort());
+  });
+});
+describe("endpoint catalogue seed covers every managed vendor (ADR-0310 slice 2, N-CATALOG)", () => {
+  const seededPaths = ENDPOINT_SIGNATURE_SEED.filter((s) => s.enabled && s.kind === "assistant_config" && s.matchType === "config_path").map((s) => s.value);
+
+  it("has a config_path row for every managed vendor's MCP config file, so no vendor reports not_collected", () => {
+    for (const c of managedVendorCoverage(seededPaths)) {
+      expect(c, `${c.vendor} lacks catalogue rows for ${c.missingPaths.join(", ")}`).toMatchObject({ status: "collected", missingPaths: [] });
+    }
+  });
+
+  it("fails when a vendor's rows are removed (NEGATIVE)", () => {
+    const withoutCodexAndCopilot = seededPaths.filter((v) => !v.endsWith(".codex/config.toml") && !v.includes("Code/User/"));
+    const cov = new Map(managedVendorCoverage(withoutCodexAndCopilot).map((c) => [c.vendor, c.status]));
+    expect(cov.get("openai-codex")).toBe("not_collected");
+    expect(cov.get("github-copilot")).toBe("partial");
+  });
+
+  it("covers the VS Code user files on every OS prefix", () => {
+    for (const prefix of ["Library/Application Support/Code/User", "AppData/Roaming/Code/User", ".config/Code/User"]) {
+      for (const f of ["mcp.json", "settings.json"]) expect(seededPaths).toContain(`${prefix}/${f}`);
+    }
   });
 });

@@ -296,12 +296,11 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
 - **Per-server drift (ADR-0310 slice 2).** ADR-0259 reports a remote server's host, never its path, so drift is per
   gateway host, not per `/mcp/<serverId>`. A device carrying a gateway server it is not entitled to is not drift (the
   gateway still refuses its calls). Revisit if the endpoint agent ever reports a path shape-checked against `/mcp/<uuid>`.
-- **Catalogue rows for Copilot and Codex MCP configs (ADR-0310 slice 2, #902 review).** The shipped endpoint catalogue
-  has no `assistant_config` row for `Code/User/mcp.json`, `Code/User/settings.json`, `.vscode/mcp.json` or
-  `.codex/config.toml` (only the `.codex` directory), so the drift route reports those vendors as `not_collected` with
-  unknown drift. Adding the rows is a catalogue change (ADR-0195 decision 15: a new pinned seed version or admin seed
-  rows, each path checked against vendor documentation), with a test that every `MANAGED_VENDOR_CONFIG_PATHS` entry
-  is covered. An admin can add the rows today; the coverage turns `collected` at once.
+- ~~**Catalogue rows for Copilot and Codex MCP configs (ADR-0310 slice 2, #902 review).**~~ Built (lane N-CATALOG): the
+  endpoint seed (`OWN_ROWS` in `endpoint-signatures.ts`) now has `assistant_config` `config_path` rows for VS Code user
+  `mcp.json` and `settings.json` on each OS prefix, `.vscode/mcp.json`, `.codex/config.toml`, and Claude Code's
+  `.mcp.json` and `.claude/settings.json`; `managed-settings.test.ts` fails when any managed vendor's path lacks a row.
+  The osquery pack and manifest were regenerated. Paths follow the VS Code MCP and Codex MCP documentation.
 
 - **SoD rules cannot name a remote (A2A) agent yet** (lane L2, from the PR #810 review). The A2A grant mints call
   `refuseSodMint` with the mint kinds `a2a` and `role_a2a`, but `selectorSchema.kind` in `apps/gateway/src/sod.ts` covers

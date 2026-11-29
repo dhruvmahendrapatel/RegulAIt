@@ -73,7 +73,7 @@ describe("endpoint signature seed", () => {
     }
     expect(new Set(ENDPOINT_SIGNATURE_SEED.map((s) => s.id)).size).toBe(ENDPOINT_SIGNATURE_SEED.length);
     expect(ENDPOINT_SIGNATURE_SEED.filter((s) => s.source.origin === "third_party")).toHaveLength(90);
-    expect(ENDPOINT_SIGNATURE_SEED.filter((s) => s.source.origin === "regulait")).toHaveLength(12);
+    expect(ENDPOINT_SIGNATURE_SEED.filter((s) => s.source.origin === "regulait")).toHaveLength(22);
   });
 
   it("records source, commit and licence on every imported row", () => {
