@@ -2081,3 +2081,23 @@ Lane B-A11Y subscribed to #1307 before reading the number back from `create_pull
 unsubscribed and subscribed to #1317 within the same turn.
 
 Rule: take the PR number from the create call's result, never from a guess, before subscribing or posting.
+
+### M-128 (2026-11-29) - An owner question on a PR went unrelayed for six and a half hours
+
+Lane B-CDX posted "Question for the owner, via the master" on #1307 at 06:31: should the AI-BOM evidence format get a
+new version for a one-token change? The master's status checks grepped PR comments only for `READY at`, `APPROVE at`
+and `REQUEST CHANGES`, so the question was invisible until 13:03. The same filter hid a builder (B-OTEL) that had gone
+idle on a green PR without posting READY.
+
+Rule: every master status check also scans open PRs for owner questions and "blocked" comments since the last check,
+and pings the builder of any PR that has been green and clean with no READY for more than 30 minutes.
+
+### M-129 (2026-11-29) - Released onto a red main because the post-merge audit skipped main's CI
+
+#1316 (Playwright 1.65.1) was green at its released head, but main went red on `spa-mock / shard 1` from its merge
+commit on: an SPDX dialog focus bug that the new browser exposed (fixed by #1326). The master's post-merge audit checked
+only that the merge's second parent was the released SHA, so it released #1312 onto the red main, and #1309 spent its
+one re-run on a failure that wasn't its own.
+
+Rule: the post-merge audit also reads main's CI on the merge commit, and no further PR that shares files is released
+until that run is green.
