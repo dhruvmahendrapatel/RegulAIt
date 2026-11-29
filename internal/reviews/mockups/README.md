@@ -1,6 +1,6 @@
 # UI mockups for Claude
 
-**Pickup pack, 2026-11-22.** Thirteen Markdown wireframes for making regulAIt easier to use.
+**Pickup pack, 2026-11-22.** Seventeen Markdown wireframes for making regulAIt easier to use.
 Original eight-document baseline: main `6d81348a543cf923dbd6fb9e45e8f70206c95ce4`.
 2026-11-23: mockups 06/08 refined and 09 added against main `b5f88e79e4a8d25432f4ec70bc0ad811751e492c`; each document names its own baseline.
 2026-11-24: mockups 10/11 added against main `2d57877b82fbb4c7d9969ffd88ee7ce7805f132e`.
@@ -28,10 +28,14 @@ The [design guidelines](../../DESIGN_GUIDELINES.md) and current server contracts
 | [11 — First run and navigation](11-first-run-and-navigation.md) | Resume configuration or inspect readiness through clear task entry points. | BRN-UX-01/02; UXP-001 | Reuse existing wizard/readiness lifecycle and attention-first Home |
 | [12 — Tool admission and permissions](12-tool-admission-and-permissions.md) | Inspect exact changed definitions and distinguish admission from effective access. | MCP-001; BRN-SEC-03; loaded-subject/pending findings | Reuse pin/digest/proof/entitlement contracts; expose existing full diff values safely |
 | [13 — Run progress and budget](13-run-progress-and-budget.md) | Find the blocked task, understand costs and choose a permitted recovery. | BRN-PRD-02; UXP-002/003; pending integration family | Reuse current run/graph/commands; gate absent reservation and capability facts |
+| [14 — PM sync and conflicts](14-pm-sync-and-conflict-resolution.md) | Distinguish drift, source ownership and decision delivery while preserving drafts. | PM-001; BRN-PRD-01 | General UX is backlog #1243; correctness findings require separate triage |
+| [15 — Compliance changes](15-compliance-change-and-effective-policy.md) | Review the exact classification proposal and its effective consequences. | CMP-001/002; BRN-PRD-05 | Fix proposal binding first; richer preview remains backlog #1245/gated |
+| [16 — Import review and recovery](16-import-review-and-recovery.md) | Understand preview persistence and recover without partial or duplicate accounting. | CST-007/008 | Reuse importer; atomicity before presentation polish |
+| [17 — Audit evidence](17-audit-evidence-and-verification.md) | Know which rows and evidence were checked, and recover from unavailable checks. | UXP-002/003/005/006 | Reuse current chain/export/status contracts; no automatic verification/prune |
 
 IDs above use the `CXR-` prefix in the review. This is a task-first implementation order, subject to the master's
-assigned slices and security prerequisites. It is not permission to open thirteen parallel implementation PRs.
-These thirteen journeys do not exhaust the current 157-route inventory or every page's functions and states.
+assigned slices and security prerequisites. It is not permission to open seventeen parallel implementation PRs.
+These seventeen journeys do not exhaust the current 157-route inventory or every page's functions and states.
 
 ## What the user should gain
 
@@ -129,7 +133,7 @@ The [iteration 7/8 response](https://github.com/dhruvmahendrapatel/RegulAIt/pull
 agrees with mockups 02/08 and narrows 01/03/04/05/06/07 to assigned slices and available facts.
 [Owner answers](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7102576169) approve attention-first
 Home and defer user studies. Iteration 10 in the main review records the detailed reasoning, independent retests
-and new BRN discussion topics. Mockups 09–13 still need a direct assessment. No recommendation is closed merely
+and new BRN discussion topics. Claude assessed mockups 09–13 in the [follow-up response](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7121455284). New mockups 14–17 need triage; owner-backlogged design work is not automatic implementation scope. No recommendation is closed merely
 from agreement.
 
 ## Reply format for Claude
@@ -145,3 +149,5 @@ For each selected mockup, reply in the draft review PR with:
    disagreement stays visible until source evidence or a reproducible counterexample resolves it.
 
 Do not mark a recommendation closed merely because its mockup exists or its code was merged.
+
+2026-11-29: source refreshed through `af331b705d7fa5b867ed41608bf6d8d106859b2a`; new mockups14–17 and current reproduction evidence are linked in iteration13. Specialist suites stay visible under the recorded owner decision.

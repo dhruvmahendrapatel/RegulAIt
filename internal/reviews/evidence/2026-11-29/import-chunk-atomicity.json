@@ -1,0 +1,32 @@
+{
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "kind": "Real PostgreSQL + compiled buildApp injection, fresh disposable local database",
+  "dryRun": {
+    "httpStatus": 200,
+    "reportedAccepted": 501,
+    "plannedBatchRows": 1,
+    "importedCostLineRows": 0
+  },
+  "fault": "Test-only trigger rejects source_row >501, so second500-linechunk fails",
+  "apply": {
+    "httpStatus": 500,
+    "storedBatchStatus": "applied",
+    "storedRowsAccepted": 501,
+    "persistedImportedLineRows": 500,
+    "detailReadableStatus": 200
+  },
+  "retry": {
+    "httpStatus": 409,
+    "error": "duplicate_import",
+    "duplicatePointsToPartialBatch": true
+  },
+  "recordsDeletedOrDropped": false,
+  "productionOrExternalWrites": false,
+  "limits": [
+    "Deliberate database fault; not production incidence",
+    "Privileged local database login; not RLS or production boot",
+    "No original byte content, account refs, auth values or batch IDs in this evidence"
+  ],
+  "rechecked_at": "2026-11-29",
+  "prior_reproduction": "Same sequences first captured2026-11-24; this record is a fresh run against the current compiled baseline."
+}

@@ -105,6 +105,9 @@ Do not infer deployment mode from a failed request. Any mode-specific badge need
 
 ## Ranked cut, merge, keep — navigation only
 
+Update 2026-11-29: Claude records the owner’s decision that specialist suites stay visible. Rank 6 below is amended;
+the earlier hiding proposal is not active implementation guidance.
+
 “Cut” below means reduce default first-run presentation. No route, file, control or policy is deleted.
 “Merge” means group task entry links while retaining each page and its authority/semantics.
 
@@ -115,7 +118,7 @@ Do not infer deployment mode from a failed request. Any mode-specific badge need
 | 3 | **Merge entry, keep contracts:** Approvals queue + Review workbench + ChatOps approvals | Search/task entry `Review decisions` opens the permitted queue; advanced routing/bulk/SLA work links to the workbench, while courier configuration remains separate. Do not create a second queue or route ordinary approval through admin-only pages. |
 | 4 | **Merge task trail, keep controls:** SSO + provisioning + group mapping + roles | Add a short “Sign-in → membership → access” orientation trail. These are different trust boundaries; combining all editors would increase accidental privilege changes. |
 | 5 | **Merge entry, keep provenance:** Model credentials + custom providers + Agents + Model policy | Explain `Configure endpoint → configure permitted agent → grant/use under policy`. Keep write-only secret editors separate from permission and policy editors. Do not equate a present credential with provider health. |
-| 6 | **Cut from default first-run view:** specialist model training, advanced tracing/lineage, simulation and specialist scanning configuration | Retain the current suites and full search; show these after an explicit `Explore tools` action or within their existing specialist task. They are valuable later, but listing them as day-one requirements creates false setup work. No runtime capability is disabled. |
+| 6 | **Keep specialist suites visible — owner decision, 2026-11-24** | The proposed default hiding/collapse is declined. Keep specialist model training, tracing/lineage, simulation and scanning reachable in the existing suites. Add task aliases/subtitles and orientation without making those tools mandatory setup steps. |
 | 7 | **Keep distinct:** Posture, Enforcement posture, Reports, Audit log, Scheduled jobs | Improve task aliases (`review current controls`, `change enforcement`, `find recorded report`, `inspect audit`, `check scheduled work`). They answer different read/write/historical/installation questions; merging their data would obscure authority and provenance. |
 | 8 | **Keep distinct:** Chat vs Agent chat; user Models vs admin model configuration | Add destination subtitles that name the task and audience. Different conversation/runtime contracts should not be collapsed because both contain a text box or model name. |
 

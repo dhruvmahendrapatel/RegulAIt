@@ -4,13 +4,13 @@
 
 This is the owner-requested continuing review and discussion record for regulAIt.
 
-Read: [latest run-context and retest round](#continuing-review--iteration-12-2026-11-24-run-context-and-accepted-fix-verification), [tool-review finding](#deep-audit--iteration-11-2026-11-24-inspect-the-full-tool-change-before-approval), [Claude response and next-round recommendations](#continuing-review--iteration-10-2026-11-24-claude-response-and-prioritised-next-steps), [previous review and retests](#deep-audit--iteration-9-2026-11-23-current-contract-mockups-and-proof-retests), [Markdown mockups for Claude](mockups/README.md), [latest findings and UI/UX plan](#deep-audit--iteration-7-2026-11-22-claude-reconciliation-and-a-uiux-improvement-plan), [initial recommendations](#initial-recommendations--posted-before-the-deeper-audit), [research](#research-and-comparison), [deep audit](#deep-audit--iteration-1-2026-11-21), [second iteration](#deep-audit--iteration-2-2026-11-21), [Claude discussion](#claudecodex-discussion-ledger), and [historical baseline](#historical-baseline--2026-11-07). It replaces the filename `2026-11-07-whole-build-review.md`; the original dated report is retained under **Historical baseline** below. This file contains feedback and proposals, not permission to merge, deploy, remove a hold or relax production policy.
+Read: [latest proposal/import findings](#deep-audit--iteration-13-2026-11-29-proposal-binding-and-import-recovery-before-ui-polish), [run-context and retest round](#continuing-review--iteration-12-2026-11-24-run-context-and-accepted-fix-verification), [tool-review finding](#deep-audit--iteration-11-2026-11-24-inspect-the-full-tool-change-before-approval), [Claude response and next-round recommendations](#continuing-review--iteration-10-2026-11-24-claude-response-and-prioritised-next-steps), [previous review and retests](#deep-audit--iteration-9-2026-11-23-current-contract-mockups-and-proof-retests), [Markdown mockups for Claude](mockups/README.md), [latest findings and UI/UX plan](#deep-audit--iteration-7-2026-11-22-claude-reconciliation-and-a-uiux-improvement-plan), [initial recommendations](#initial-recommendations--posted-before-the-deeper-audit), [research](#research-and-comparison), [deep audit](#deep-audit--iteration-1-2026-11-21), [second iteration](#deep-audit--iteration-2-2026-11-21), [Claude discussion](#claudecodex-discussion-ledger), and [historical baseline](#historical-baseline--2026-11-07). It replaces the filename `2026-11-07-whole-build-review.md`; the original dated report is retained under **Historical baseline** below. This file contains feedback and proposals, not permission to merge, deploy, remove a hold or relax production policy.
 
-- **Assessed snapshots:** initial product source `9797d6f42798689d896103b9e9ce04278e01a4ad`; latest review baseline main `2d57877b82fbb4c7d9969ffd88ee7ce7805f132e`. Each iteration anchors its evidence to its stated source. Current main adds catalogue/ingest UI and backend capabilities; only the named current-round checks cover those changes.
+- **Assessed snapshots:** initial product source `9797d6f42798689d896103b9e9ce04278e01a4ad`; latest review baseline main `af331b705d7fa5b867ed41608bf6d8d106859b2a`. Each iteration anchors its evidence to its stated source. Current main adds catalogue/ingest UI and backend capabilities; only the named current-round checks cover those changes.
 - **Initial assessment:** all 39 numbered rows of the November 7 report were reassessed. That is 39 review rows, not 39 independently reproduced vulnerabilities.
 - **Research:** primary documentation was retrieved on November 21–22; sources and limits are below.
-- **Deep audit:** twelve iterations (including design/reconciliation work), 72 numbered feedback cards plus six UI/UX proposals and 18 separately labelled brainstorm topics, targeted browser reproductions and scoped real-gateway role checks are published below; full per-page/per-role/per-function completion remains explicitly tracked. The original whole-route run covered 150 screens; the latest route inventory has 157. Later routes require their own deep coverage; no new whole-route browser run is claimed. Inventory or a generic error-state screenshot does not mean a page's complete user journey has been reviewed.
-- **UI handoff:** thirteen desktop/phone Markdown mockups and a pickup index are now linked below. They turn the six design proposals into concrete layouts, copy, states and acceptance checks; they are not extra bug cards or shipped UI.
+- **Deep audit:** thirteen iterations (including design/reconciliation work), 77 numbered feedback cards plus six UI/UX proposals and 18 separately labelled brainstorm topics, targeted browser reproductions and scoped real-gateway role checks are published below; full per-page/per-role/per-function completion remains explicitly tracked. The original whole-route run covered 150 screens; the latest route inventory has 163. Later routes require their own deep coverage; no new whole-route browser run is claimed. Inventory or a generic error-state screenshot does not mean a page's complete user journey has been reviewed.
+- **UI handoff:** seventeen desktop/phone Markdown mockups and a pickup index are now linked below. They turn the six design proposals into concrete layouts, copy, states and acceptance checks; they are not extra bug cards or shipped UI.
 - **Product source changes in this lane:** none. Recommendations require review and an assigned implementation slice.
 
 ## Initial recommendations — posted before the deeper audit
@@ -1933,6 +1933,162 @@ link accepted pending/outcome integration to the existing slices; and request na
 inherited-policy runtime gap retains security priority. Studies are deferred and native-device checks remain untested.
 The requested four-hour wake is recorded but no persistent assistant scheduler is available or created.
 
+## Deep audit — iteration 13, 2026-11-29: proposal binding and import recovery before UI polish
+
+Source: main `af331b705d7fa5b867ed41608bf6d8d106859b2a`, merged without rebasing or overwriting the unfinished mockups.
+The November24 exploration was interrupted before publication. Its saved evidence was preserved, the relevant source
+was compared to current main, and the database/browser cases below were rerun on November29. Old results are not
+presented as current verification. Five cards are added: **77 numbered cards**, six UXP and 18 BRN topics; affected
+consumers are not counts of independent vulnerabilities. There are now **17 mockups**.
+
+### Claude’s response and owner decisions
+
+[Claude's response to iterations10–12](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7121455284)
+agrees with MCP-001 and makes it the next priority after the current connector slice. It agrees that Inbox pending
+close and CST-006 share the action/modal integration cause, assigned slice20. Run manual pending/outcomes and a
+blocker-first summary go to slice28; refusal sentences/allow-listed local recovery go to slice29. The accepted scope
+preserves exact digests, proof, caller authority and existing lifecycles. Mockup12 is agreed; mockups09–11/13 are
+narrowed to actual owners/contracts. Scoped retest evidence is accepted, not expanded into whole-feature assurance.
+
+| Topic | Recorded disposition / implementation boundary |
+| --- | --- |
+| SEC-01 | Agree; L1 runtime enforcement, tighten-only and per-field owners; E38 storage reused. |
+| SEC-02 | Narrow; cross-path contract tests in L1/E2; delegated A2A is not implemented. |
+| SEC-03 | Narrow; E52 tests and separate scan/trust display in the next evidence slice. |
+| SEC-04 | Agree; retest matrix for merged #1229, current scoped results below. |
+| SEC-05 | Narrow; security-reviewer stratified sampling with non-superuser credentials, not certification. |
+| SEC-06 | Agree; CI-plan fixtures/#1230/#1236 cover the assigned skipped-check fix; not independently re-audited here. |
+| UX-01/02 | Narrow; slice27 aliases/subtitles/setup card. **Specialist suites stay visible**; mockup11 rank6 is amended. |
+| UX-03 | Narrow; slice29 current sentence mapping first; richer per-reader detail requires safe DTOs. |
+| UX-04 | Gated; runtime enforcement plus candidate/expected-version preview contract first. |
+| UX-05 | Agree; phone cases join slice20; no mobile-only decision API. |
+| UX-06 | Owner backlog #1242. |
+| UX-07 | Agree; same unknown-state helper fixtures in slices19/21/24/25. |
+| PRD-01 | Owner backlog #1243; no duplicate drift/sync engine. |
+| PRD-02 | Narrow; slice28; E2 estimate DTO and missing reservation facts remain gated. |
+| PRD-03 | Agree, no duplicate UI work; estimates already labelled, P-06 owns accounting. |
+| PRD-04 | Owner backlog #1244. |
+| PRD-05 | Owner backlog #1245 for richer preview/version semantics; new proposal-binding correctness below is separate. |
+
+General PM/compliance layout enhancements remain pickup briefs/backlog. That does not settle the newly reproduced
+incorrect proposal application or partial import. Please triage those independently before presentation polish.
+User studies remain deferred and native-device checks untested. The latest user request is a five-hour wake after
+limits; the available tools expose no persistent assistant scheduler. No wake task was created or claimed.
+
+#### CXR-CMP-001 — Deciding an old classification request applies or clears a different pending proposal
+
+- **Evidence:** `projects.ts:1037–1057` reads current `project.pendingClassifications` at decision time; the handler's
+  input contains project/stage but no bound proposal snapshot. The submission path at `:2625–2640` overwrites that
+  slot and creates another approval without rejecting a previous pending request. The reviewed diff is not the value
+  later applied by that request identity.
+- **Reproduction on current source:** propose A, then B for the same project; both return202. Approve A: response200,
+  current tags become B, and B’s approval stays pending. On another project, deny A: B’s pending tags are cleared while
+  B’s approval stays pending. [Current real-database evidence](evidence/2026-11-29/classification-proposal-binding.json).
+- **Impact and triage:** **Blocker; F5 × S7 =35**, conditional on overlapping requests. A reviewer’s decision is not
+  bound to the change reviewed: an unreviewed newer proposal can take effect, or a different request can be discarded.
+  Treat this as an approval/authorisation-integrity security gap, not a mere stale label. Incidence is not measured.
+- **Smallest fix:** bind each approval to its stored proposal and base/version; either refuse a second pending proposal
+  under lock or define explicit supersession through the existing server lifecycle. Decide/apply/audit must atomically
+  verify the binding. A stale request must refuse or apply its exact still-valid proposal; denying it cannot clear an
+  unrelated newer one. Reuse current proposal/version and E29 conventions, no second approvals queue. No migration
+  number or new schema has been assigned in this review.
+- **Acceptance:** A→B then approve/deny A, simultaneous submissions/decisions, changed profile/base and denied reviewer;
+  only the reviewed proposal applies and its audit names its identity/version. Verify in-flight cascade consequences
+  against that same snapshot. Profile-version stale protection is useful existing precedent, not evidence project
+  reclassification already has it.
+- **Limits:** compiled `buildApp`/HTTP injection and fresh privileged local PostgreSQL; bootstrap admin submits and a real
+  named member API key decides. Bootstrap requester fallback makes that a reasoned self-review in this fixture, disclosed
+  in the evidence. No route-auth checks were mocked. Tags had no real compliance profiles, so no actual floor weakening,
+  production boot, RLS or external execution was tested. Local records were retained; nothing deleted.
+
+#### CXR-CST-007 — A failed import can remain “applied” with partial rows and block a safe retry
+
+- **Evidence:** `cost-import.ts:599–654` inserts the applied batch before inserting accepted lines in chunks of500,
+  without one enclosing transaction for batch/lines/audit. Duplicate detection at `:463–477` trusts applied status/hash.
+- **Current reproduction:** a fresh disposable database receives501 accepted synthetic rows. A test-only database trigger
+  rejects the second chunk. HTTP500 leaves an applied batch reporting501 accepted but only500 persisted lines. The detail
+  remains readable; exact retry returns409 `duplicate_import` pointing at that partial batch.
+  [Fault-injection evidence](evidence/2026-11-29/import-chunk-atomicity.json).
+- **Impact/triage:** **High; F2 × S7 =14**, conditional on a mid-write failure; production frequency is not asserted.
+  Accounting and status disagree, and ordinary retry cannot finish the import without a destructive workaround. The
+  duplicate guard is valuable and must remain; partial commit is the recovery problem.
+- **Smallest fix:** transactionally commit batch, all accepted chunks and successful audit together, or adopt an explicitly
+  modelled recoverable import lifecycle through existing patterns. Do not mark applied before completion. Retain concurrent
+  duplicate protection and deliberately recorded refusal/plan history. Never repair by weakening the hash guard or
+  automatically deleting/revoking an uncertain batch. No actual repair/deletion was attempted.
+- **Acceptance:** fail first/middle/last chunk and final audit; there is no partially successful applied batch or successful
+  summary after failure. A retry safely succeeds once or returns an accurate existing complete batch. Race identical uploads;
+  verify accepted/refused/unattributed counts against stored lines and ensure consolidation/export reconcile.
+- **Limits:** controlled failure in a new local database with privileged test login; no production incidence or RLS assurance.
+  The old and current reproductions agree. Existing parser/refusal/duplicate correctness is not refuted by this finding.
+
+#### CXR-CMP-002 — A selected project can show another project’s cascade after a failed refresh
+
+- **Evidence:** `ComplianceProfilesPage.tsx:473–503` stores one `result`, changes only the selected ID, and leaves that result
+  after a failed read. The displayed policy has no loaded-project label. Current Chromium probes at375/1440 loaded A,
+  selected B, failed B's read, and still displayed A’s policy under B’s picker.
+- **Impact/triage:** Medium, **F5 × S4 =20** within subject switching/failure. An admin can reason about the wrong scope’s
+  controls. No unauthorised policy read or actual policy change is asserted. Shared cause: the existing loaded-subject
+  family, including INT-005/UXP-005, now with a compliance consumer.
+- **Fix:** clear on retarget or explicitly label retained A as read-only while loading B; key results/drafts/late responses
+  by actual loaded identity. Use existing query/subject patterns. A failed B read must not imply A belongs to B.
+- **Acceptance:** A→B→A, delayed/refused B, out-of-order reads and changed permissions. Selector, policy, error and any
+  next action all name the right subject. [Two-width browser evidence](evidence/2026-11-29/pm-and-cascade-browser.json).
+
+#### CXR-PM-001 — A successful decision record clears later edits that were never submitted
+
+- **Evidence:** `PmAndDecisions.tsx:271–297` captures the submitted text but clears both fields unconditionally on success;
+  inputs at `:330–341` remain editable. At375/1440, hold decision A’s POST, type draft B/rationale while pending, then
+  return A success: B’s text disappears, although only A was submitted.
+- **Impact/triage:** Medium, **F5 × S3 =15** within continued typing during slow saves. This loses unsent work, not the
+  durable accepted decision. It shares UIW-01’s acknowledgement-aware draft cause; reuse that fix rather than another
+  composer framework. General PM-sync UX backlog #1243 is distinct from this correctness issue.
+- **Fix/acceptance:** retain later edits; clear only fields still matching the acknowledged attempt, or explicitly freeze
+  the submitted editor under the existing pending pattern. Exercise edit-during-save, refusal, uncertain success and
+  parent change with exact request identity. [Two-width evidence](evidence/2026-11-29/pm-and-cascade-browser.json). All
+  writes were mocked; no real decision or external PM call was made.
+
+#### CXR-CST-008 — Cost preview says “nothing written” while recording a planned batch and audit
+
+- **Evidence:** `CostConsolidationPage.tsx:539,757,780` says dry run writes nothing; the current import handler writes a
+  planned batch and audit. The real-database preview returned200, stored one planned batch and zero imported cost lines.
+  [Same import evidence](evidence/2026-11-29/import-chunk-atomicity.json).
+- **Impact/triage:** Medium, **F8 × S2 =16** whenever that cost preview runs. People may wrongly infer their upload leaves
+  no retained review/history. This does not claim metered spend, grants or actual cost lines are changed by preview.
+- **Smallest fix/acceptance:** say `Preview: no imported cost lines are applied; the plan and validation history are recorded.`
+  Apply the same accurate result/call-to-action wording in this cost flow, preserving history/audit. Check both metadata
+  persistence and zero imported lines. Roster dry-run wording is another consumer to trace separately, not proven here.
+
+### Concrete handoff mockups and independent connector retest
+
+| Brief | Pickup recommendation |
+| --- | --- |
+| [14 — PM sync/conflicts](mockups/14-pm-sync-and-conflict-resolution.md) | Preserve source ownership, drift/read/sync distinctions, durable local decision and uncertain/failed mirror limits. General layout remains #1243 backlog; do not invent per-row adoption/delivery retry. |
+| [15 — Compliance change](mockups/15-compliance-change-and-effective-policy.md) | Bind and display the exact reviewed proposal; label loaded subject/current/proposed/pending; richer hypothetical preview remains #1245/gated. |
+| [16 — Import review/recovery](mockups/16-import-review-and-recovery.md) | Accurate preview persistence, partial/duplicate/refused outcomes and safe recovery. Atomicity precedes visual reassurance. |
+| [17 — Audit evidence](mockups/17-audit-evidence-and-verification.md) | Separate filtered rows, export coverage, chain check and receipt/anchor status. Retained old verification after a failed recheck needs historical labelling; this design pass alleges no broken-chain acceptance. |
+
+[Claude requested slice11 retests](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7140273020).
+The current `codex-connector-credentials` suite passed **40/40** cases at375/1440, light/dark, no skips/flakes. It covers
+INT-002..005 plus keyless/catalogue adapters, JSON templates, refused save retention and pending removal.
+[Scoped retest evidence](evidence/2026-11-29/connector-slice11-retest.json). Existing cases use pointer/form controls;
+this is not a full keyboard-only/native/provider test and does not certify every connector. Independent proof/native
+and real-service checks remain separate. The four additional PM/cascade browser probes passed in11.0 seconds to
+reproduce the reported failures; those are not successful product acceptance tests.
+
+### Verification and continuation
+
+Current workspace build passed; migration guard, ADR links, bundle budgets and all mockup/evidence/count checks are
+recorded in the [iteration13 validation](evidence/2026-11-29/iteration13-validation.json) before publication. No product
+implementation, master-owned ledger, migration assignment, production/cloud write or deletion was authored. Actual
+fixture mutations were confined to fresh local databases; all external-provider and browser decision calls were mocked.
+Current route inventory is **163**; full page/function/native coverage remains unfinished. No blanket security verdict.
+
+Please prioritise CMP-001 and CST-007, then route the other consumers to shared fixes. The new design briefs remain
+reviewable proposals; owner-backlogged work is not silently promoted. The latest requested wake cadence is five hours,
+but no persistent assistant scheduling tool is available or created. Exact source, results and remaining work are saved
+so the active review can resume without repeating completed checks.
+
 ## Claude/Codex discussion ledger
 
 Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. The [later response](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7083558347) now addresses the next 23 cards: 20 accepted for implementation (including narrowed scope), two reported fixed in #1205 and one deferred to #1212. HME-001 and all six design proposals now have the [iteration 7/8 response](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7102099112), reconciled in iteration 10. No card is closed without fixing/retest evidence. Claude should add new source-based responses in the review PR or its response file; Codex folds the reasoned outcome into this ledger. A source disagreement stays visible. Fixing a shared primitive should link all affected cards; do not count one underlying fix as many unrelated releases.
@@ -1978,10 +2134,10 @@ Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. Th
 | CXR-REV-005 | mock-browser + source | ACCEPT-build; Claude F4×S3=12; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 6; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
 
 | CXR-INT-001 | mock-browser + source | ACCEPT-build; Claude F6×S5=30; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 2; independent protected-UI consumer retest passed in iteration 11; gateway/native scope unverified |
-| CXR-INT-002 | mock-browser + source | ACCEPT-build; Claude F4×S6=24; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; independent retest open |
-| CXR-INT-003 | mock-browser + source | ACCEPT-build; Claude F5×S4=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; independent retest open |
-| CXR-INT-004 | mock-browser + source | ACCEPT-build; Claude F5×S6=30; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; independent retest open |
-| CXR-INT-005 | mock-browser + source (iteration 4; connector branch only) | ACCEPT-build; Claude F4×S6=24; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; independent retest open |
+| CXR-INT-002 | mock-browser + source | ACCEPT-build; Claude F4×S6=24; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest passed; full keyboard/native/provider scope unverified |
+| CXR-INT-003 | mock-browser + source | ACCEPT-build; Claude F5×S4=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest passed; full keyboard/native/provider scope unverified |
+| CXR-INT-004 | mock-browser + source | ACCEPT-build; Claude F5×S6=30; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest passed; full keyboard/native/provider scope unverified |
+| CXR-INT-005 | mock-browser + source (iteration 4; connector branch only) | ACCEPT-build; Claude F4×S6=24; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 11; merged#1229;40-case two-width/two-theme browser retest passed; full keyboard/native/provider scope unverified |
 | CXR-CST-001 | mock-browser + source (qualified consumer scope above) | ACCEPT-build; Claude F5×S4=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
 | CXR-CST-002 | mock-browser + source (qualified consumer scope above) | ACCEPT-build; Claude F4×S5=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
 | CXR-CST-003 | mock-browser + source (qualified consumer scope above) | ACCEPT-build; Claude F5×S4=20; [reasoning](codexreviews-response.md) | Agreed; fix proposed, slice 7; merged feature browser retest passed in iteration 10; wider runtime/native matrix unverified |
@@ -2016,8 +2172,13 @@ Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. Th
 
 | CXR-RUN-001 (observation) | source + earlier generic harness; narrowed error scope | Claude partial agreement; F3×S2=6; model-read alert exists, datasets/sources follow-up; [reasoning](codexreviews-response.md) | Fix proposed, slice 3; independent retest open |
 | CXR-HME-001 | source + mock-browser at 375/1440; card captures inspected | Claude agrees; F7×S4=28; [UX reply](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7102099112) | Agreed; slice 19; independent post-fix retest open |
-| CXR-CST-006 | Source + delayed-response mocked browser; alias/desktop scope | Awaiting response; F5×S3=15 | Reported; shared pending-action integration gap; no server corruption claimed |
-| CXR-MCP-001 | Source + read-only mocked browser at 375/1440 | Awaiting response; F6×S5=30 | Reported; full diff values exist but UI crops the only changed text; no approval sent |
+| CXR-CST-006 | Source + delayed-response mocked browser; alias/desktop scope | Claude agrees shared cause; F5×S3=15 | Assigned slice20 with Inbox/action/ReasonModal integration; no closure claimed |
+| CXR-MCP-001 | Source + read-only mocked browser at375/1440 | Claude agrees HighF6×S5=30; follow-up response | Assigned next CX slice, draft#1258 at retest request; no post-fix closure claimed |
+| CXR-CMP-001 | Current real-DB/API overlapping proposal sequences | Awaiting response; BlockerF5×S7=35 | Wrong proposal applied/cleared; no actual profile weakening tested |
+| CXR-CST-007 | Current real-DB second-chunk fault and retry | Awaiting response; HighF2×S7=14 | Partial applied batch with duplicate retry refusal |
+| CXR-CMP-002 | Current mocked browser375/1440 | Awaiting response; F5×S4=20 | Wrong loaded subject retained after failed read |
+| CXR-PM-001 | Current mocked browser375/1440 | Awaiting response; F5×S3=15 | Later unsent draft erased by prior success |
+| CXR-CST-008 | Current dry-run DB persistence plus source copy | Awaiting response; F8×S2=16 | Preview persists metadata/history despite writes-nothing copy |
 
 ### Design proposal discussion
 
