@@ -102,9 +102,12 @@ async function upload(page: Page, label: string, size = 100) {
   const artifact = (await response.json()).artifact; id(artifact.id); storedObject(artifact.sha256);
   return { ...artifact, filename } as { id: string; sha256: string; filename: string };
 }
+const toggleFor = (page: Page, filename: string) =>
+  page.getByRole("button", { name: `Open ${filename}`, exact: true }).or(page.getByRole("button", { name: `Close ${filename}`, exact: true }));
 async function open(page: Page, artifact: { id: string; filename: string }) {
   await page.goto(`/ui/admin/admission?tab=artifacts&artifact=${artifact.id}`);
-  const button = page.getByRole("button", { name: `Open ${artifact.filename}`, exact: true });
+  // the row's toggle is named by its visible text, "Open" or "Close", then the file (WCAG 2.5.3)
+  const button = toggleFor(page, artifact.filename);
   await expect(button).toBeVisible();
   if (await button.getAttribute("aria-pressed") !== "true") await activate(page, button);
 }
@@ -177,7 +180,7 @@ test("actual unfinished-run delete refuses; terminal fixture permits confirmed r
     const deleted = page.waitForResponse(r => r.url().endsWith(`/v1/model-artifacts/${artifact.id}`) && r.request().method() === "DELETE" && r.status() === 200);
     await activate(page, prompt.getByRole("button", { name: "Confirm with code" }));
     expect((await (await deleted).json()).deleted).toMatchObject({ id: artifact.id, object: "deleted" });
-    await expect(page.getByRole("button", { name: `Open ${artifact.filename}`, exact: true })).toHaveCount(0);
+    await expect(toggleFor(page, artifact.filename)).toHaveCount(0);
     expect(sql(`SELECT count(*) FROM model_artifacts WHERE id='${artifact.id}'`)).toBe("0");
     expect(existsSync(storedObject(artifact.sha256))).toBe(false);
     await evidence(page, info, "artifact-deleted"); expect(errors).toEqual([]);

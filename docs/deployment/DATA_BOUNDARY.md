@@ -49,7 +49,8 @@ At the time of writing that list is exactly: `api.github.com`, `gitlab.com`,
 `api.bitbucket.org`, `dev.azure.com`, `portal.azure.com`, `console.cloud.google.com`,
 `api.linear.app`, `api.monday.com`, `app.asana.com`, `slack.com`,
 `generativelanguage.googleapis.com`, `api.x.ai`, `api.anthropic.com`, `api.openai.com`,
-`169.254.169.254` (the AWS instance-metadata
+`api.mistral.ai`, `api.cohere.com`, `dashscope-intl.aliyuncs.com`, `aiplatform.googleapis.com` (Vertex express mode)
+and `oauth2.googleapis.com` (the Vertex service-account token request; ADR-0352), `169.254.169.254` (the AWS instance-metadata
 address, which appears **only** in the egress guard that blocks it and in the comments explaining
 why), plus `localhost`/`127.0.0.1`/`*.internal` and `example.com`-style documentation strings.
 
@@ -126,7 +127,7 @@ ADR-0034/0043 egress guard adjudicates it.
 ### 3.1 Trace export wire format (ADR-0186 T, 2026-10-07)
 
 - **Format:** OTLP/HTTP **JSON** only (`content-type: application/json`). Every `ResourceSpans` and `ScopeSpans` carries
-  `schemaUrl: https://opentelemetry.io/schemas/1.43.0`, the semantic-conventions version our keys are pinned to
+  `schemaUrl: https://opentelemetry.io/schemas/1.45.0`, the semantic-conventions version our keys are pinned to
   (`OTEL_SCHEMA_URL` in `packages/shared/src/tracing.ts`, derived from the pin).
 - **Open tracing UIs** (ADR-0177 rows 18–19 — export destinations only, never bundled or hosted): the export is
   checked against hand-written fixtures of each one's documented ingest shape

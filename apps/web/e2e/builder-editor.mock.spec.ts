@@ -344,7 +344,7 @@ test.describe("ADR-0172: agent editor", () => {
     await page.getByRole("dialog", { name: "Delete Intake reviewer?" }).getByRole("button", { name: "Delete agent" }).click();
     await expect(page).toHaveURL(/\/ui\/builder\/agents$/);
     expect(st.calls.some((c) => c.method === "DELETE" && c.path === `/v1/builder/agents/${id}`)).toBe(true);
-    await expect(page.getByRole("link", { name: "Open Intake reviewer" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Intake reviewer$/ })).toHaveCount(0);
   });
 
   test("an agent shared with you is view only, and flags tools you lack", async ({ page }) => {

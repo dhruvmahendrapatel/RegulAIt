@@ -1,6 +1,7 @@
 /* ADR-0173 batch 2b — the Prompts, Playground and Webhooks screens. Tokens only. */
 
-.cardLink {
+.card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -9,20 +10,29 @@
   border-radius: var(--rg-r-lg);
   background: var(--rg-glass);
   color: inherit;
-  text-decoration: none;
   min-width: 0;
 }
-.cardLink:hover {
+.card:hover {
   border-color: var(--rg-line-strong);
   box-shadow: var(--rg-shadow-sm);
 }
-.cardLink:focus-visible {
+.card:has(.cardName:focus-visible) {
   outline: 2px solid var(--rg-signal-ring);
   outline-offset: 2px;
 }
+/* the card's one link sits on the prompt's name; its ::after covers the card, so a click anywhere opens the prompt */
 .cardName {
   font-weight: 600;
   color: var(--rg-ink);
+  text-decoration: none;
+}
+.cardName:focus-visible {
+  outline: none;
+}
+.cardName::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 .facts {
   display: flex;

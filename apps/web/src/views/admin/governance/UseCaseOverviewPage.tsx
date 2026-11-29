@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../../api/client";
 import type { DirectoryUser, UseCaseCondition, UseCaseLifecycleDetail, UseCaseResubmission, UseCaseReview, UseCaseRiskAcceptance } from "../../../api/types";
 import { ago, frameworkLabel, humanize, plural, providerLabel } from "../../../api/format";
-import { Badge, Button, Card, EmptyState, ErrorState, Field, InfoButton, Input, Modal, RecordError, Select, SkeletonBlock, Table, Tabs, Textarea, tabIds, type Tone } from "../../../ui/kit";
+import { Badge, Button, Card, EmptyState, ErrorState, Field, InfoButton, Input, Modal, RecordError, Select, SkeletonBlock, Table, Tabs, Textarea, VisuallyHidden, tabIds, type Tone } from "../../../ui/kit";
 import { CardBoundary } from "../../../ui/CardBoundary";
 import { NotAvailableToYou, QueryGate, RemoveButton, isRefusal, useAction } from "../adminKit";
 import v from "../../views.module.css";
@@ -16,6 +16,7 @@ import ix from "./intakeHelp.module.css";
 import { resubmitPath } from "./registryModel";
 import { detailRationales, detailUnsure, questionLabel } from "./registrationModel";
 import { DependencyGraphPanel } from "./DependencyGraphPanel";
+import { AssetScoreCard } from "./AssetScore";
 import { RiskLibraryPicker } from "./RiskLibraryPicker";
 import { AgentStewardshipLine } from "../integrations/AgentStewardship";
 import type { AgentStewardship } from "../integrations/agentStewardshipModel";
@@ -480,6 +481,7 @@ function OverviewTab(props: {
         onRetryDetail={props.onRetryDetail}
         onRefresh={props.onRefresh}
       />
+      <AssetScoreCard kind="use_case" assetId={data.useCase.id} />
       <div className={s.dashboardGrid}>
         <Card title="Purpose and context">
           <div className={v.stack}>
@@ -878,7 +880,7 @@ export function AuditTab({ rows, total, useCaseId, isAdmin }: { rows: OverviewRe
       ) : null}
       {/* #465 review L2: the audit log is an admin surface, so only an admin is offered a link into it */}
       {isAdmin ? (
-        <p><Link to={trail} aria-label="View all of this use case's audit trail">View all →</Link></p>
+        <p><Link to={trail}>View all<VisuallyHidden> of this use case's audit trail</VisuallyHidden> <span aria-hidden>→</span></Link></p>
       ) : (
         <p className={v.dim} data-testid="use-case-audit-admin-only">The full audit trail and its CSV export are open to administrators. Ask an administrator for this use case&apos;s full trail.</p>
       )}

@@ -20,8 +20,17 @@ const root = path.dirname(require.resolve("oidc-provider/package.json"));
 const read = (p: string) => readFileSync(path.join(root, p), "utf8");
 
 describe("oidc-provider pinned contract (R11)", () => {
-  it("is exactly 9.12.2", () => {
-    expect(JSON.parse(read("package.json")).version).toBe("9.12.2");
+  // 9.12.2 -> 9.15.1 (contract review, every 9.13.0-9.15.1 changelog entry and the
+  // code diff): the grants.js helpers and replay_detection.js are unchanged, and the
+  // pre-claim hook order below holds. Changes that reach our configuration only
+  // tighten it: DPoP replay records are kept longer, client-assertion replay expiry
+  // rounds up, a provider JWK carrying key_ops is refused (ours has none), and a
+  // grant the client may not use answers unauthorized_client. The rest (PKCE without
+  // redirect_uri, refresh-token defaults, CIMD, attestation, CIBA, PAR, VCI) is in
+  // flows we switch off. Our strict settings stay ours: no refresh tokens, no browser
+  // flows, private_key_jwt / tls_client_auth only, our DPoP nonce profile.
+  it("is exactly 9.15.1", () => {
+    expect(JSON.parse(read("package.json")).version).toBe("9.15.1");
   });
 
   it("exports the two grant helpers the exchange grant uses", () => {
