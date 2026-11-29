@@ -56,9 +56,14 @@ more than 200 groups gets an overage pointer instead of the list, and RegulAIt d
    | `displayName` | `displayName` |
    | `mail` | `emails[type eq "work"].value` |
    | `objectId` | `externalId` |
+   | `givenName` | `name.givenName` |
+   | `surname` | `name.familyName` |
+   | `jobTitle` | `title` |
 
-   The other default mappings (`name.givenName`, `name.familyName`, `title`, addresses, phone numbers, the enterprise
-   extension) are refused when Entra sends an update for them (PILOT_READINESS G0-2).
+   `name.givenName`, `name.familyName` and `title` are stored (1 to 256 characters, no control characters; an
+   invalid value is refused with `invalidValue`). Delete the other default mappings (addresses, phone numbers,
+   `preferredLanguage`, the enterprise extension): an update for them is refused with `invalidPath`, never silently
+   dropped. Both Entra PATCH shapes are accepted, with and without the `aadOptscim062020` flag.
 
 4. **Groups.** Keep `displayName`, `externalId` (`objectId`) and `members`.
 
