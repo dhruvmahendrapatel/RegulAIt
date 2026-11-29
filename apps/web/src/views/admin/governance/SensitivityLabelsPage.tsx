@@ -214,7 +214,7 @@ export default function SensitivityLabelsPage() {
                       <Button
                         size="sm"
                         variant="ghost"
-                        aria-label={`Remove the mapping of ${r.label.name}`}
+                        aria-label={`Remove mapping of ${r.label.name}`}
                         disabled={!r.label.rule || act.busy}
                         title={r.label.rule ? undefined : "This label has no mapping to remove."}
                         onClick={() => setRemoving(r.label)}

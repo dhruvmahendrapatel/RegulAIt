@@ -474,7 +474,7 @@ function MappingEditor(props: {
                     </Field>
                   </div>
                   {draft.lists.length > 1 && (
-                    <Button size="sm" variant="ghost" onClick={() => removeList(i)} aria-label={`Remove ${legend.toLowerCase()}`}>
+                    <Button size="sm" variant="ghost" onClick={() => removeList(i)} aria-label={`Remove this sum: ${legend.toLowerCase()}`}>
                       Remove this sum
                     </Button>
                   )}

@@ -106,7 +106,8 @@ test.describe("ADR-0187 X28: Model artifacts in Admission review", () => {
     // a pickle (protocol 4) named as safetensors: the name decides nothing
     await page.getByTestId("artifact-file").setInputFiles({ name: "innocent.safetensors", mimeType: "application/octet-stream", buffer: Buffer.from([0x80, 0x04, 0x95, 0x00, 0x00, 0x2e]) });
     await page.getByRole("button", { name: "Upload", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Open innocent.safetensors" })).toBeVisible();
+    // the upload opens the new artifact, so its row toggle reads, and is named, "Close" (WCAG 2.5.3)
+    await expect(page.getByRole("button", { name: "Close innocent.safetensors", exact: true })).toBeVisible();
     const upload = eng.calls.find((c) => c.method === "POST" && c.path === "/v1/model-artifacts");
     expect(upload?.headers["content-type"]).toBe("application/octet-stream");
     expect(upload?.headers["x-regulait-csrf"]).toBe("1");
@@ -320,7 +321,8 @@ test.describe("ADR-0187 X28: Model artifacts in Admission review", () => {
     await expect(page.getByTestId("delete-error")).toHaveText(
       "This artifact is still in use, so it was not deleted: a scan of it is cited as model-card evidence, or a run on it has not finished. Detach the evidence from the model card or wait for the run to end, then delete it.",
     );
-    await expect(page.getByRole("button", { name: "Open weights.safetensors" })).toBeVisible();
+    // still listed, and still open from the URL: its row toggle reads, and is named, "Close"
+    await expect(page.getByRole("button", { name: "Close weights.safetensors", exact: true })).toBeVisible();
     await expectAxeClean(page, "delete refused in use");
   });
 

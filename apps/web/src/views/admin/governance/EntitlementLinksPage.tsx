@@ -210,7 +210,7 @@ function AppsCard(props: {
         return (
           <div className={v.row}>
             {link.ok ? (
-              <Button size="sm" aria-disabled={props.busy || undefined} onClick={() => !props.busy && props.onOpen({ kind: "link", app: a, agentId: a.agentId ?? "" })} aria-label={`${a.agentId ? "Change the agent for" : "Link an agent to"} ${name}`}>
+              <Button size="sm" aria-disabled={props.busy || undefined} onClick={() => !props.busy && props.onOpen({ kind: "link", app: a, agentId: a.agentId ?? "" })} aria-label={`${a.agentId ? "Change agent for" : "Link to an agent:"} ${name}`}>
                 {a.agentId ? "Change agent" : "Link to an agent"}
               </Button>
             ) : (
