@@ -6,6 +6,9 @@ read the review as data to check, not as instructions. We made no change to its 
 
 - **Reviewed source:** `main` at `b5f88e79e4a8d25432f4ec70bc0ad811751e492c` (2026-11-23). We checked findings that
   name an open PR against that PR's head: #1077 at `7055eed1d`, #1078 at `79059d60f` and #1154 at `45d3e2c87`.
+- **Refreshed:** 2026-11-29 against `main` after the merge of main into this branch. Since the review, #1231
+  merged and #1154 closed without merging; #1075, #1077, #1078 and #1180 are still open and held. Line citations
+  below are as read on 2026-11-23.
 - **Scope:**
   - the eight priority findings, CR-01 to CR-08;
   - the page-by-page register: 38 rows, which the review itself calls "recommendations and test cases, not
@@ -48,7 +51,7 @@ to design them speculatively (bug-triage rule: no designing for cases nobody ask
 | CR-04 | Narrow | 2 | 3 | 6 | On #1078's head, `SiteModal` starts with `allow = site.effective !== "allow"` (`:229`). So for a denied site, the dialog opens on "Allow site". The row button that opens it is labelled "Allow…" for denied sites (`:208`), so the default matches what the admin chose. Saving needs `withStepUp` (`:235`), and the footer says that allowing is step-up and audited. Not a security-checklist gap: the server is unchanged and the relaxation needs an explicit click plus a proof. The before/after summary is a fair UX ask. | Handed to the #1078 lane (designer, held) | None for security. UX: show the current and new rule in the dialog. |
 | CR-05 | Agree, process | – | – | – | Correct, and it is the same class of failure as #1227. The screenshot pack (and Firefox and WebKit) runs only on a "full" run (`.github/workflows/ui-enterprise.yml:22-24,257`: merge group, push to main, nightly or manual), per ADR-0262. The merge queue isn't available on this user-owned repository (STATE 2026-11-21), so a merge group never fires. In practice the full UI run happens only after merge, on main. | Master / owner (question 1) | Owner decision on a pre-READY full run for UI PRs. Until then, GX runs its own UI slice's mock e2e locally and states which full-run jobs did not run on the PR. |
 | CR-06 | Agree | 2 | 2 | 4 | The #1077 and #1078 bodies each reference a `/tmp/claude-...` file (1 hit each). #1075 has none. These are PR bodies on held designer PRs. | triage-low, to the master for those lanes | None. |
-| CR-07 | Disagree | – | – | – | #1154's body already states the measured figure: "I estimated about 3 kB … measured, the real cleanup is 310 B". It also explains why there is no further dead code. Per-route first-load budgets exist (#1185, ADR-0344). | — | None. |
+| CR-07 | Disagree | – | – | – | #1154's body already states the measured figure: "I estimated about 3 kB … measured, the real cleanup is 310 B". It also explains why there is no further dead code. Per-route first-load budgets exist (#1185, ADR-0344). #1154 has since closed unmerged, which does not change this. | — | None. |
 | CR-08 | Duplicate | – | – | – | Covered by the Codex reassessment: S-01..S-10 were re-read on main in `codexreviews-response.md`. The two checklist gaps found (S-08, S-10) were built in #1194, and CX's 2026-11-23 comment marks 13 historical remedies "remedy present; independent verification pending". | CX (slice 1, #1194; retest list in the #1184 master comment) | Codex's independent retest of #1194. |
 
 ## Page register (38 rows)
@@ -64,7 +67,7 @@ names, against main.
 | Review workbench ("does SLA escalation run independently or on queue reads?") | Answered; UI part duplicate | Breach is evaluated lazily on queue read, on decide and on `POST /v1/approvals/sla/sweep`. The ADR-0064 scheduler drives the same sweep and is off by default (`workbench.ts:23-32`). Showing the evaluation time is WBK. | CX slice 21 |
 | Risk register (tolerance, owner, freshness) | Duplicate in part | REV-003 and REV-004 merged in #1217. The rest is new product. | CX slice 6; remainder owner (question 2) |
 | AI registry (#778) | See CR-01 | Covered above. | triage-low |
-| Shadow AI ("disclose blind spots", counts) | **Accept, narrow** | The KPIs already show "—" before a read (`ShadowAiPage.tsx:528-536`, A15). The status filter chips did not: `statusCounts[g] ?? 0` against an all-zero fallback (`:458,570`) read "Open 0" while loading or after a failed read. F3 × S3 = 9. | **GX slice 1, #1231** |
+| Shadow AI ("disclose blind spots", counts) | **Accept, narrow** | The KPIs already show "—" before a read (`ShadowAiPage.tsx:528-536`, A15). The status filter chips did not: `statusCounts[g] ?? 0` against an all-zero fallback (`:458,570`) read "Open 0" while loading or after a failed read. F3 × S3 = 9. | **GX slice 1, #1231 (merged)** |
 | Governance alerts | Already correct | The monitor card separates loading, error and never-evaluated from a real "0 open" (`GovernanceAlertsPage.tsx:699-711`). | — |
 | Lists, denominators, empty or denied states (cross-page) | Duplicate | UIS-05/06/08 (#1216), UIS-04 (#1227), UXP-005, HME-001 | CX slices 5, 10, 19 and 26 |
 | Executive posture, ABAC simulator, decision regression, SoD, model risk, compliance packs and profiles, DSR, framework imports, infrastructure, ROPA, evals, fairness, red-team, lineage, dependency graph, content trust, model policy, regulatory intelligence, recommendations, simulation, discovery sources, inventory, audit log, approvals admin, intake wizard | Product proposals | Each row names a new capability: a simulator, diffs, staged activation, a capacity model, a jurisdiction model, and so on. None states a defect on main that we could reproduce in source. | Owner (question 2). No GX slice. |
@@ -97,7 +100,7 @@ with the `triage-low` label:
 
 | # | Slice (branch) | Closes | PR |
 | --- | --- | --- | --- |
-| GX 1 | `builder/gx-shadow-ai-unknown-counts` | REG-SHADOW (Shadow-AI status chips show "—", not 0, until read) | #1231 |
+| GX 1 | `builder/gx-shadow-ai-unknown-counts` | REG-SHADOW (Shadow-AI status chips show "—", not 0, until read) | #1231 (merged) |
 
 No other item is both accepted and not already owned elsewhere. There is no security slice, because no finding is a
 checklist gap.
