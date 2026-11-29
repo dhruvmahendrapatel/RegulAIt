@@ -679,17 +679,18 @@ test("M1: Back after direct URL entry warns and sends the latest exit snapshot",
 
   gw.draftPutStatus = null;
   await page.getByLabel("Use-case name").fill("Latest direct-URL proposal");
-  const exits: Array<{ title: string; owner: string }> = [];
-  await page.exposeFunction("recordDraftExit", (body: string, owner: string) => {
-    exits.push({ title: JSON.parse(body).state.form.title, owner });
-  });
   // Page request interception cannot complete a keepalive that outlives its
   // document. Observe its actual invocation without replacing the fetch.
+  // The record goes to sessionStorage, written synchronously inside the call: since Playwright 1.65 a binding called
+  // from a document that is unloading (pagehide) never reaches the test, while this tab's storage outlives the
+  // document and is read back on the page Back lands on.
   await page.evaluate(() => {
     const original = window.fetch.bind(window);
     window.fetch = (input, init) => {
       if (String(input).startsWith("/v1/use-cases/draft") && init?.keepalive) {
-        void (window as any).recordDraftExit(String(init.body), (init.headers as Record<string, string>)["x-regulait-draft-owner"]);
+        const exits = JSON.parse(sessionStorage.getItem("e2e.draftExits") ?? "[]");
+        exits.push({ title: JSON.parse(String(init.body)).state.form.title, owner: (init.headers as Record<string, string>)["x-regulait-draft-owner"] });
+        sessionStorage.setItem("e2e.draftExits", JSON.stringify(exits));
       }
       return original(input, init);
     };
@@ -697,7 +698,8 @@ test("M1: Back after direct URL entry warns and sends the latest exit snapshot",
   page.once("dialog", (dialog) => void dialog.accept());
   await page.goBack();
   await expect(page).toHaveURL(/\/ui\/admin\/use-cases$/);
-  await expect.poll(() => exits).toContainEqual({ title: "Latest direct-URL proposal", owner: "u" });
+  const exits = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("e2e.draftExits") ?? "[]") as Array<{ title: string; owner: string }>);
+  await expect.poll(exits).toContainEqual({ title: "Latest direct-URL proposal", owner: "u" });
 });
 
 async function signIn(page: Page, email: string) {
