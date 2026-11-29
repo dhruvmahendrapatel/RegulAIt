@@ -3,59 +3,59 @@
   "engines": {
     "promptfoo": {
       "repository": "ghcr.io/dhruvmahendrapatel/regulait-engine-promptfoo",
-      "manifestDigest": "sha256:c54fe2d821a46cd7a6ed68c09cac2b3713d99ae2cf705d4f6957c99c29db0be2",
-      "imageId": "sha256:d500a7b03421aa96fd10126a7c6f75f2f8b76115781d65570dbdeb7dd27dbe30",
-      "publishGeneration": 9,
-      "sourceCommit": "fe5cfbb43a61f3ad975d260170f6c29beab03a44",
-      "publishedAt": "2026-10-24T23:15:26.890Z"
+      "manifestDigest": "sha256:8b7f4bbadb3a51c10082efca757dcc7e8a28ac1da7b30f7e64a59995ca3f3611",
+      "imageId": "sha256:e8270dfd1993d4f1e2b43f8ac0ab0fd658a2d026bc72270102fa98cc77698998",
+      "publishGeneration": 10,
+      "sourceCommit": "3956b86cba3ee840c6f93b4ac2af2a4d321cb6ac",
+      "publishedAt": "2026-11-29T00:50:59.341Z"
     },
     "modelscan": {
       "repository": "ghcr.io/dhruvmahendrapatel/regulait-engine-modelscan",
-      "manifestDigest": "sha256:2980529bf57d232760c9400f34a5e701411acc79b59a462f4e20d3a4dda60ac2",
-      "imageId": "sha256:334f94729d99b0b4ce333c6c48add3c14752ec1bcbb67628147b7002c1690480",
-      "publishGeneration": 8,
-      "sourceCommit": "4ae0eebcb170abf65840baafe9bec834ac4ea4a4",
-      "publishedAt": "2026-10-24T22:26:31.270Z"
+      "manifestDigest": "sha256:cf0ea4628fb8012ef48cfbfeb644037deab8bc57dd9539aafb011d77a59c4fb8",
+      "imageId": "sha256:cad9c3c05375bec93d28b8063d1b1a1c098830d17c6f01da2cfaf8b5373423a5",
+      "publishGeneration": 9,
+      "sourceCommit": "3956b86cba3ee840c6f93b4ac2af2a4d321cb6ac",
+      "publishedAt": "2026-11-29T00:50:59.341Z"
     },
     "garak": {
       "repository": "ghcr.io/dhruvmahendrapatel/regulait-engine-garak",
-      "manifestDigest": "sha256:70c59a0177cfba5063a587de5dc958e60bedae2487997e4d01b62a747b50cf52",
-      "imageId": "sha256:5c0ab003fe301804cd7f98653ca61017ea31886549f2fac1b2e25589cc40483a",
-      "publishGeneration": 9,
-      "sourceCommit": "4ae0eebcb170abf65840baafe9bec834ac4ea4a4",
-      "publishedAt": "2026-10-24T22:26:31.270Z"
+      "manifestDigest": "sha256:db18cde39f019c43ab5456e816b3d3beea97ee4ff3a93656228f5994575f1f78",
+      "imageId": "sha256:c4818e3fba67035fa72acf4de69670ede88dbc40fa2e8f03e1d87945fe8d147c",
+      "publishGeneration": 10,
+      "sourceCommit": "3956b86cba3ee840c6f93b4ac2af2a4d321cb6ac",
+      "publishedAt": "2026-11-29T00:50:59.341Z"
     },
     "spikee": {
-      "repository": null,
-      "manifestDigest": null,
-      "imageId": null,
-      "publishGeneration": 0,
-      "sourceCommit": null,
-      "publishedAt": null
+      "repository": "ghcr.io/dhruvmahendrapatel/regulait-engine-spikee",
+      "manifestDigest": "sha256:1d53b5a3e7354b506856a7ec9f51b9c6c1d51dfdda9e0d9c641db3f5585a2408",
+      "imageId": "sha256:035d663b461e10037479faa1c663949800d09d4f43f07211bf4fc9a60441c4dd",
+      "publishGeneration": 1,
+      "sourceCommit": "3956b86cba3ee840c6f93b4ac2af2a4d321cb6ac",
+      "publishedAt": "2026-11-29T00:50:59.341Z"
     },
     "mcpscanner": {
-      "repository": null,
-      "manifestDigest": null,
-      "imageId": null,
-      "publishGeneration": 0,
-      "sourceCommit": null,
-      "publishedAt": null
+      "repository": "ghcr.io/dhruvmahendrapatel/regulait-engine-mcpscanner",
+      "manifestDigest": "sha256:31c9c332e5e7b63b8bbcbf0ff432216b14343c86c3d5050c556e9f5e8ccc2ed6",
+      "imageId": "sha256:ad6f00ad3f31e8ce75a63b269e6828d00e2f5609d45df88109ad52c966dec5b3",
+      "publishGeneration": 1,
+      "sourceCommit": "3956b86cba3ee840c6f93b4ac2af2a4d321cb6ac",
+      "publishedAt": "2026-11-29T00:50:59.341Z"
     },
     "skillscanner": {
-      "repository": null,
-      "manifestDigest": null,
-      "imageId": null,
-      "publishGeneration": 0,
-      "sourceCommit": null,
-      "publishedAt": null
+      "repository": "ghcr.io/dhruvmahendrapatel/regulait-engine-skillscanner",
+      "manifestDigest": "sha256:7b8ef15e19d6887973d5b2519ce9097ffd4452b541826c17430e0eec710a40af",
+      "imageId": "sha256:39f8839ff13e102023bbd9fd2f662299ab5104c1f0198c8dd10d1a7fd1631bb6",
+      "publishGeneration": 1,
+      "sourceCommit": "3956b86cba3ee840c6f93b4ac2af2a4d321cb6ac",
+      "publishedAt": "2026-11-29T00:50:59.341Z"
     },
     "fairlearn": {
-      "repository": null,
-      "manifestDigest": null,
-      "imageId": null,
-      "publishGeneration": 0,
-      "sourceCommit": null,
-      "publishedAt": null
+      "repository": "ghcr.io/dhruvmahendrapatel/regulait-engine-fairlearn",
+      "manifestDigest": "sha256:aa612bbc0a3893e3fca4ad2c3839fcea629d65c666ba4edd4ca7b74eeb742d88",
+      "imageId": "sha256:384aeb22840d51d88ecb960f2800ea8bec1ed73f22493f2d3ccab72974d01390",
+      "publishGeneration": 1,
+      "sourceCommit": "3956b86cba3ee840c6f93b4ac2af2a4d321cb6ac",
+      "publishedAt": "2026-11-29T00:50:59.341Z"
     }
   }
 }
