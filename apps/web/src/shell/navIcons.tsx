@@ -141,9 +141,11 @@ const BY_ROUTE: Record<string, keyof typeof G> = {
   "/admin/recommendations": "bulb",
   "/admin/certification": "ribbon",
   "/admin/sod": "divide",
+  "/admin/agent-risk": "gauge", // ADR-0339
   "/admin/rules": "sliders",
   "/admin/abac-policies": "tag",
   "/admin/guardrails": "rails",
+  "/admin/sensitivity-labels": "tag", // ADR-0363
   "/admin/content-trust": "shield", // ADR-0193 (I4)
   "/admin/model-policy": "modelGrid",
   "/admin/prompt-versions": "history",

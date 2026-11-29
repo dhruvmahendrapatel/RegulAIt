@@ -49,6 +49,10 @@ export const CONTENT_COLUMN_PATTERN = /^(?:[a-z0-9_]+_)?(?:name|title|descriptio
 const REGISTRY: ReadonlyArray<readonly [object, readonly string[]]> = [
   // --- templates and packs ---
   [s.workflowTemplates, ["name"]],
+  // ADR-0341 §9: a sub-process, typed by an admin like a template
+  [s.workflowFragments, ["name", "description"]],
+  // ADR-0349 slice 4: an admin-typed workflow schedule name, like a template name
+  [s.workflowSchedules, ["name"]],
   [s.compliancePacks, ["title", "description"]],
   [s.compliancePackControls, ["title", "description"]],
   [s.reportDefinitions, ["name", "description"]],
@@ -131,6 +135,8 @@ const REGISTRY: ReadonlyArray<readonly [object, readonly string[]]> = [
   [s.vendorUsageConnectors, ["name"]],
   // ADR-0361: an operator-typed AI SaaS monitor connector name (a pasted vendor key here would be refused)
   [s.aiSaasMonitorConnectors, ["name"]],
+  // ADR-0358 (lane E39): a CMDB connector an admin names, and the IRE data-source name the admin registered on it
+  [s.cmdbConnectors, ["name", "sourceName"]],
   [s.engineRunners, ["name"]],
   [s.executors, ["name"]],
   [s.externalScorers, ["name"]],

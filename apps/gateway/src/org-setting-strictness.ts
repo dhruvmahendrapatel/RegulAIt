@@ -74,6 +74,7 @@ import {
   CONTAINMENT_AUTO_THRESHOLD_DEFAULT,
   containmentThresholdLooser,
   type ContainmentAutoThreshold,
+  PRIVACY_OPS_ENABLED_DEFAULT,
 } from "@regulait/shared";
 
 /** every key `PUT /v1/org/settings` can store (the confirm flag is write-only) */
@@ -256,6 +257,13 @@ export const ORG_SETTING_STRICTNESS: { readonly [K in WritableOrgSettingKey]: St
   routingClassifierScorerId: notEqual(null),
   // ADR-0181: the semantic cache stores prompts and answers — off by default
   semanticCachePolicy: notEqual("off"),
+  // ADR-0352: the meaning-based tier trades exactness for savings — off by default; a lower similarity bar is looser
+  semanticCacheSimilarityEnabled: notEqual(false),
+  semanticCacheSimilarityMin: atLeast(0.95),
+  // which embedder serves is not a loosening by itself (the tier's switch is); naming one is exempt
+  semanticCacheEmbedderId: exempt(OPTIMISATION),
+  // ADR-0352 slice 3: releasing a stream after windowed scans (not one whole-result scan) is looser
+  streamOutputInspection: notEqual("buffer"),
   // ADR-0181: a failed compaction refuses the call rather than sending the full context on
   compactionFailureMode: notEqual("fail_closed"),
 
@@ -312,7 +320,11 @@ export const ORG_SETTING_STRICTNESS: { readonly [K in WritableOrgSettingKey]: St
   dispatchAttributionRequired: notEqual(true),
   // ADR-0224 (P13 c): shipped off (owner 10-30), so nothing is looser than the default; once an org turns the
   // processing limit on, turning it off again is a relaxation
-  privacyOpsEnabled: fromStored(false, (v, b) => b === true && v === false),
+  // the rule follows the one constant: shipped off, nothing is looser than the default and turning it off again is a
+  // relaxation; shipped on, off is relaxed. Flipping PRIVACY_OPS_ENABLED_DEFAULT needs no edit here.
+  privacyOpsEnabled: PRIVACY_OPS_ENABLED_DEFAULT
+    ? notEqual(true)
+    : fromStored(false, (v, b) => b === true && v === false),
   // a longer due date for data-subject requests is looser
   dsrSlaDays: atMost(30),
   certificationReminderHours: exempt(
@@ -336,6 +348,8 @@ export const ORG_SETTING_STRICTNESS: { readonly [K in WritableOrgSettingKey]: St
   budgetHardBlockPct: atMost(100),
   approvalQuorum: notEqual("all"),
   checkReportsAllowUnbound: notEqual(false),
+  // ADR-0349 slice 2: use_existing hands a second start the open instance instead of refusing it
+  workflowStartConflictPolicy: notEqual("refuse"),
   // ADR-0046: a larger bulk cap lets one action decide more approvals at once; the fence off lets bulk reach
   // approvals on PII-blocking projects (U3: writable through this PUT, judged like every other key)
   approvalBulkMaxItems: atMost(25),

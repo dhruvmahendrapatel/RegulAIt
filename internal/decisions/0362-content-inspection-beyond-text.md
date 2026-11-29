@@ -73,13 +73,16 @@ the existing `maxAttachmentsPerDispatch` and `maxAttachmentBytes` org settings.
    decoded document so no encoding (UTF-16 included) can hide it; this closes entity expansion, external entities and
    text injected through internal entities, whatever the expat version.
 4. **Limits.** The hard caps below are baked into the extractor; a request may only lower them. Every zip read stops
-   one byte past its limit, whatever the header claims.
+   one byte past its limit, whatever the header claims. The text cap (750,000 characters, lowered from 2,000,000 by the
+   lane lead on 2026-11-17) keeps the result, as escaped JSON, under the engine contract's 3 MiB raw-report cap for
+   ordinary text (at most 4 UTF-8 bytes a character); text that escapes to more (control characters) makes the report
+   over the cap, which fails closed (`report_too_large`, every file refused).
 
    | Limit | Hard cap |
    |---|---|
    | one input file | 16 MiB |
    | PDF pages | 200 |
-   | text returned per request | 2,000,000 characters |
+   | text returned per request | 750,000 characters |
    | archive entries (OOXML parts count) | 256 |
    | archive nesting | 2 (an archive in an archive in an archive is refused) |
    | uncompressed bytes per archive tree | 64 MiB |
@@ -107,6 +110,50 @@ the existing `maxAttachmentsPerDispatch` and `maxAttachmentBytes` org settings.
    PPM (no Pillow); per-image pixel and per-request OCR-page caps. Until slice 2, an image or a PDF with no text layer
    is refused `needs_ocr`, so it fails closed with inspection on.
 
+## Cost (slice 3)
+
+Content inspection is **off by default per project** because of this cost; it is forced on only by the compliance floor
+(decision 7). A dispatch WITHOUT files pays nothing at all. A dispatch WITH files, where inspection is on, pays one
+sandboxed extraction before any provider work.
+
+**Measured: the extractor itself** (`engines/contentextract/bench.py`, reproducible; 2026-11-17, 4 vCPU Intel Xeon
+2.1 GHz, CPython 3.13, pypdfium2 5.15.2, Tesseract 5.3.4; median of 7 warm runs, p95, and the median of a cold process
+that starts the interpreter, imports, extracts and writes the result, which is what one sandboxed task pays):
+
+| File | Size | Warm median | Warm p95 | Cold process |
+|---|---|---|---|---|
+| CSV, 10,000 rows | 468 KB | 2.7 ms | 8.9 ms | 54 ms |
+| DOCX, 2,000 paragraphs | 23 KB | 7.0 ms | 8.3 ms | 53 ms |
+| XLSX, 5,000 rows | 52 KB | 20 ms | 42 ms | 69 ms |
+| ZIP, 50 text files | 12 KB | 1.3 ms | 1.7 ms | 42 ms |
+| PDF, 1 text page | 1.5 KB | 0.6 ms | 1.7 ms | 76 ms |
+| PDF, 50 text pages | 1.8 KB | 13 ms | 15 ms | 88 ms |
+| PDF, 200 text pages (the page cap) | 2.7 KB | 47 ms | 51 ms | 126 ms |
+| PNG, 1 page, OCR | 13 KB | 137 ms | 163 ms | 192 ms |
+| PDF, 1 scanned page, OCR | 10 KB | 338 ms | 358 ms | 405 ms |
+| PDF, 5 scanned pages, OCR | 10 KB | 1,810 ms | 1,964 ms | 1,849 ms |
+
+Read as: text formats cost **~40–130 ms per sandboxed task, most of it interpreter start**; OCR costs **~140 ms per image
+and ~350 ms per scanned page** on one core, so the 20-OCR-page cap is ~7 s, inside the 20 s extractor deadline.
+Throughput is one core per concurrent inspection: roughly 3 scanned pages, or 10–20 text documents, per second per
+core.
+
+**Modelled, not measured: the pipeline around it** (from the engine contract's constants; no built image could be
+timed here, and the repository records no measured gVisor start-up, ADR-0190 I0):
+
+| Step | Cost | Source |
+|---|---|---|
+| Runner picks up the queued run | 0–5 s (an idle runner polls every 5 s) | `packages/engine-runner/src/loop.ts` idle interval |
+| Bridge notices the job | ≤ 250 ms | `task-bridge.ts` tick |
+| Sandbox start (gVisor) and input fetch | not measured | ADR-0190 I5 |
+| Result frames back to the gateway | ≤ 250 ms per poll | `engine-tasks.ts` frame wait |
+| Gateway awaits the run's end | ≤ 100 ms per poll | `awaitContentExtractResult` |
+
+So an inspected dispatch with files adds **from under a second to several seconds** of latency today, dominated by
+the runner's idle poll, not by extraction. Follow-ups (PENDING): a short idle interval or a long-poll lease for this
+engine's runner, which removes most of it, and an end-to-end timing of the built image under gVisor once the image is
+admissible (owner questions 1 and 3).
+
 ## Consequences
 
 - A file in a prompt meets the same rules as the prompt, where inspection is on. Where it is off, the audit says the
@@ -127,11 +174,81 @@ the existing `maxAttachmentsPerDispatch` and `maxAttachmentBytes` org settings.
 2. **Widen the floor?** Should inspection also be forced on when any guardrail detector is at `block` for the project,
    not only the cascade PII mode? The builder kept the narrower floor so as not to change existing projects' attachment
    behaviour without a decision.
+3. **The OS libraries Debian's Tesseract brings (slice 2).** `tesseract-ocr` 5.5.0-1+b1 depends on cairo, pango, glib,
+   fontconfig and libcurl (its training tools and URL input, neither of which the extractor uses). That puts
+   LGPL-licensed shared libraries (glib, pango, cairo; libcurl's GnuTLS/IDN dependencies) into the image's OS layer,
+   unmodified and dynamically linked. The precedents are the OS layer's GPL system packages every engine image carries
+   and numpy's LGPL `libquadmath` (accepted 2026-10-09, ADR-0187 decision 106). The alternative is a pinned source
+   build of Tesseract 5.5 and Leptonica with curl and the training tools disabled (`-DDISABLE_CURL=ON
+   -DBUILD_TRAINING_TOOLS=OFF`), which removes them at the cost of a compile stage. Pending; the image is held
+   unpublished either way (question 1).
+4. **The org default and the floor** (lane lead, 2026-11-17): The floor applies only to explicit compliance profiles at
+   PII `block`, not the org-default PII mode (also `block` by default, ADR-0181), which would force inspection on
+   everywhere and contradict the owner's off-by-default direction. Should the org default also force it?
 
 ## As built
 
 - **Slice 1a (2026-11-17)**: `engines/contentextract/` (the extractor, its tests, the pinned closure, the reused
   licence gate, the image), `packages/shared/src/content-inspection.ts` and its parity test. No gateway change and no
   migration yet.
+- **Slice 1b-i (2026-11-17)**: the engine is registered, inert. `contentextract` (kind `content_extract`) joins
+  ENGINE_IDS and the manifest (null digest, so it cannot be enabled),
+  compose (runner and build-only image services), the build script and the image build-and-compare workflow. The
+  image is HELD UNPUBLISHED, like mcpscanner and skillscanner, until the owner decides owner question 1 (lane lead,
+  2026-11-17): it has no images-lock entry, the publish gate lists it as unpublished, the build script refuses to push
+  it, and the manifest hardcodes a null digest and task image. Pending migration
+  `content_extract_engine`: the engine row (off), trigger `inspection`, a third `engine_runs_target_check` branch (a
+  `subject` run of `contentextract` only, which may name the request's person and project), and
+  `content_inspection_results` (the result, encrypted under the data key, deleted when read; in the data-key
+  re-encryption registry). The runner and task are the admission-scan shim's (`packages/engine-admission-scan`), made a
+  three-engine subject shim: the extractor differs only in its input argument (the bundle file, not the input root).
+  The image gains that shim stage; the licence gate is now this engine's own copy of mcpscanner's, because the
+  publish gate refuses an engine whose image inputs name another engine's directory. Gateway:
+  `apps/gateway/src/content-inspection-runs.ts` (`enqueueContentExtractRun`, `awaitContentExtractResult` and the
+  input, end and placement hooks). The raw report of a `contentextract` run is never kept on the run. No request-path
+  wiring yet (slice 1b-ii).
+- **Slice 1b-ii (2026-11-17)**: the request path, behind a per-project setting. Pending migration
+  `content_inspection_settings`: `project_content_inspection` (one row per project; no row is off / `refuse`; no
+  row-level security yet, like every project-scoped table, so by the ADR-0234 appendix rule it joins batch 5).
+  `apps/gateway/src/content-inspection.ts`: `effectiveContentInspection` (on = row enabled OR the project's explicit
+  compliance profiles' effective PII mode is `block`, resolved by `projectProfilePiiMode`, the profile resolution
+  `projectPiiMode` uses without its org-default fallback, so an unclassified project, unmatched tags and an unattributed
+  dispatch are never forced (lane lead decision 2026-11-17, owner question 4); under the floor `onUninspectable` is
+  always `refuse`) and `inspectDispatchFiles`, which
+  `dispatchAttempt` runs before the three input checks on every image and document block of the dispatch's messages
+  (so the native invoke path and both compat shims converge on it; the native semantic-cache hit passes its files as
+  `inspectFiles`), once per dispatch (memoised across fallback hops). Extracted text joins the prompt, each file behind
+  `[attachment aN]`, for exactly those checks; a file that cannot be read refuses `422 content_not_inspectable`
+  (index, kind and reason only), audited, before any provider work, or with `pass_not_scanned` goes on recorded
+  `not_scanned`. One `content-inspection` audit row per inspected dispatch (files by index and kind, the extractor's
+  detected type, the PII categories found per file, the engine run and outcome; never a name or any text). With
+  inspection off the native invoke path's dispatch audit row carries an additive `contentInspection` key, every file
+  `not_scanned`. Every engine outcome but a result refuses every file with reason `timeout`; the dispatch-level
+  `engine.outcome` says which (`engine_off`, `not_queued`, `timeout`, `not_run`, `failed`, `no_result`). The request
+  waits at most 30 s (`CONTENT_INSPECTION_DEADLINE_MS`). Routes `GET` (project viewer or admin, `projectRoleGate`) and
+  `PUT` (admin; turning it off or choosing `pass_not_scanned` is a `settings_relax` step-up) `/v1/projects/:projectId/
+  content-inspection`, both with the lane lead's `CONTENT_INSPECTION_COST_NOTE`; KNOWN_UI_GAPS entries on #453. The
+  engine-run sweep deletes unread results and ends extraction runs older than ten minutes (database clock). The
+  vocabulary (file statuses and their transitions, dispatch and engine outcomes, `onUninspectable`) is declared once in
+  `packages/shared/src/content-inspection.ts`. With inspection off an unclassified project's dispatch is byte-identical
+  (`attachments.test.ts` and `org-settings.test.ts` pass unchanged under the shipped org default `block`). PUT on an
+  archived project is refused 409 `project_archived` (`refuseIfArchived`), as `PATCH /v1/projects/:projectId` and its
+  classifications are. Not built: the redact case of decision 5 (no dispatch PII mode redacts today), per-file guardrail attribution,
+  and the response-side files.
 - **Review round 1 on #967 (2026-11-21)**: the DOCTYPE/ENTITY refusal moved from a byte search (which a UTF-16 part
   bypassed) into the parser (`refuse_dtd`, expat handlers on the decoded document); UTF-16 LE/BE and BOM tests added.
+- **Slice 2 (2026-11-17), OCR**: `extract.py` reads PNG and JPEG images and the pages of a PDF that have no text
+  layer with Tesseract 5.5.0 (Debian trixie `tesseract-ocr` 5.5.0-1+b1, `tesseract-ocr-eng` and `-osd` 1:4.1.0-2, exact
+  versions, in the image's test stage and runtime; nothing is downloaded at run time). A scanned page is rendered by
+  PDFium to an 8-bit greyscale PGM at 200 dpi, scaled down to fit the pixel cap (no Pillow). Fixed caps, not
+  request-tunable (`OCR_LIMITS`): 40 MP per image or page, 20,000 px per side, 20 OCR pages per request (images plus
+  scanned pages), 4 MiB of Tesseract output, and the request's remaining deadline as Tesseract's timeout. The image
+  header is checked before Tesseract sees the bytes (a pixel bomb is refused by its PNG IHDR or JPEG SOF). Tesseract
+  runs with no shell, one thread and a fixed environment. A PDF page with no text layer and no OCR engine now fails
+  closed (`needs_ocr`) even when other pages have text; slice 1a passed such a PDF with only its text pages.
+  The image's unit tests run with `REGULAIT_REQUIRE_OCR=1`, so the OCR cases cannot be skipped.
+  On 2026-11-24 the pin moved from `5.5.0-1` to `5.5.0-1+b1`. Debian rebuilt the package as a binary-only update
+  (binNMU, same source), and trixie no longer serves `5.5.0-1`, so the exact pin failed the image build. The language
+  data is unchanged.
+- **Slice 3 (2026-11-17), cost**: `engines/contentextract/bench.py` and the §Cost section above (measured extractor
+  cost per format, OCR included; the surrounding pipeline modelled from the engine contract's constants).

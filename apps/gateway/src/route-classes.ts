@@ -57,6 +57,10 @@ export const AUTH_EXEMPT_ROUTES = new Set([
   "/v1/pm/webhooks/:connectionName",
   // ADR-0360 slice 2: the EDR vendor webhook, authenticated in-route (HMAC or shared token, freshness, replay table)
   "/v1/edr-webhooks/:connectionId",
+  // ADR-0338 slice 1c — the vendor's sign-in redirect for a delegated control credential. A cross-site top-level
+  // navigation from Entra never carries the SameSite=Strict session cookie, so it authenticates IN-ROUTE on ADR-0167's
+  // browser binding (an HMAC of the server-side state, set Lax at the admin's start) and acts as that admin.
+  "/v1/discovery/control-credential/delegated/callback",
   // ADR-0061 — the ChatOps interaction callback. Slack/Teams hold no RegulAIt
   // credential, so this route cannot require one: it authenticates IN-ROUTE on
   // the workspace's signing secret over the exact raw body, with a replay
@@ -480,6 +484,8 @@ export const NON_ADMIN_ROUTES = new Set([
   "POST /v1/workflows/instances/:instanceId/deploy-override",
   "POST /v1/workflows/instances/:instanceId/abort",
   "GET /v1/workflows/instances/:instanceId",
+  // ADR-0349 slice 5: what the instance waits for; the same readers as the instance itself (initiator, admins, approvers)
+  "GET /v1/workflows/instances/:instanceId/pending",
   "GET /v1/approvals",
   // ADR-0226: the queue's Excel export, read through the same visibility as the list (never wider)
   "GET /v1/approvals/export.xlsx",
@@ -651,6 +657,8 @@ export const NON_ADMIN_ROUTES = new Set([
   "GET /v1/context-graph/nodes/:nodeId",
   "GET /v1/context-graph/nodes/:nodeId/neighbours",
   "GET /v1/projects/:projectId/compliance",
+  // ADR-0362: a project viewer may read whether its files are inspected (projectRoleGate in the handler); PUT stays admin
+  "GET /v1/projects/:projectId/content-inspection",
   "GET /v1/projects/:projectId/costs",
   "GET /v1/projects/:projectId/costs.csv",
   // ADR-0044: triggering an eval run is governed by the caller's own AGENT
@@ -677,6 +685,8 @@ export const NON_ADMIN_ROUTES = new Set([
   "GET /v1/decisions",
   "POST /v1/pm/webhooks/:connectionName",
   "POST /v1/edr-webhooks/:connectionId",
+  // ADR-0338 slice 1c: see AUTH_EXEMPT_ROUTES (bound to the starting browser, acts as the admin who started it)
+  "GET /v1/discovery/control-credential/delegated/callback",
   "GET /admin",
   "GET /app",
   "GET /",
