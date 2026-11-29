@@ -159,8 +159,8 @@ test.describe("ADR-0168: one registry, one way in", () => {
     await expect(lifecycle.getByRole("button", { name: "Proposed" })).toHaveCount(0);
     // valid until: a date after approval, an expired approval called out, a dash before; open conditions counted
     // the row's button sits in its name cell (UIS-04); the other values are in the row around it
-    const approvedButton = table.getByRole("button", { name: /^Support ticket summarizer, Approved/ });
-    const approved = table.getByRole("row").filter({ has: page.getByRole("button", { name: /^Support ticket summarizer, Approved/ }) });
+    const approvedButton = table.getByRole("button", { name: /^Support ticket summarizer, (.+, )?Approved — open preview$/ });
+    const approved = table.getByRole("row").filter({ has: page.getByRole("button", { name: /^Support ticket summarizer, (.+, )?Approved — open preview$/ }) });
     await expect(approved).toContainText("20 Aug 2027");
     await expect(approved.getByRole("cell").nth(6)).toHaveText("2");
     await expect(table.getByRole("row").filter({ has: page.getByRole("button", { name: /^Fraud scoring model/ }) })).toContainText("Expired 1 Sept 2026");
@@ -237,7 +237,7 @@ test.describe("ADR-0168: one registry, one way in", () => {
       await page.setViewportSize({ width, height: 950 });
       await mockApi(page);
       await page.goto("/ui/admin/use-cases");
-      await expect(page.getByRole("button", { name: /^Support ticket summarizer, Approved/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Support ticket summarizer, (.+, )?Approved — open preview$/ })).toBeVisible();
       await expect(page.getByRole("button", { name: "Download Excel" })).toBeVisible();
       const retire = page.getByRole("button", { name: "Retire Support ticket summarizer" });
       const retireBox = await retire.boundingBox();
@@ -271,7 +271,7 @@ test.describe("ADR-0168: one registry, one way in", () => {
     await confirm.click();
     await expect(dialog).toHaveCount(0);
     expect(retired).toEqual([{ reason: "Superseded by a narrower use case" }]);
-    await expect(page.getByRole("button", { name: /^Credit-limit-increase assistant, Retired/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Credit-limit-increase assistant, (.+, )?Retired — open preview$/ })).toBeVisible();
   });
 
   test("headline counts wait for the registry and an empty response offers registration", async ({ page }) => {
@@ -306,11 +306,11 @@ test.describe("ADR-0168: one registry, one way in", () => {
     await expect(failed).toBeVisible();
     failure = null;
     await failed.getByRole("button", { name: "Retry" }).click();
-    await expect(page.getByRole("button", { name: /^Support ticket summarizer, Approved/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Support ticket summarizer, (.+, )?Approved — open preview$/ })).toBeVisible();
     failure = 403;
     await page.reload();
     await expect(page.getByRole("alert").filter({ hasText: "You don't have access to this view" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Support ticket summarizer, Approved/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Support ticket summarizer, (.+, )?Approved — open preview$/ })).toHaveCount(0);
   });
 
   test("the admin boundary prevents registry reads from a non-admin session", async ({ page }) => {

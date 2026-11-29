@@ -12,7 +12,7 @@ import { pendingQueueQuery, pendingRows, queueTotal } from "../api/approvalQueue
 import { useSession } from "../session/SessionContext";
 import { useTheme } from "../ui/useTheme";
 import { Lockup } from "../ui/Brand";
-import { InfoButton } from "../ui/kit";
+import { InfoButton, VisuallyHidden } from "../ui/kit";
 import { ADMIN_GROUPS, SUITES, WORKSPACE, SuiteGlyph, suiteHome, shadowedByMoreSpecific, suiteOfPath, type NavEntry } from "./suites";
 import { NavGlyph, RailGlyph } from "./navIcons";
 import { CommandPalette } from "./CommandPalette";
@@ -298,8 +298,6 @@ export default function AppShell(props: { children: ReactNode }) {
       <NavLink
         key={n.to}
         to={n.to}
-        // the count is part of the link's name: an aria-label on the plain badge span is not announced
-        aria-label={n.to === "/inbox" && pendingCount > 0 ? `${n.label}, ${pendingShown} pending approvals` : undefined}
         end={n.to === "/" || shadowed}
         className={({ isActive }) =>
           !shadowed && (isActive || (n.also ?? []).some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)))
@@ -315,8 +313,11 @@ export default function AppShell(props: { children: ReactNode }) {
         <NavGlyph to={n.to} label={n.label} className={s.navIcon} />
         <span className={s.navLabel}>{n.label}</span>
         {n.to === "/inbox" && pendingCount > 0 && (
-          <span className={s.navCount} aria-hidden>
+          // the count is part of the link's name, read from the visible text so the name holds what is shown
+          // (WCAG 2.5.3): "Inbox 4 pending approvals"
+          <span className={s.navCount}>
             {pendingShown}
+            <VisuallyHidden> pending approvals</VisuallyHidden>
           </span>
         )}
       </NavLink>

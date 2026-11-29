@@ -74,7 +74,8 @@ async function open(page: Page, where: "redteam" | "evals", init?: Parameters<ty
 }
 
 // UIS-04: each run row carries a button named for the run in its first cell
-const runButton = (page: Page, id: string) => page.getByRole("button", { name: new RegExp(`^Engine run \\w+, .*, id ${id}$`) });
+// the row's button: the engine cell's text first (WCAG 2.5.3), then the status and the run id
+const runButton = (page: Page, id: string) => page.getByRole("button", { name: new RegExp(`, engine run ${id}$`) });
 const runRow = (page: Page, id: string) => page.getByRole("row").filter({ has: runButton(page, id) });
 const form = (page: Page) => page.getByTestId("engine-run-form");
 

@@ -341,7 +341,7 @@ function TryIt(props: { binding: ModelBinding | null; bindings: ModelBinding[]; 
       <div className={s.codeHead}>
         <Tabs tabs={SNIPPET_TABS} active={tab} onChange={(id) => setTab(id as SnippetTab)} />
         <span className={s.grow} />
-        <Button size="sm" onClick={() => void copy()} aria-label={`Copy ${tabLabel} sample`}>
+        <Button size="sm" onClick={() => void copy()} aria-label={`${copied === tab ? "Copied" : "Copy"} ${tabLabel} sample`}>
           {copied === tab ? "Copied" : "Copy"}
         </Button>
       </div>
