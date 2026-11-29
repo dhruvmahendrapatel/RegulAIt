@@ -153,7 +153,7 @@ test.describe("I-2 rollout B: Scheduled jobs expand in place", () => {
     await expect(region).toBeFocused();
     await expect(region.getByText("2 consecutive failure(s)")).toBeVisible();
     await expect(region.getByText("database unreachable").first()).toBeVisible();
-    await expect(region.getByRole("button", { name: "Show the full run history of approval-sla" })).toBeVisible();
+    await expect(region.getByRole("button", { name: "Full history of approval-sla", exact: true })).toBeVisible();
     await expectAxeClean(page, "Scheduled jobs, an expanded job row");
 
     await page.keyboard.press("Escape");

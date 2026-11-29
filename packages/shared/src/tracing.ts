@@ -36,7 +36,7 @@
  *
  * ADR-0173 batch 2c / ADR-0177 step 1 — TRACE STANDARDS. The attribute KEYS now
  * come from the pinned `@opentelemetry/semantic-conventions` incubating exports
- * (Apache-2.0, 1.43.0) rather than string literals, and `otel-conformance.test.ts`
+ * (Apache-2.0, 1.45.0) rather than string literals, and `otel-conformance.test.ts`
  * checks every `gen_ai.*` / `mcp.*` key we emit against that same pinned
  * module. The six emitter gaps ADR-0177 lists are closed here:
  * `gen_ai.provider.name` (with `gen_ai.system` kept for the transition), an
@@ -364,9 +364,9 @@ export type TraceExportProfile = (typeof TRACE_EXPORT_PROFILES)[number];
 
 /** the pinned convention versions, stated on the export config surface */
 export const TRACE_STANDARDS_PINS = {
-  otelSemanticConventions: "1.43.0",
+  otelSemanticConventions: "1.45.0",
   openInferenceGenai: "0.4.0",
-  openInferenceSemanticConventions: "2.14.0",
+  openInferenceSemanticConventions: "2.18.0",
 } as const;
 
 /**
@@ -378,8 +378,8 @@ export const TRACE_STANDARDS_PINS = {
  * `@opentelemetry/semantic-conventions` version. The package's own `VERSION`
  * constant sits outside its `exports` map, so it cannot be imported; reading
  * the pin is the closest the code can get without a second hardcoded number.
- * The OTel schema file for 1.43.0 is published at exactly this URL (checked
- * 2026-10-07: HTTP 200, `schema_url: https://opentelemetry.io/schemas/1.43.0`).
+ * The OTel schema file for 1.45.0 is published at exactly this URL (checked
+ * 2026-11-29: HTTP 200, `schema_url: https://opentelemetry.io/schemas/1.45.0`).
  */
 export const OTEL_SCHEMA_URL = `https://opentelemetry.io/schemas/${TRACE_STANDARDS_PINS.otelSemanticConventions}`;
 
@@ -387,7 +387,7 @@ export const OTEL_SCHEMA_URL = `https://opentelemetry.io/schemas/${TRACE_STANDAR
  * ADR-0186 T — THE END OF THE `gen_ai.system` TRANSITION WINDOW.
  *
  * ADR-0177 gap 1 replaced the deprecated `gen_ai.system` with
- * `gen_ai.provider.name` (the pinned 1.43.0 module marks `ATTR_GEN_AI_SYSTEM`
+ * `gen_ai.provider.name` (the pinned 1.45.0 module marks `ATTR_GEN_AI_SYSTEM`
  * "@deprecated Replaced by `gen_ai.provider.name`") and kept the old key so a
  * dashboard grouping on it does not change under anyone. That window now has a
  * written end: the first release on or after this date stops emitting

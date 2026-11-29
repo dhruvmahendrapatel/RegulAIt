@@ -197,7 +197,7 @@ export default function ModelArtifactsTab(props: {
               srHeader: "Actions",
               align: "right",
               render: (a) => (
-                <Button size="sm" aria-label={`Open ${a.filename}`} aria-pressed={props.selected === a.id} onClick={() => props.onSelect(props.selected === a.id ? null : a.id)}>
+                <Button size="sm" aria-label={`${props.selected === a.id ? "Close" : "Open"} ${a.filename}`} aria-pressed={props.selected === a.id} onClick={() => props.onSelect(props.selected === a.id ? null : a.id)}>
                   {props.selected === a.id ? "Close" : "Open"}
                 </Button>
               ),

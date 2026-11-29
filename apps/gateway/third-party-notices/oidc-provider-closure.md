@@ -1,4 +1,4 @@
-# oidc-provider 9.12.2 runtime closure: licence and notice texts
+# oidc-provider 9.15.1 runtime closure: licence and notice texts
 
 ADR-0188 slice S5 (decision 20). The exact runtime closure the S0 spike admitted (R11, `spikes/identity-s0/licence-inventory.json`), pinned in `pnpm-lock.yaml` with the same tarball integrities. Texts are copied verbatim from the spike's preserved notices (`spikes/identity-s0/THIRD_PARTY.md`), including `oidc-provider`'s own bundled-code notices and the MIT notice of `koa-compose`, which ships no licence file. Packages already admitted elsewhere in this file's sibling `THIRD_PARTY.md` (`jose`) are not repeated.
 
@@ -607,7 +607,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-## koa 3.2.1 (MIT)
+## koa 3.3.0 (MIT)
 
 Source: LICENSE
 
@@ -782,7 +782,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-## oidc-provider 9.12.2 (MIT)
+## oidc-provider 9.15.1 (MIT)
 
 Source: LICENSE.md
 

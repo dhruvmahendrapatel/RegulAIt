@@ -1,6 +1,6 @@
 /**
  * ADR-0188 decisions 7, 14, 15, 20, 23 (slice S5) — THE TOKEN ENDPOINT,
- * `POST /oauth/token`: RFC 8693 token exchange on `oidc-provider` 9.12.2.
+ * `POST /oauth/token`: RFC 8693 token exchange on `oidc-provider` 9.15.1.
  *
  * WHAT THE PROVIDER DOES: request parsing and duplicate-parameter refusal,
  * client authentication (`private_key_jwt` against the client's LIVE
