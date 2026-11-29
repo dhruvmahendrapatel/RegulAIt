@@ -33,6 +33,7 @@ const BuilderPromptsPage = screen(() => import("./screens/builder"), "BuilderPro
 const BuilderPromptDetailPage = screen(() => import("./screens/builder"), "BuilderPromptDetailPage");
 const BuilderPlaygroundPage = screen(() => import("./screens/builder"), "BuilderPlaygroundPage");
 const WebhooksPage = screen(() => import("./screens/admin-integrations"), "WebhooksPage");
+const SiemDeliveryPage = screen(() => import("./screens/admin-integrations"), "SiemDeliveryPage");
 const ModelsPage = lazy(() => import("./views/models/ModelsPage"));
 const RunsPage = screen(() => import("./screens/runs"), "RunsPage");
 const RunDetailPage = screen(() => import("./screens/runs"), "RunDetailPage");
@@ -58,6 +59,7 @@ const ClientAccessPage = screen(() => import("./screens/admin-identity-access"),
 const SsoArea = screen(() => import("./screens/admin-identity-access"), "SsoArea");
 const ScimPage = screen(() => import("./screens/admin-identity-access"), "ScimPage");
 const CredentialsPage = screen(() => import("./screens/admin-identity-access"), "CredentialsPage");
+const AgentCredentialsPage = screen(() => import("./screens/admin-identity-access"), "AgentCredentialsPage");
 const GroupMappingsPage = screen(() => import("./screens/admin-identity-access"), "GroupMappingsPage");
 const VirtualKeysPage = screen(() => import("./screens/admin-identity-access"), "VirtualKeysPage");
 const WorkloadIdentitiesArea = screen(() => import("./screens/admin-identity-access"), "WorkloadIdentitiesArea");
@@ -65,6 +67,8 @@ const RulesEnginePage = screen(() => import("./screens/admin-policies-gates"), "
 const SimulationPage = screen(() => import("./screens/admin-policies-gates"), "SimulationPage");
 const AbacPoliciesPage = screen(() => import("./screens/admin-policies-gates"), "AbacPoliciesPage");
 const GuardrailsPage = screen(() => import("./screens/admin-policies-gates"), "GuardrailsPage");
+// ADR-0363 (lane E13): its own lazy chunk with its own ADR-0344 ceiling, loaded only when sensitivity labels is opened
+const SensitivityLabelsPage = lazy(() => import("./views/admin/governance/SensitivityLabelsPage"));
 const ContentTrustPage = screen(() => import("./screens/admin-policies-gates"), "ContentTrustPage");
 const ModelPolicyPage = screen(() => import("./screens/admin-policies-gates"), "ModelPolicyPage");
 const EvalsPage = screen(() => import("./screens/admin-quality-security"), "EvalsPage");
@@ -88,6 +92,8 @@ const InventoryPage = screen(() => import("./screens/admin-access-reviews"), "In
 const CampaignsPage = screen(() => import("./screens/admin-access-reviews"), "CampaignsPage");
 const RecommendationsPage = screen(() => import("./screens/admin-access-reviews"), "RecommendationsPage");
 const SodRulesPage = screen(() => import("./screens/admin-access-reviews"), "SodRulesPage");
+const AgentRiskPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskPage");
+const AgentRiskDetailPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskDetailPage");
 const PosturePage = screen(() => import("./screens/admin-overview"), "PosturePage");
 const RedTeamPage = screen(() => import("./screens/admin-quality-security"), "RedTeamPage");
 const AdmissionReviewPage = screen(() => import("./screens/admin-integrations"), "AdmissionReviewPage");
@@ -106,14 +112,30 @@ const TracesPage = screen(() => import("./screens/admin-approvals-audit"), "Trac
 // ADR-0173 batch 2c (K)
 const MonitoringPage = screen(() => import("./screens/admin-overview"), "MonitoringPage");
 const WorkflowTemplatesPage = screen(() => import("./screens/admin-policies-gates"), "WorkflowTemplatesPage");
+// ADR-0341 follow-up: the sub-process catalogue, its own lazy chunk
+const SubProcessesPage = lazy(() => import("./views/builder/pipelines/SubProcessesPage"));
+// ADR-0341 — the visual pipeline builder: its own chunk (the canvas inside it is a further lazy chunk)
+const PipelineBuilderPage = lazy(() => import("./views/builder/pipelines/PipelineBuilderPage"));
 const AgentsArea = screen(() => import("./screens/admin-integrations"), "AgentsArea");
 const ModelCredentialsPage = screen(() => import("./screens/admin-integrations"), "ModelCredentialsPage");
 const CustomProvidersPage = screen(() => import("./screens/admin-integrations"), "CustomProvidersPage");
 const ExternalScorersPage = screen(() => import("./screens/admin-quality-security"), "ExternalScorersPage");
-const ConnectorsPage = screen(() => import("./screens/admin-integrations"), "ConnectorsPage");
+// CX slice 11 (INT-002..005): the connector credential and entitlement screen is its own lazy chunk, as the catalogue
+// below is, so its growth stays inside its own ceiling and adds nothing to admin-integrations (ADR-0344)
+const ConnectorsPage = screen(() => import("./views/admin/integrations/ConnectorsPage"), "default");
+// ADR-0255: the governed connector catalogue is its own lazy chunk, loaded only when opened, so it adds nothing to the
+// entry bundle or to admin-integrations (ADR-0344 per-route budgets)
+const ConnectorCataloguePage = screen(() => import("./views/admin/integrations/ConnectorCataloguePage"), "default");
+const ReadSetupPage = screen(() => import("./views/admin/governance/ReadSetupPage"), "default");
+const EntitlementLinksPage = screen(() => import("./views/admin/governance/EntitlementLinksPage"), "default");
+const EntitlementFindingsPage = screen(() => import("./views/admin/governance/EntitlementFindingsPage"), "default");
+const ProcessAnalyticsPage = screen(() => import("./views/admin/governance/ProcessAnalyticsPage"), "default");
 // P3 (#453 c6527514889): each long operations/cost area is one lazy chunk whose module owns its nested <Routes> — the
 // overview at the index, each full list on its own page — so the sub-pages add nothing to the entry bundle.
 const McpServersArea = screen(() => import("./screens/admin-integrations"), "McpServersArea");
+// ADR-0246 (P27): a server's definition pins, in the MCP pinning chunk rather than admin-integrations (ADR-0344 budgets)
+const McpDefinitionPinsPage = screen(() => import("./views/admin/integrations/McpPinning"), "McpDefinitionPinsPage");
+const McpPinningPage = screen(() => import("./views/admin/integrations/McpPinning"), "McpPinningPage");
 const GitConnectionsPage = screen(() => import("./screens/admin-integrations"), "GitConnectionsPage");
 const PmConnectionsPage = screen(() => import("./screens/admin-integrations"), "PmConnectionsPage");
 const DeployTargetsPage = screen(() => import("./screens/admin-integrations"), "DeployTargetsPage");
@@ -270,6 +292,8 @@ function ApplicationRoutes() {
                 <Route path="virtual-keys" element={<VirtualKeysPage />} />
                 {/* ADR-0175 A7 */}
                 <Route path="credentials" element={<CredentialsPage />} />
+                {/* ADR-0315 G7 */}
+                <Route path="agent-credentials" element={<AgentCredentialsPage />} />
                 {/* ADR-0188 S6 preview: routed but deliberately NOT in the navigation
                     (suites.tsx) until creating/revoking an identity and binding a
                     credential stop answering 501 — see the page's header comment */}
@@ -278,6 +302,7 @@ function ApplicationRoutes() {
                 <Route path="simulation" element={<SimulationPage />} />
                 <Route path="abac-policies" element={<AbacPoliciesPage />} />
                 <Route path="guardrails" element={<GuardrailsPage />} />
+                <Route path="sensitivity-labels" element={<SensitivityLabelsPage />} />
                 {/* ADR-0193 (I4) P0/P1 */}
                 <Route path="content-trust" element={<ContentTrustPage />} />
                 {/* ADR-0173 §3 */}
@@ -313,6 +338,11 @@ function ApplicationRoutes() {
                 <Route path="recommendations" element={<RecommendationsPage />} />
                 {/* ADR-0091 */}
                 <Route path="sod" element={<SodRulesPage />} />
+                {/* ADR-0339 */}
+                <Route path="agent-risk" element={<AgentRiskPage />} />
+                {/* one route per subject kind, so a detail URL never carries an unknown kind (ADR-0339) */}
+                <Route path="agent-risk/agent/:id" element={<AgentRiskDetailPage kind="agent" />} />
+                <Route path="agent-risk/builder_agent/:id" element={<AgentRiskDetailPage kind="builder_agent" />} />
                 <Route path="posture" element={<PosturePage />} />
                 <Route path="redteam" element={<RedTeamPage />} />
                 <Route path="reports" element={<ReportsPage />} />
@@ -330,21 +360,31 @@ function ApplicationRoutes() {
                 <Route path="shadow-ai" element={<ShadowAiPage />} />
                 {/* ADR-0195 SD0 */}
                 {/* P3 (#453): one lazy chunk owns the overview and its full lists (see DiscoveryListPages) */}
+                <Route path="shadow-ai/discovery-sources/read-setup/:sourceId" element={<ReadSetupPage />} />
+                <Route path="shadow-ai/discovery-sources/apps/:sourceId" element={<EntitlementLinksPage />} />
+                <Route path="shadow-ai/entitlement-findings" element={<EntitlementFindingsPage />} />
                 <Route path="shadow-ai/discovery-sources/*" element={<DiscoverySourcesArea />} />
                 {/* ADR-0056 */}
                 <Route path="copilot" element={<CopilotPage />} />
                 {/* ADR-0061 */}
                 <Route path="chatops/*" element={<ChatOpsArea />} />
                 <Route path="workflow-templates" element={<WorkflowTemplatesPage />} />
+                <Route path="workflow-templates/sub-processes" element={<SubProcessesPage />} />
+                <Route path="workflow-templates/:templateId/builder" element={<PipelineBuilderPage />} />
+                <Route path="process-analytics" element={<ProcessAnalyticsPage />} />
                 <Route path="agents/*" element={<AgentsArea />} />
                 <Route path="model-credentials" element={<ModelCredentialsPage />} />
                 <Route path="custom-providers" element={<CustomProvidersPage />} />
                 {/* ADR-0088 */}
                 <Route path="external-scorers" element={<ExternalScorersPage />} />
                 <Route path="connectors" element={<ConnectorsPage />} />
+                <Route path="connectors/catalogue" element={<ConnectorCataloguePage />} />
+                <Route path="mcp-servers/pinning" element={<McpPinningPage />} />
+                <Route path="mcp-servers/definition-pins/:serverId" element={<McpDefinitionPinsPage />} />
                 <Route path="mcp-servers/*" element={<McpServersArea />} />
                 {/* ADR-0173 batch 2b */}
                 <Route path="webhooks" element={<WebhooksPage />} />
+                <Route path="siem" element={<SiemDeliveryPage />} />
                 <Route path="admission" element={<AdmissionReviewPage />} />
                 <Route path="git-connections" element={<GitConnectionsPage />} />
                 <Route path="pm-connections" element={<PmConnectionsPage />} />

@@ -115,7 +115,7 @@ test("FS-4: a sortable header is reached with Tab and sorts with Enter", async (
 
 test("FS-15: the success toast sits left of an open side drawer, not over its pinned action row (G5 Acknowledge)", async ({ page }) => {
   await page.goto("/ui/admin/governance/alerts");
-  await page.getByRole("link", { name: /Credit-limit assistant inherits/ }).click();
+  await page.getByRole("button", { name: /Credit-limit assistant inherits/ }).click();
   const detail = page.getByTestId("alert-detail");
   await detail.getByLabel("Acknowledgement note — required and audited").fill("Avery owns the response.");
   await detail.getByRole("button", { name: "Acknowledge" }).click();
@@ -174,7 +174,7 @@ test("shell-home-account-03: the Inbox badge counts a status=pending request, na
   approvals = [decided, pending("P1", "team-17 support: monthly budget 112% used"), pending("P2", "team-18 support: monthly budget 104% used")];
   await page.goto("/ui/inbox");
   const nav = page.getByRole("complementary", { name: "Primary navigation" });
-  await expect(nav.getByRole("link", { name: "Inbox, 2 pending approvals" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Inbox 2 pending approvals" })).toBeVisible();
   // the server-filtered pending queue, oldest first (the badge shares the Inbox's read); never the unfiltered page
   expect(approvalUrls).toContain("?status=pending&order=asc");
   expect(approvalUrls).not.toContain("");
@@ -184,12 +184,12 @@ test("shell-home-account-03: the Inbox badge counts a status=pending request, na
   // the success toast (a status badge now reads "Approved" too)
   await expect(page.locator('[aria-live="polite"]').getByText("Approved", { exact: true })).toBeVisible();
   // the decide path invalidates ["approvals"], under which the badge's pending-queue key falls
-  await expect(nav.getByRole("link", { name: "Inbox, 1 pending approvals" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Inbox 1 pending approvals" })).toBeVisible();
 });
 
 test("shell-home-account-03: a full page of pending rows reads 99+, not an exact total", async ({ page }) => {
   approvals = Array.from({ length: 100 }, (_, i) => pending(`P${i}`, `Request ${i}`));
   await page.goto("/ui/inbox");
-  const link = page.getByRole("complementary", { name: "Primary navigation" }).getByRole("link", { name: "Inbox, 99+ pending approvals" });
+  const link = page.getByRole("complementary", { name: "Primary navigation" }).getByRole("link", { name: "Inbox 99+ pending approvals" });
   await expect(link).toBeVisible();
 });

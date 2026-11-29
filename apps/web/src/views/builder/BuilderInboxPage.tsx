@@ -139,7 +139,8 @@ export default function BuilderInboxPage() {
             columns={THREAD_COLUMNS}
             rowKey={(th) => th.id}
             onRowClick={(th) => pick({ thread: th.id })}
-            rowLabel={(th) => `Open thread ${th.title}${th.id === selected ? " (open)" : ""}`}
+            // no rowLabel: the thread cell (title, agent and preview) names the row's button; a shorter label would
+            // drop that visible text from the name (WCAG 2.5.3)
             empty={q ? <EmptyState title="No matching threads" body="Try a different search." /> : <EmptyState title={EMPTY[tab].title} body={EMPTY[tab].body} />}
           />
         </Card>
@@ -193,7 +194,7 @@ export default function BuilderInboxPage() {
                   placeholder={detail.data?.pending ? "Answer the tool request above first" : `Reply to ${t.agentName}…`}
                   busy={reply.isPending}
                   disabled={!!detail.data?.pending}
-                  onSend={(m) => reply.mutate(m)}
+                  onSend={(m) => reply.mutateAsync(m)}
                 />
               </div>
             </div>

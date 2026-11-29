@@ -102,7 +102,7 @@ test.describe("the pending queue keeps every pending approval", () => {
     expect(new URL(decidedReads()[0]!, "http://x").searchParams.get("sort")).toBe("decided");
     expect(unfiltered(seen)).toEqual([]);
     // the nav badge counts the server's total, not the page
-    await expect(page.getByRole("link", { name: /Inbox, 99\+ pending approvals/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Inbox 99\+ pending approvals/ })).toBeVisible();
     await expectAxeClean(page, "inbox with a capped queue");
   });
 
