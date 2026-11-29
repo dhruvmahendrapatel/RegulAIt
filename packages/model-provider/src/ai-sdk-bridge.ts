@@ -232,6 +232,22 @@ export interface StreamCollected {
   usage: LanguageModelV4Usage | undefined;
   providerMetadata: Record<string, unknown> | undefined;
   rawChunks: unknown[];
+  /** ADR-0352 (N-STREAM): the caller's signal cut the stream; what is here is only what arrived */
+  truncated?: boolean;
+}
+
+function emptyCollected(truncated: boolean): StreamCollected {
+  return {
+    text: "",
+    content: [],
+    responseId: null,
+    finishRaw: undefined,
+    finishUnified: undefined,
+    usage: undefined,
+    providerMetadata: undefined,
+    rawChunks: [],
+    ...(truncated ? { truncated: true } : {}),
+  };
 }
 
 /**
@@ -245,11 +261,14 @@ export async function collectStream(
   options: LanguageModelV4CallOptions,
   onText: ((delta: string) => void) | undefined,
   label: string,
+  /** ADR-0352: the consumer's cancel handle (already composed into `options.abortSignal` by the caller) */
+  consumerSignal?: AbortSignal,
 ): Promise<StreamCollected> {
   let stream: ReadableStream<LanguageModelV4StreamPart>;
   try {
     ({ stream } = await model.doStream({ ...options, includeRawChunks: true }));
   } catch (err) {
+    if (consumerSignal?.aborted) return emptyCollected(true);
     throw mapAiSdkError(err, label, "request");
   }
   const out: StreamCollected = {
@@ -296,7 +315,9 @@ export async function collectStream(
       }
     }
   } catch (err) {
-    throw mapAiSdkError(err, label, "body");
+    // the consumer aborted: the SDK closed the upstream request; hand back what arrived
+    if (consumerSignal?.aborted) out.truncated = true;
+    else throw mapAiSdkError(err, label, "body");
   } finally {
     await reader.cancel().catch(() => {});
   }
