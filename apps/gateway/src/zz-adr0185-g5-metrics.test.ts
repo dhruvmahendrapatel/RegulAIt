@@ -25,7 +25,9 @@ import {
   MetricsBootError,
   describeMetricsPosture,
   observeUpstream,
+  prometheusReaderRegistered,
   recordDecision,
+  resetMetricReadersForTest,
   resolveMetricsConfig,
   safeLabel,
   scrapeMetricsText,
@@ -153,6 +155,43 @@ describe("configuration — a metrics setting without a usable token refuses", (
     expect(describeMetricsPosture(resolveMetricsConfig({}), null)).toBe(
       "off (REGULAIT_METRICS_LISTEN unset); main listener /metrics: off (404)",
     );
+  });
+
+  it("the exporter never opens a socket of its own, whatever the OTel environment says", async () => {
+    // exporter-prometheus 0.300 defaults its own server to localhost and stops reading
+    // OTEL_EXPORTER_PROMETHEUS_HOST/PORT; we go further and never start that server
+    // (`preventServerStart`), so neither variable can widen where /metrics is reachable.
+    const free = await new Promise<number>((resolve) => {
+      const s = net.createServer().listen(0, "127.0.0.1", () => {
+        const port = (s.address() as net.AddressInfo).port;
+        s.close(() => resolve(port));
+      });
+    });
+    const refusedOn = (port: number) =>
+      new Promise<boolean>((resolve) => {
+        const c = net.connect({ host: "127.0.0.1", port });
+        c.once("connect", () => { c.destroy(); resolve(false); });
+        c.once("error", () => resolve(true));
+      });
+    // the exporter's own default port: checked only when nothing else already holds it
+    const defaultPortFree = await refusedOn(9464);
+    const saved = { host: process.env.OTEL_EXPORTER_PROMETHEUS_HOST, port: process.env.OTEL_EXPORTER_PROMETHEUS_PORT };
+    process.env.OTEL_EXPORTER_PROMETHEUS_HOST = "0.0.0.0";
+    process.env.OTEL_EXPORTER_PROMETHEUS_PORT = String(free);
+    try {
+      resetMetricReadersForTest();
+      expect(prometheusReaderRegistered()).toBe(true);
+      recordDecision({ surface: "mcp_tool", effect: "allow" });
+      expect(await scrapeMetricsText()).toContain("regulait_");
+      expect(await refusedOn(free), `something listens on ${free}`).toBe(true);
+      if (defaultPortFree) expect(await refusedOn(9464), "the exporter opened its default port 9464").toBe(true);
+    } finally {
+      if (saved.host === undefined) delete process.env.OTEL_EXPORTER_PROMETHEUS_HOST;
+      else process.env.OTEL_EXPORTER_PROMETHEUS_HOST = saved.host;
+      if (saved.port === undefined) delete process.env.OTEL_EXPORTER_PROMETHEUS_PORT;
+      else process.env.OTEL_EXPORTER_PROMETHEUS_PORT = saved.port;
+      resetMetricReadersForTest();
+    }
   });
 
   it("safeLabel folds anything outside a label's vocabulary", () => {
