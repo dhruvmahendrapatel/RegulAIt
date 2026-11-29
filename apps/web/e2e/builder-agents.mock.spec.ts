@@ -12,14 +12,17 @@ test.describe("ADR-0172: your agents", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Your agents" })).toBeVisible();
     const cards = page.getByRole("list", { name: "Agents" }).getByRole("listitem");
     await expect(cards).toHaveCount(3);
-    const intake = page.getByRole("link", { name: "Open Intake reviewer" });
+    // each card's one link is the agent's name (WCAG 2.5.3: the link's name is its visible text); the card holds the rest
+    const card = (name: string) => cards.filter({ has: page.getByRole("link", { name, exact: true }) });
+    const intake = card("Intake reviewer");
+    await expect(intake.getByRole("link")).toHaveCount(1);
     await expect(intake).toContainText("Workspace");
     await expect(intake).toContainText("claude-default");
     await expect(intake).toContainText("$42.5 of $50");
     await expect(intake.getByRole("img", { name: "anthropic" })).toBeVisible();
     await expect(intake.getByRole("meter")).toHaveAttribute("aria-valuemax", "50");
-    await expect(page.getByRole("link", { name: "Open Policy Q&A" })).toContainText("Shared");
-    await expect(page.getByRole("link", { name: "Open Vendor risk assessor" }).getByRole("img", { name: "openai" })).toBeVisible();
+    await expect(card("Policy Q&A")).toContainText("Shared");
+    await expect(card("Vendor risk assessor").getByRole("img", { name: "openai" })).toBeVisible();
     await expectAxeClean(page, "agents, cards");
 
     await page.getByLabel("Search agents").fill("vendor");
@@ -31,7 +34,7 @@ test.describe("ADR-0172: your agents", () => {
     await page.getByRole("radio", { name: "List" }).check();
     await expect(page).toHaveURL(/view=list/);
     // the row's link sits in its name cell (UIS-04); the model is in the row beside it
-    const row = page.getByRole("link", { name: "Open Vendor risk assessor" });
+    const row = page.getByRole("link", { name: "Vendor risk assessor", exact: true });
     await expect(page.getByRole("row").filter({ has: row })).toContainText("gpt-review");
     await expectAxeClean(page, "agents, list");
     await row.click();

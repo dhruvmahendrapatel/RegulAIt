@@ -317,8 +317,8 @@ test.describe("Design D3 and FS-19/FS-42/FS-46: the alerts page on the demo path
     await page.getByRole("button", { name: "Close alert" }).click();
     // FS-42: the all-alerts table names its actions column for assistive tech
     const table = page.getByRole("table").filter({ hasText: "Halt the older run" });
-    // the kit's header row names its cells; the actions column's is visually hidden, not empty
-    await expect(table.getByRole("row").first().getByRole("cell", { name: "Actions", exact: true })).toHaveCount(1);
+    // the kit's header row names its header cells (columnheader, as a <th> in <thead> is); the actions column's is visually hidden, not empty
+    await expect(table.getByRole("row").first().getByRole("columnheader", { name: "Actions", exact: true })).toHaveCount(1);
     await expect(table.getByRole("link", { name: "Open approval: Halt the older run" })).toHaveAttribute("href", "/ui/admin/approvals?objectType=remediation&status=");
     await expectAxeClean(page, "alerts with proposals");
   });

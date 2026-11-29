@@ -10,7 +10,7 @@ import { useEffect, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQueries } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { Card, Table, type Column } from "./kit";
+import { Card, Table, VisuallyHidden, type Column } from "./kit";
 import { normalisePage, pageUrl, type Filters, type ListSort } from "./listState";
 import d from "./ListPreview.module.css";
 
@@ -136,8 +136,9 @@ export function ListPreview<T>(props: {
 /** a preview card's link to its list's own page (also used by previews that do not read through ListPreview) */
 export function ViewAllLink(props: { to: string; noun: string }) {
   return (
-    <Link to={props.to} aria-label={`View all ${props.noun}`}>
-      View all →
+    // named by its text, so the name holds the visible "View all" (WCAG 2.5.3): "View all <noun>"
+    <Link to={props.to}>
+      View all<VisuallyHidden> {props.noun}</VisuallyHidden> <span aria-hidden>→</span>
     </Link>
   );
 }

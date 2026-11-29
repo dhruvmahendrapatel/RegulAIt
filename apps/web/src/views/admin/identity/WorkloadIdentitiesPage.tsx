@@ -18,7 +18,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../../api/client";
 import { PageHeader } from "../../../shell/AppShell";
-import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, InfoButton, Input, Modal, Select, SkeletonBlock, Table, TabPanel, Tabs, Textarea } from "../../../ui/kit";
+import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, InfoButton, Input, Modal, Select, SkeletonBlock, Table, TabPanel, Tabs, Textarea, VisuallyHidden } from "../../../ui/kit";
 import { useToast } from "../../../ui/toast";
 import { orgSettingsQuery, useAgents, useConnectors, useRoles, useServers, useServerTools, useUserPicker } from "../adminKit";
 import type { OrgSettingsResponse } from "../../../api/adminTypes";
@@ -1253,8 +1253,9 @@ export function GrantProposals(props: { identity: WorkloadIdentityDetailView; bu
             : ""}
         </h2>
         {props.preview && data && (
-          <Link to={`/admin/workload-identities/${encodeURIComponent(props.identity.id)}/proposals`} aria-label="View all proposals and accept">
-            View all and accept →
+          <Link to={`/admin/workload-identities/${encodeURIComponent(props.identity.id)}/proposals`}>
+            {/* named by its text (WCAG 2.5.3): "View all proposals and accept" */}
+            View all<VisuallyHidden> proposals</VisuallyHidden> and accept <span aria-hidden>→</span>
           </Link>
         )}
         <Button disabled={props.busy || proposals.isFetching} onClick={() => (requested ? void proposals.refetch() : setRequested(true))}>
