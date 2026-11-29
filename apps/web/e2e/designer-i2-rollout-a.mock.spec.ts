@@ -161,8 +161,8 @@ test.describe("I-2 rollout A: Execution control shows what is stopped as one con
     await expect(page.getByText("Execution is halted")).toBeVisible();
     await expect(page.getByRole("group", { name: "Right now" })).toContainText("Deployment: halted");
 
-    const matrix = page.locator("table", { has: page.getByRole("cell", { name: "Fix", exact: true }) });
-    await expect(matrix.getByRole("row").first().getByRole("cell")).toHaveText(["Control", "State", "Source", "Fix", "While on, it refuses"]);
+    const matrix = page.locator("table", { has: page.getByRole("columnheader", { name: "Fix", exact: true }) });
+    await expect(matrix.getByRole("row").first().getByRole("columnheader")).toHaveText(["Control", "State", "Source", "Fix", "While on, it refuses"]);
     const deployment = matrix.getByRole("row", { name: /Deployment-wide mode/ });
     await expect(deployment).toContainText("Reason given: incident drill");
     await expect(deployment.getByRole("button", { name: "Resume" })).toBeEnabled();
