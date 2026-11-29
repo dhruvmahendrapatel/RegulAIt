@@ -127,12 +127,10 @@ describe("openApiExpandedNodeCount (the bound on $ref and alias expansion)", () 
     expect(openApiExpandedNodeCount({ a: shared, b: shared })).toBe(1 + 4 + 4);
   });
 
-  it("stops at the limit for an exponential fan-out, without expanding it", () => {
+  it("stops at the limit for an exponential fan-out (the wall-time bound is in openapi-tools-timing.test.ts)", () => {
     const schemas: Record<string, unknown> = { S60: { type: "string" } };
     for (let i = 0; i < 60; i++) schemas[`S${i}`] = { a: { $ref: `#/schemas/S${i + 1}` }, b: { $ref: `#/schemas/S${i + 1}` } };
-    const started = Date.now();
     expect(openApiExpandedNodeCount({ schemas }, OPENAPI_MAX_EXPANDED_NODES)).toBe(OPENAPI_MAX_EXPANDED_NODES + 1);
-    expect(Date.now() - started).toBeLessThan(1_000);
   });
 
   it("treats a reference cycle's back-edge as one node", () => {
