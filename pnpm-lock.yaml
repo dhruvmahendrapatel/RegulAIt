@@ -863,10 +863,10 @@ importers:
     dependencies:
       '@arizeai/openinference-genai':
         specifier: 0.4.3
-        version: 0.4.3(@opentelemetry/api@1.9.1)(@opentelemetry/semantic-conventions@1.43.0)
+        version: 0.4.3(@opentelemetry/api@1.9.1)(@opentelemetry/semantic-conventions@1.45.0)
       '@arizeai/openinference-semantic-conventions':
-        specifier: 2.14.0
-        version: 2.14.0
+        specifier: 2.18.0
+        version: 2.18.0
       '@cyclonedx/cyclonedx-library':
         specifier: 10.3.0
         version: 10.3.0(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)
@@ -877,8 +877,8 @@ importers:
         specifier: 1.9.1
         version: 1.9.1
       '@opentelemetry/semantic-conventions':
-        specifier: 1.43.0
-        version: 1.43.0
+        specifier: 1.45.0
+        version: 1.45.0
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -1069,11 +1069,11 @@ packages:
       '@opentelemetry/api': '>=1.9.0'
       '@opentelemetry/semantic-conventions': '>=1.41.1'
 
-  '@arizeai/openinference-semantic-conventions@2.14.0':
-    resolution: {integrity: sha512-j2YNZttUxqOG/yNixSRJNpFaeooUN5FuRv2/JDdIBPjvaFIkQEHL63mwXHuJmAV0tsNHkCkJ0egZbeHJ0DjQ2g==}
-
   '@arizeai/openinference-semantic-conventions@2.17.0':
     resolution: {integrity: sha512-W/0V8e1iFIqr6iK10BWhCzbAUZ5Rf9NY2bsfCfrH3vFk0W5HaeGHAj58frJZJ24bu7Y5aJOxq4+hF6hiRWtEbQ==}
+
+  '@arizeai/openinference-semantic-conventions@2.18.0':
+    resolution: {integrity: sha512-W4DFkiO6qSbCj+CyE1AS3LAlBf/nlYOAcLxYf+N9asDfpayS3kkS58e7HokxFoc2G0eJ9wHb+23MnLRfjau5uQ==}
 
   '@aws-sdk/checksums@3.1002.5':
     resolution: {integrity: sha512-OHlfkNzDFjYnwNPABhwAkDTUi0HPjfsKUHJDR0bSMORpCXNzRpInPCNCIT08xKDhjaPlcLJ+2Av+Sk7hHnuC8A==}
@@ -1893,6 +1893,10 @@ packages:
 
   '@opentelemetry/semantic-conventions@1.43.0':
     resolution: {integrity: sha512-eSYWTm620tTk45EKSedaUL8MFYI8hW164hIXsgIHyxu3VobUB3fFCu5t0hQby6OoWRPsG1KkKUG2M5UadiLiVg==}
+    engines: {node: '>=14'}
+
+  '@opentelemetry/semantic-conventions@1.45.0':
+    resolution: {integrity: sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==}
     engines: {node: '>=14'}
 
   '@oxc-project/types@0.156.0':
@@ -4564,15 +4568,15 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  '@arizeai/openinference-genai@0.4.3(@opentelemetry/api@1.9.1)(@opentelemetry/semantic-conventions@1.43.0)':
+  '@arizeai/openinference-genai@0.4.3(@opentelemetry/api@1.9.1)(@opentelemetry/semantic-conventions@1.45.0)':
     dependencies:
       '@arizeai/openinference-semantic-conventions': 2.17.0
       '@opentelemetry/api': 1.9.1
-      '@opentelemetry/semantic-conventions': 1.43.0
-
-  '@arizeai/openinference-semantic-conventions@2.14.0': {}
+      '@opentelemetry/semantic-conventions': 1.45.0
 
   '@arizeai/openinference-semantic-conventions@2.17.0': {}
+
+  '@arizeai/openinference-semantic-conventions@2.18.0': {}
 
   '@aws-sdk/checksums@3.1002.5':
     dependencies:
@@ -5587,7 +5591,7 @@ snapshots:
   '@opentelemetry/core@2.12.0(@opentelemetry/api@1.9.1)':
     dependencies:
       '@opentelemetry/api': 1.9.1
-      '@opentelemetry/semantic-conventions': 1.43.0
+      '@opentelemetry/semantic-conventions': 1.45.0
 
   '@opentelemetry/exporter-prometheus@0.223.0(@opentelemetry/api@1.9.1)':
     dependencies:
@@ -5619,7 +5623,7 @@ snapshots:
       '@opentelemetry/api-logs': 0.223.0
       '@opentelemetry/core': 2.12.0(@opentelemetry/api@1.9.1)
       '@opentelemetry/resources': 2.12.0(@opentelemetry/api@1.9.1)
-      '@opentelemetry/semantic-conventions': 1.43.0
+      '@opentelemetry/semantic-conventions': 1.45.0
 
   '@opentelemetry/sdk-metrics@2.12.0(@opentelemetry/api@1.9.1)':
     dependencies:
@@ -5632,9 +5636,11 @@ snapshots:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/core': 2.12.0(@opentelemetry/api@1.9.1)
       '@opentelemetry/resources': 2.12.0(@opentelemetry/api@1.9.1)
-      '@opentelemetry/semantic-conventions': 1.43.0
+      '@opentelemetry/semantic-conventions': 1.45.0
 
   '@opentelemetry/semantic-conventions@1.43.0': {}
+
+  '@opentelemetry/semantic-conventions@1.45.0': {}
 
   '@oxc-project/types@0.156.0': {}
 
