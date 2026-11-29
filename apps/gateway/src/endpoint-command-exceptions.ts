@@ -18,6 +18,7 @@ import { z } from "zod";
 import {
   and,
   auditLog,
+  count,
   desc,
   PROSE_SCRUB,
   endpointCommandExceptions,
@@ -28,6 +29,7 @@ import {
   eq,
   isNull,
   lt,
+  ne,
   sql,
   users,
   type Db,
@@ -297,7 +299,16 @@ export function registerEndpointCommandExceptionRoutes(app: FastifyInstance, db:
     const rows = await db.select().from(endpointCommandExceptions).where(where).orderBy(desc(endpointCommandExceptions.createdAt), desc(endpointCommandExceptions.id)).limit(q.data.limit + 1);
     const now = await dbNow(db);
     const page = rows.slice(0, q.data.limit);
-    return { items: page.map((r) => view(r, now)), next: rows.length > q.data.limit ? page[page.length - 1]!.createdAt.toISOString() : null, machine: ENDPOINT_COMMAND_EXCEPTION_MACHINE.toJSON() };
+    // the caller's own queue, counted in the database over every page and every filter: the screen's "to approve"
+    // badge must not depend on how many pages it has loaded (review on #1077)
+    const me = actor(req);
+    const [{ n: awaitingYou } = { n: 0 }] = me
+      ? await db
+          .select({ n: count() })
+          .from(endpointCommandExceptions)
+          .where(and(eq(endpointCommandExceptions.status, "requested"), eq(endpointCommandExceptions.approverUserId, me), ne(endpointCommandExceptions.requestedBy, me)))
+      : [{ n: 0 }];
+    return { items: page.map((r) => view(r, now)), awaitingYou: Number(awaitingYou), next: rows.length > q.data.limit ? page[page.length - 1]!.createdAt.toISOString() : null, machine: ENDPOINT_COMMAND_EXCEPTION_MACHINE.toJSON() };
   });
 
   /** Load, check the lifecycle table, and apply one transition as a conditional update. */

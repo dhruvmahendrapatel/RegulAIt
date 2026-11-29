@@ -58,10 +58,6 @@ export const DELIBERATELY_API_ONLY = new Map([
   ["/v1/a2a/agents/:x/role-grants/:x", "removing a role's access to a remote agent: API-only until the controls on #453 (lane L2 brief)"],
   ["/v1/a2a/agents/:x/revocations/:x", "lifting a person's revocation on a remote agent: API-only until the controls on #453 (lane L2 brief)"],
   // ADR-0230 A2 (P19, Lane L3): the UI is built by the design builder; delete this entry when the screen lands
-  // ADR-0350 (lane E31): each removal relaxes a device's policy and is a settings_relax step-up, audited
-  ["/v1/endpoint-device-groups/:x", "deleting an endpoint device group (settings_relax step-up). ADR-0350 (lane E31): master brief rule 3, API-only; the device-group screen is requested on #453 (route census KNOWN_UI_GAPS). Delete this entry when the screen lands"],
-  ["/v1/endpoint-device-groups/:x/members/:x", "removing a device from a device group (settings_relax step-up). ADR-0350 (lane E31): master brief rule 3, API-only; the device-group screen is requested on #453 (route census KNOWN_UI_GAPS). Delete this entry when the screen lands"],
-  ["/v1/endpoint-device-groups/:x/rules/:x", "removing a device group's narrowing rule (settings_relax step-up). ADR-0350 (lane E31): master brief rule 3, API-only; the device-group screen is requested on #453 (route census KNOWN_UI_GAPS). Delete this entry when the screen lands"],
   // ADR-0357 §4 (lane E38): master brief 2026-11-17 rule 3, API-only; delete this entry when the policy screen lands
   ["/v1/governance-policy/layer", "removing one level's policy layer (a settings_relax step-up for every rule it set, audited). ADR-0357 §4 (lane E38): master brief rule 3, API-only; the policy hierarchy screen is requested on #453 (route census known gap adr-0357-e38-policy-inheritance.json)"],
   // ADR-0337 §6 (lane E18, owner decision 2026-11-17): API-only until the entitlement graph screen on #453; delete these
