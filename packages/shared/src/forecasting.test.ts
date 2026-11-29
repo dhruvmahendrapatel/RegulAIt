@@ -34,6 +34,22 @@ import {
  */
 
 describe("ADR-0049 — the small statistics are exact", () => {
+  it("median and MAD edge cases: empty, single value, even counts, unsorted input", () => {
+    expect(median([])).toBe(0);
+    expect(mad([])).toBe(0);
+    expect(median([7])).toBe(7);
+    expect(mad([7])).toBe(0);
+    expect(median([4, 1, 3, 2])).toBe(2.5); // even count averages the middle pair
+    // deviations from 2.5: [1.5,0.5,0.5,1.5] -> sorted [0.5,0.5,1.5,1.5] -> 1
+    expect(mad([4, 1, 3, 2])).toBe(1);
+    expect(median([5, 5, 5, 5])).toBe(5);
+    expect(mad([5, 5, 5, 5])).toBe(0);
+    const input = [3, 1, 2];
+    median(input);
+    mad(input);
+    expect(input).toEqual([3, 1, 2]); // inputs are not mutated
+  });
+
   it("median, MAD and the modified z-score match hand arithmetic", () => {
     const xs = [1, 2, 3, 4, 100];
     expect(median(xs)).toBe(3);

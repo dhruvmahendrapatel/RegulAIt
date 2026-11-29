@@ -55,6 +55,7 @@
  *     the projection wrong, and the payload says so.
  */
 import { z } from "zod";
+import { median as ssMedian, medianAbsoluteDeviation } from "simple-statistics";
 
 // ---------------------------------------------------------------------------
 // Vocabularies
@@ -249,10 +250,8 @@ export function mean(xs: number[]): number {
 }
 
 export function median(xs: number[]): number {
-  if (xs.length === 0) return 0;
-  const s = [...xs].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
+  // simple-statistics throws on empty input; the forecast treats "no data" as 0.
+  return xs.length === 0 ? 0 : ssMedian(xs);
 }
 
 /** SAMPLE standard deviation (n-1). Zero for n < 2 — an interval computed from
@@ -265,9 +264,7 @@ export function stddev(xs: number[]): number {
 
 /** Median absolute deviation — the robust scale estimate `mad_z` divides by. */
 export function mad(xs: number[]): number {
-  if (xs.length === 0) return 0;
-  const m = median(xs);
-  return median(xs.map((x) => Math.abs(x - m)));
+  return xs.length === 0 ? 0 : medianAbsoluteDeviation(xs);
 }
 
 /**
