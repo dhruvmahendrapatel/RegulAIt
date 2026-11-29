@@ -256,8 +256,8 @@ Migration `pending/vendor_usage_pull.sql` (numbered at merge); code in `apps/gat
   - **Row-level security** (§7, ADR-0234): the four new tables are ENABLED and FORCED. Only an active admin
     principal, the scheduled sweep (`system_task`) and `migration` reach them. A plain app connection and every
     request-only reason see and write nothing, which the suite proves for `public_ingest`, `credential_request` and a
-    non-admin principal. `imported_cost_lines` and `cost_import_batches` are not under RLS yet; they belong to the
-    ADR-0069 import surface and are a tracked follow-up (fragment), not part of this table set.
+    non-admin principal. `imported_cost_lines` and `cost_import_batches` belong to the ADR-0069 import surface and
+    followed separately: ADR-0234's amendment "the cost import tables" (2026-11-29) puts them under RLS.
   - **Audit with the change**: every state change and its audit row share one transaction (policy, connector create,
     config with its re-marking, enable, credential store/replace and revoke). A pull's outcome and audit row commit
     with its batch, so a pull is never recorded as succeeded without its lines, or the reverse.

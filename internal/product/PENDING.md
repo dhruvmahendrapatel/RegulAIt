@@ -208,8 +208,8 @@ settings screens (#453).
 
 - **E39 adoption analytics follow-ups (ADR-0358).** (a) The screen for the six `/v1/adoption/*` routes (#453). (b) Once
   ADR-0322's seat connectors (Copilot seats, Cursor members) land, their pulled lines feed `/v1/adoption/seats` with no
-  code change; confirm with a fixture. (c) `imported_cost_lines` and `cost_import_batches` are not under row-level
-  security yet (tracked by ADR-0322's follow-up).
+  code change; confirm with a fixture. (c) Done: `imported_cost_lines` and `cost_import_batches` are under row-level
+  security (ADR-0234 amendment "the cost import tables").
 
 - **Enforce the effective policy at call time (ADR-0357 §4, lane E38 follow-up).** `effectivePolicyAt(db, level, id)`
   (`apps/gateway/src/governance-policy.ts`) gives the effective org → business unit → project → use case policy, but no
@@ -389,10 +389,8 @@ relying on it. (4) Owner: run the ceremony (runbook parts 2-5) and publish the r
   CUR 2.0 Bedrock spend and OpenAI Codex analytics (slice 4); Google Vertex/Gemini billing export if time allows;
   Claude Code per-user attribution (needs an attribution-only design: its API-billed cost is already in the cost
   report); moving Anthropic to the Analytics API once it leaves beta; the settings screen (#453); live-tenant tests with
-  the owner's test keys (lane E11). From the #861 review: row-level security on
-  `imported_cost_lines` and `cost_import_batches` (the ADR-0069 import surface; the four vendor-usage tables are under
-  RLS already); a per-vendor rate limit with in-run backoff on 429 (today a 429 fails the run and the next pass resumes
-  from `pulled_through`); the §5 vendor-against-metered variance report.
+  the owner's test keys (lane E11). From the #861 review: a per-vendor rate limit with in-run backoff on 429 (today a
+  429 fails the run and the next pass resumes from `pulled_through`); the §5 vendor-against-metered variance report.
 
 **G5 — cloud coding agents as governed workers (ADR-0320, 2026-11-15, lane E5).** (1) Slice 2: tables
 (`cloud_worker_providers`, `cloud_worker_grants`, `cloud_worker_credentials`, `cloud_worker_dispatches`), the
