@@ -175,7 +175,8 @@ export default function BuilderAgentsPage() {
             rows={list}
             rowKey={(a) => a.id}
             rowHref={(a) => `/builder/agents/${a.id}`}
-            rowLabel={(a) => `Open ${a.name}`}
+            // no rowLabel: the name cell (avatar initials are decorative) names the row's link, which an "Open …"
+            // label would replace (WCAG 2.5.3)
             columns={[
               {
                 key: "name",

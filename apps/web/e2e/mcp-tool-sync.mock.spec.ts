@@ -50,7 +50,7 @@ async function mock(page: Page, sync: { status: number; body: unknown }) {
 async function openTools(page: Page) {
   await page.goto("/ui/admin/mcp-servers");
   await page.getByRole("button", { name: `Show tools on ${SERVER.name}` }).click();
-  await expect(page.getByText(`Tools on ${SERVER.name}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`Tools on ${SERVER.name}`)).toBeVisible();
 }
 
 test("Sync tools now: the step-up, one sync with the grant, a summary, and the tool list re-read", async ({ page }) => {

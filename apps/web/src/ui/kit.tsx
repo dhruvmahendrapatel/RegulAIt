@@ -1084,8 +1084,9 @@ export type TableProps<T> = {
   /** a row that selects or opens something in place: its primary cell holds a real button that calls this */
   onRowClick?: (row: T) => void;
   /**
-   * Extra context for the row's link or button, read after the primary cell's text (visually hidden). The control's
-   * accessible name is always that visible text first, so the name contains the label people see (WCAG 2.5.3).
+   * The accessible name of the row's link or button; without it, the primary cell's text names it. It replaces that
+   * text in the name, so it must contain the cell's visible text (WCAG 2.5.3, axe label-content-name-mismatch): leave
+   * it out when the cell shows more than the label would say.
    */
   rowLabel?: (row: T) => string;
   /**
@@ -1126,24 +1127,16 @@ export const primaryColumn = <T,>(shown: Array<Column<T>>) => (shown.find((c) =>
 /** the row's one control around `content`: a router link for `rowHref`, otherwise a button calling `onRowClick` */
 export function rowControl<T>(props: Pick<TableProps<T>, "rowHref" | "onRowClick" | "rowLabel">, row: T, content: ReactNode) {
   const label = props.rowLabel?.(row);
-  // no aria-label: it would replace the visible text in the name (WCAG 2.5.3, axe label-content-name-mismatch);
-  // the label is read after the visible text instead
-  const named = (
-    <>
-      {content}
-      {label && <span className={s.srOnly}>, {label}</span>}
-    </>
-  );
   if (props.rowHref) {
     return (
-      <Link to={props.rowHref(row)} className={s.rowControl} data-row-control="">
-        {named}
+      <Link to={props.rowHref(row)} className={s.rowControl} data-row-control="" aria-label={label}>
+        {content}
       </Link>
     );
   }
   return (
-    <button type="button" className={s.rowControl} data-row-control="" onClick={() => props.onRowClick?.(row)}>
-      {named}
+    <button type="button" className={s.rowControl} data-row-control="" aria-label={label} onClick={() => props.onRowClick?.(row)}>
+      {content}
     </button>
   );
 }

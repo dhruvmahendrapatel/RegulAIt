@@ -534,22 +534,3 @@ describe("Card caption — sits under the title, outside the contained scroll bo
     expect(html.indexOf("</p>", caption)).toBeLessThan(html.indexOf("<p>body</p>"));
   });
 });
-
-describe("Table row control: its accessible name starts with the visible text (WCAG 2.5.3)", () => {
-  const rows = [{ id: "a", name: "Intake reviewer" }];
-  const columns = [{ key: "name", header: "Name", render: (r: { name: string }) => r.name }];
-
-  it("carries no aria-label, so the visible cell text stays in the name, with the row label read after it", () => {
-    const html = renderToStaticMarkup(
-      <Table rows={rows} rowKey={(r) => r.id} columns={columns} onRowClick={() => undefined} rowLabel={(r) => `Open ${r.name}`} />,
-    );
-    const control = html.match(/<button[^>]*data-row-control[^>]*>(.*?)<\/button>/)!;
-    expect(control[0]).not.toContain("aria-label");
-    expect(control[1]).toMatch(/^Intake reviewer<span class="[^"]*srOnly[^"]*">, Open Intake reviewer<\/span>$/);
-  });
-
-  it("names the control by the cell text alone when there is no row label", () => {
-    const html = renderToStaticMarkup(<Table rows={rows} rowKey={(r) => r.id} columns={columns} onRowClick={() => undefined} />);
-    expect(html).toMatch(/<button[^>]*data-row-control[^>]*>Intake reviewer<\/button>/);
-  });
-});

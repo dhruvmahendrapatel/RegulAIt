@@ -53,12 +53,12 @@ test.describe("UIS-04: clickable rows carry a real link or button", () => {
   test("a navigating row exposes a named link; Enter and a click elsewhere on the row both navigate", async ({ page }) => {
     await installBuilderMock(page);
     await page.goto("/ui/builder/agents?view=list");
-    const link = page.getByRole("link", { name: "Open Vendor risk assessor" });
+    const link = page.getByRole("link", { name: "Vendor risk assessor", exact: true });
     await expect(link).toBeVisible();
     // a real <a> with an href, inside the row's first cell
     expect(await link.evaluate((el) => el.tagName)).toBe("A");
     await expect(link).toHaveAttribute("href", /\/ui\/builder\/agents\/aaaaaaaa-/);
-    await expect(page.locator("tbody tr td:first-child").getByRole("link", { name: "Open Vendor risk assessor" })).toHaveCount(1);
+    await expect(page.locator("tbody tr td:first-child").getByRole("link", { name: "Vendor risk assessor", exact: true })).toHaveCount(1);
     await noRowRoles(page, "builder agents");
     await expectAxeClean(page, "agents list, row links");
 
@@ -67,7 +67,7 @@ test.describe("UIS-04: clickable rows carry a real link or button", () => {
     await expect(page).toHaveURL(/\/ui\/builder\/agents\/aaaaaaaa-/);
 
     await page.goBack();
-    const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: "Open Vendor risk assessor" }) });
+    const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: "Vendor risk assessor", exact: true }) });
     // the row's owner cell holds no control of its own: a click there goes through to the row's link
     await row.getByRole("cell").nth(3).click();
     await expect(page).toHaveURL(/\/ui\/builder\/agents\/aaaaaaaa-/);

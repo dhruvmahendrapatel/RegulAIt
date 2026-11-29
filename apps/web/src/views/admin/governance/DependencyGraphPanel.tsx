@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../../../api/client";
@@ -130,20 +130,27 @@ export function DependencyGraphPanel({ useCaseId }: { useCaseId?: string }) {
                   // WCAG 1.4.1: the propagated band is written in the node's kicker, not carried by the outline colour alone
                   const kicker = [point.x === MIXED_COLUMN ? node.type.replace("_", " ") : null, node.propagatedRisk.band !== "none" ? node.propagatedRisk.band : null]
                     .filter(Boolean).join(" · ");
+                  const lines = labelLines(node.label);
+                  const shown = lines.join(" ");
+                  // WCAG 2.5.3: the name starts with the node's visible text in reading order (the label as drawn, then
+                  // the kicker), then the band; a label cut short on the canvas is given in full after it
+                  const name = `${shown}${kicker ? `, ${kicker}` : ""}, propagated risk ${node.propagatedRisk.band}${shown === node.label ? "" : `, full name ${node.label}`}`;
                   return (
-                    // WCAG 2.5.3: the name holds the node's visible text in reading order (label, then kicker), then the band
-                    <g key={node.key} role="button" tabIndex={0} aria-label={`${node.label}${kicker ? `, ${kicker}` : ""}, propagated risk ${node.propagatedRisk.band}`} onClick={() => setSelectedKey(node.key)}
+                    <g key={node.key} role="button" tabIndex={0} aria-label={name} onClick={() => setSelectedKey(node.key)}
                       onKeyDown={(event) => {
                         if (event.key !== "Enter" && event.key !== " ") return;
                         event.preventDefault();
                         setSelectedKey(node.key);
                       }}
                       className={s.graphNode}>
-                      <title>{node.label}</title>
+                      <title>{node.label}</title>{" "}
                       {inherited ? <rect x={point.x - 86} y={point.y - 33} width="172" height="66" rx="12" className={s.graphInheritedRing} /> : null}
                       <rect x={point.x - 80} y={point.y - 27} width="160" height="54" rx="9" className={`${s.graphNodeBox} ${s[`graphBand_${node.propagatedRisk.band}`]}`} />
-                      {labelLines(node.label).map((line, i, all) => (
-                        <text key={i} x={point.x} y={point.y + (kicker ? (all.length === 1 ? 8 : 3 + i * 13) : (all.length === 1 ? 4 : -3 + i * 13))} className={s.graphNodeLabel}>{line}</text>
+                      {/* the spaces between the text elements keep their words apart in the node's text (axe joins them) */}
+                      {lines.map((line, i, all) => (
+                        <Fragment key={i}>
+                          <text x={point.x} y={point.y + (kicker ? (all.length === 1 ? 8 : 3 + i * 13) : (all.length === 1 ? 4 : -3 + i * 13))} className={s.graphNodeLabel}>{line}</text>{" "}
+                        </Fragment>
                       ))}
                       {/* drawn above the label (its y), but after it in the DOM, so the text reads label first */}
                       {kicker ? <text x={point.x} y={point.y - 12} className={s.graphNodeType}>{kicker}</text> : null}

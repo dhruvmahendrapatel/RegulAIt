@@ -922,10 +922,10 @@ test.describe("the registry", () => {
     await expect(status.locator('option[value="recertification"]')).toHaveText("Re-review (1)");
     await status.selectOption("recertification");
     await expect(status).toHaveValue("recertification");
-    // clickable rows carry a button named by its cell text, then "<name>, <status> — open preview" (UIS-04, WCAG 2.5.3)
+    // clickable rows carry a button named "<name>, <status> — open preview" (UIS-04)
     const rows = page.getByRole("button", { name: /— open preview$/ });
     await expect(rows).toHaveCount(1);
-    await expect(rows.first()).toHaveAccessibleName(/, Fraud scoring model, Re-review — open preview$/);
+    await expect(rows.first()).toHaveAccessibleName("Fraud scoring model, Re-review — open preview");
     await expect(page.getByRole("row").filter({ has: rows.first() }).getByRole("cell").nth(1)).toHaveText("Re-review");
     await checkScreen(page, "registry re-review filter", "registry-re-review");
     // control: All shows every row, the recertification still reading Re-review
