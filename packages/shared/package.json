@@ -43,7 +43,7 @@
     "csv-stringify": "6.9.0",
     "fast-xml-parser": "5.12.1",
     "fflate": "0.8.3",
-    "re2js": "2.8.8",
+    "re2js": "2.10.0",
     "rfc6902": "5.5.0",
     "simple-statistics": "7.12.1",
     "smol-toml": "1.9.1",
