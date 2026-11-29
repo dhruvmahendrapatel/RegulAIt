@@ -289,10 +289,6 @@ jobs:
     # A blast-radius cap, not a target (see the arithmetic above). Without the
     # gateway suite this job is install + `pnpm -r build` + the package suites.
     timeout-minutes: 20
-    outputs:
-      gateway-artifact-id: ${{ steps.gateway-upload.outputs.artifact-id }}
-      gateway-archive-sha256: ${{ steps.gateway-build.outputs.sha256 }}
-      gateway-producer-attempt: ${{ steps.gateway-build.outputs.producer-attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -314,44 +310,6 @@ jobs:
       # vite parse the SPA's real TypeScript, so a UI typo can no longer ship
       # behind a green build.
       - run: pnpm -r build
-
-      # ADR-0350 (C1): this existing full build is the only gateway compiler in the build-and-test family.
-      # Hand off only built workspace outputs, never node_modules, credentials or a cross-run cache.
-      - name: Package the gateway build for this run
-        id: gateway-build
-        if: needs.scope.outputs.code == 'true'
-        run: |
-          set -euo pipefail
-          handoff="$RUNNER_TEMP/gateway-build"
-          mkdir -p "$handoff"
-          # Every workspace package's built exports are needed by gateway imports and source-driven tests.
-          tar -czf "$handoff/dist.tar.gz" apps/gateway/dist packages/*/dist
-          node --input-type=module - "$handoff/manifest.json" <<'NODE'
-          import { createHash } from 'node:crypto';
-          import { readFileSync, writeFileSync } from 'node:fs';
-          import { execFileSync } from 'node:child_process';
-          const manifest = {
-            runId: process.env.GITHUB_RUN_ID,
-            producerAttempt: process.env.GITHUB_RUN_ATTEMPT,
-            source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-            lockSha256: createHash('sha256').update(readFileSync('pnpm-lock.yaml')).digest('hex'),
-            node: process.version, platform: process.platform, arch: process.arch,
-          };
-          writeFileSync(process.argv[2], JSON.stringify(manifest));
-          NODE
-          echo "sha256=$(sha256sum "$handoff/dist.tar.gz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-          echo "producer-attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-
-      - name: Upload this run's gateway build
-        id: gateway-upload
-        if: needs.scope.outputs.code == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gateway-build-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/gateway-build/
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
 
       # ADR-0186 decision 30 item 3 (B4I-03): @regulait/shared holds the wall-clock budget tests (its `timing`
       # Vitest project, serialized after its parallel `unit` project). It runs on its own first, so nothing on
@@ -501,9 +459,78 @@ jobs:
           git fetch --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
           node scripts/engine-images-lock.mjs --check --base origin/main
 
+  # ADR-0368 (C1): the gateway and its workspace dependencies are compiled ONCE per run here, instead of once in
+  # every gateway shard (8 x ~136 s measured on main, 2026-11-29). Same command the shards used to run, so the shards'
+  # coverage is unchanged. A same-run artifact, fetched by exact ID and checked against a digest and a manifest (run,
+  # attempt, source commit, lockfile, Node runtime); never node_modules, credentials or a cross-run cache. It is its own
+  # small job, not part of build-and-test-base, so the shards wait ~3 min for it rather than ~8.5 min for that job.
+  gateway-build:
+    name: gateway / build once for the shards
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    # Install + the filtered build + pack/upload; ~3 min measured as the shards' build step plus setup.
+    timeout-minutes: 10
+    outputs:
+      gateway-artifact-id: ${{ steps.gateway-upload.outputs.artifact-id }}
+      gateway-archive-sha256: ${{ steps.gateway-build.outputs.sha256 }}
+      gateway-producer-attempt: ${{ steps.gateway-build.outputs.producer-attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The gateway suite imports its workspace dependencies from their dist/ (each package.json `main`) and some
+      # tests run the BUILT gateway (dist/seed.js). Not apps/web: type-checking the whole repo is build-and-test-base's job.
+      - name: Build the gateway and its workspace dependencies
+        run: pnpm --filter "@regulait/gateway..." build
+
+      - name: Package the gateway build for this run
+        id: gateway-build
+        run: |
+          set -euo pipefail
+          handoff="$RUNNER_TEMP/gateway-build"
+          mkdir -p "$handoff"
+          # Exactly what `--filter "@regulait/gateway..."` emitted: the gateway and its workspace dependencies' dist/.
+          tar -czf "$handoff/dist.tar.gz" apps/gateway/dist packages/*/dist
+          node --input-type=module - "$handoff/manifest.json" <<'NODE'
+          import { createHash } from 'node:crypto';
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          const manifest = {
+            runId: process.env.GITHUB_RUN_ID,
+            producerAttempt: process.env.GITHUB_RUN_ATTEMPT,
+            source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+            lockSha256: createHash('sha256').update(readFileSync('pnpm-lock.yaml')).digest('hex'),
+            node: process.version, platform: process.platform, arch: process.arch,
+          };
+          writeFileSync(process.argv[2], JSON.stringify(manifest));
+          NODE
+          echo "sha256=$(sha256sum "$handoff/dist.tar.gz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "producer-attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload this run's gateway build
+        id: gateway-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gateway-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gateway-build/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
   gateway-tests:
     name: gateway shard ${{ matrix.shard }}
-    needs: [scope, build-and-test-base]
+    needs: [scope, gateway-build]
     # ADR-0262 (PR trim): skipped only on a docs-only PR. ADR-0323: on a web-only PR (`gateway` is 'false') the matrix
     # is ONE runner, `web-readers`, which runs only the gateway tests that read apps/web sources or walk the repository
     # (`node scripts/ci-scope.mjs --gateway-web-readers`; step-up-posture-guard walks every product source). Any other
@@ -635,24 +662,24 @@ jobs:
           code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:9000/) || code=000
           [ "$code" != 000 ] || { echo "object store not reachable on 127.0.0.1:9000 after init" >&2; docker compose ps -a; exit 1; }
 
-      # ADR-0350: no rebuild/cache fallback. A failed producer skips the shards and fails the required aggregate.
+      # ADR-0368: no rebuild/cache fallback. A failed producer skips the shards and fails the required aggregate.
       # Validate the ID before download: an empty ID must never mean "download every artifact".
       - name: Require the gateway build artifact from the successful producer
         env:
-          BUILD_ARTIFACT_ID: ${{ needs.build-and-test-base.outputs.gateway-artifact-id }}
+          BUILD_ARTIFACT_ID: ${{ needs.gateway-build.outputs.gateway-artifact-id }}
         run: |
           [[ "$BUILD_ARTIFACT_ID" =~ ^[0-9]+$ ]] || { echo "::error::gateway build artifact ID is missing"; exit 1; }
 
       - name: Download this run's gateway build by exact artifact ID
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build-and-test-base.outputs.gateway-artifact-id }}
+          artifact-ids: ${{ needs.gateway-build.outputs.gateway-artifact-id }}
           path: ${{ runner.temp }}/gateway-build
 
       - name: Verify and restore the gateway build
         env:
-          EXPECTED_ARCHIVE_SHA256: ${{ needs.build-and-test-base.outputs.gateway-archive-sha256 }}
-          EXPECTED_PRODUCER_ATTEMPT: ${{ needs.build-and-test-base.outputs.gateway-producer-attempt }}
+          EXPECTED_ARCHIVE_SHA256: ${{ needs.gateway-build.outputs.gateway-archive-sha256 }}
+          EXPECTED_PRODUCER_ATTEMPT: ${{ needs.gateway-build.outputs.gateway-producer-attempt }}
         run: |
           set -euo pipefail
           handoff="$RUNNER_TEMP/gateway-build"
@@ -807,7 +834,7 @@ jobs:
   # build and static pre-flights and the gateway shard job must succeed when code changed (else be skipped), and the
   # coverage check must succeed when code outside apps/web/** changed (`gateway`, ADR-0323; else be skipped).
   build-and-test:
-    needs: [scope, build-and-test-base, gateway-tests, gateway-coverage]
+    needs: [scope, build-and-test-base, gateway-build, gateway-tests, gateway-coverage]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -823,8 +850,8 @@ jobs:
           echo "$RESULTS" | jq -e '
             def ok(want): if want == "true" then .result == "success" elif want == "false" then .result == "skipped" else false end;
             .scope.outputs as $o |
-            length == 4 and .scope.result == "success" and
-            (."build-and-test-base" | ok($o.base)) and (."gateway-tests" | ok($o.code)) and (."gateway-coverage" | ok($o.gateway))' > /dev/null
+            length == 5 and .scope.result == "success" and
+            (."build-and-test-base" | ok($o.base)) and (."gateway-build" | ok($o.code)) and (."gateway-tests" | ok($o.code)) and (."gateway-coverage" | ok($o.gateway))' > /dev/null
 
   docker-build:
     # The quickstart path must never rot: prove the compose image still builds.

@@ -1,4 +1,4 @@
-// ADR-0350: execute the workflow's actual pack/verify commands against disposable workspaces.
+// ADR-0368: execute the workflow's actual pack/verify commands against disposable workspaces.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,8 +11,9 @@ import { afterEach, describe, expect, it } from "vitest";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const jobs = yaml.load(readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8")).jobs;
 const base = jobs["build-and-test-base"];
+const producer = jobs["gateway-build"];
 const shards = jobs["gateway-tests"];
-const pack = base.steps.find((s) => s.id === "gateway-build");
+const pack = producer.steps.find((s) => s.id === "gateway-build");
 const restore = shards.steps.find((s) => s.name === "Verify and restore the gateway build");
 const temps = [];
 afterEach(() => { while (temps.length) rmSync(temps.pop(), { recursive: true, force: true }); });
@@ -39,25 +40,37 @@ function fixture() {
 const restoreBuild = (f) => execFileSync("bash", ["-c", restore.run], { cwd: f.cwd, env: f.env, stdio: "pipe" });
 
 describe("C1 workflow graph and gates", () => {
-  it("reuses the existing full build once and preserves the five-shard/web-only selector", () => {
+  it("builds the gateway once, with the shards' former command, and preserves the eight-shard/web-only selector", () => {
+    // build-and-test-base keeps its whole-repo build; it is no longer anyone's producer, so the shards never wait for it
     expect(base.steps.filter((s) => s.run?.trim() === "pnpm -r build")).toHaveLength(1);
-    expect(shards.needs).toEqual(["scope", "build-and-test-base"]);
+    expect(base.outputs).toBeUndefined();
+    expect(producer.needs).toBe("scope");
+    expect(producer.if).toBe(shards.if); // the producer runs exactly when a shard would need it
+    expect(producer.permissions).toBeUndefined(); // inherits the workflow's `contents: read`
+    expect(producer.steps.filter((s) => /\bbuild\b/.test(s.run ?? "") && !s.id)).toEqual([
+      expect.objectContaining({ run: 'pnpm --filter "@regulait/gateway..." build' }),
+    ]);
+    const order = ["Build the gateway and its workspace dependencies", "Package the gateway build for this run", "Upload this run's gateway build"]
+      .map((n) => producer.steps.findIndex((s) => s.name === n));
+    expect(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1]))).toBe(true);
+    for (const s of producer.steps) if (s.uses) expect(s.uses).toMatch(/^[\w./-]+@[0-9a-f]{40}$/);
+    expect(shards.needs).toEqual(["scope", "gateway-build"]);
     expect(shards.steps.some((s) => /pnpm[^\n]*\bbuild\b/.test(s.run ?? ""))).toBe(false);
-    expect(shards.strategy.matrix.shard).toBe('${{ fromJSON(needs.scope.outputs.gateway == \'false\' && \'["web-readers"]\' || \'[1, 2, 3, 4, 5]\') }}');
+    expect(shards.strategy.matrix.shard).toBe('${{ fromJSON(needs.scope.outputs.gateway == \'false\' && \'["web-readers"]\' || \'[1, 2, 3, 4, 5, 6, 7, 8]\') }}');
     expect(shards.steps.find((s) => s.name?.startsWith("Gateway suite, shard")).run).toContain("--shard=${{ matrix.shard }}/${{ strategy.job-total }}");
     expect(shards.steps.find((s) => s.name?.startsWith("Gateway tests that read")).run).toContain("--gateway-web-readers");
     expect(jobs["gateway-coverage"].needs).toEqual(["scope", "gateway-tests"]);
-    expect(jobs["build-and-test"].needs).toEqual(["scope", "build-and-test-base", "gateway-tests", "gateway-coverage"]);
+    expect(jobs["build-and-test"].needs).toEqual(["scope", "build-and-test-base", "gateway-build", "gateway-tests", "gateway-coverage"]);
   });
 
   it("uses exact current-run artifacts, no cache/cross-run fallback, and fails on an absent ID", () => {
-    const upload = base.steps.find((s) => s.id === "gateway-upload");
+    const upload = producer.steps.find((s) => s.id === "gateway-upload");
     const download = shards.steps.find((s) => s.name === "Download this run's gateway build by exact artifact ID");
     expect(upload.uses).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/);
     expect(download.uses).toMatch(/^actions\/download-artifact@[0-9a-f]{40}$/);
     expect(upload.with["if-no-files-found"]).toBe("error");
     expect(upload.with["retention-days"]).toBe(1);
-    expect(download.with["artifact-ids"]).toBe("${{ needs.build-and-test-base.outputs.gateway-artifact-id }}");
+    expect(download.with["artifact-ids"]).toBe("${{ needs.gateway-build.outputs.gateway-artifact-id }}");
     for (const key of ["name", "pattern", "run-id", "github-token", "repository"]) expect(download.with).not.toHaveProperty(key);
     const guard = shards.steps.find((s) => s.name === "Require the gateway build artifact from the successful producer");
     expect(shards.steps.indexOf(guard)).toBeLessThan(shards.steps.indexOf(download));
