@@ -118,11 +118,11 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
   the route census and a KNOWN_UI_GAPS entry on #453.
 
 - **Capability-combination follow-ups (ADR-0339 addendum, lane E20).**
-  - Show the legs and the ranked fix options on the agent risk screen (UI builder, #453; the data is in
-    `toxicCombinations[].legs` and `fixOptions`).
   - Owner questions:
     - Should the ADR-0193 write floor count as a mitigation once it also gates calls made without a run context?
     - Should per-call approval rules count as Ask-first for registry agents? Today neither counts (strict default).
+    - May a ranked way to break a combination be applied from the agent risk screen, and by whom? It is shown
+      read-only until this is decided.
 
 - **MCP 2026-07-28 stateless protocol (ADR-0311 decision 4, proposed).** The work is a staged move to the
   `@modelcontextprotocol/server` and `/client` v2 SDK (Apache-2.0). It serves both protocol generations on
@@ -187,11 +187,17 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
   updates through Codex lane C2's signed feed once it exists (owner question on #973: build it in E44 if C2 slips?).
 
 **E43 — content inspection beyond text (owner, 2026-11-17; Forcepoint review gap 2).** In progress
-([ADR-0362](../decisions/0362-content-inspection-beyond-text.md)). Slice 1a built: the sandbox-only extractor and its
-image. Next: 1b (engine registration, the gateway's sandboxed call, the per-project setting, detector wiring), 2 (local
-Tesseract OCR), 3 (latency and throughput measured). Owner questions open: the permissive non-ADR-0176 licences bundled
-in `libpdfium.so` (FreeType, ICU, libpng, libtiff, zlib, AGG, Boost, IJG), and whether a guardrail at `block` should
-also force inspection on.
+([ADR-0362](../decisions/0362-content-inspection-beyond-text.md)).
+- Merged: slice 1a, the sandbox-only extractor and its image (#967); 1b, the engine registration and the gateway's
+  sandboxed call (#989); 1b-ii, the per-project setting and the detector wiring (#998); and 2, local Tesseract OCR (#993).
+- Slice 3, latency and throughput measured with the cost note, is #994.
+- The image stays held unpublished.
+- Owner questions open:
+  1. the permissive non-ADR-0176 licences bundled in `libpdfium.so` (FreeType, ICU, libpng, libtiff, zlib, AGG, Boost,
+     IJG);
+  2. whether a guardrail at `block` should also force inspection on;
+  3. Debian Tesseract's LGPL OS libraries;
+  4. whether the org-default PII mode should force it on.
 
 **E40 — behaviour analytics (owner, 2026-11-17).** Slice 1 built ([ADR-0359](../decisions/0359-behaviour-baselines-and-rule-suggestions.md)):
 per-install baselines per user and agent, explainable shadow findings. Open: slice 2 rule suggestions (lane E15's pack
@@ -265,14 +271,13 @@ Cursor pre-write paths, Copilot CLI `toolArgs` and file-tool fields, Codex ask a
   ADR-0185 I3 sweeps; the false-instruction proof test, registered in lane E26's risk/control/test registry once it is
   on main. UI tracked on #453.
 
-**E27 / ADR-0346 — fairness evaluation, remaining slices.** (2) the `fairlearn` sidecar engine (image, hash-pinned
-closure, licence gate, offline proof; off until its first signed publish), model-input dataset upload with the cascade
-PII check, the gateway cross-check against `computeFairness`, signed `fairness_run_evidence` and the `fairness_run`
-card-evidence kind (ADR-0189 format change), the ADR-0150 collector counting measured runs. (3) evaluation and
-schedule APIs, breach approvals through the one queue, the promotion gate at sign-off, the card fairness view with
-red-team `bias` results; routes as known UI gaps on #453. Owner question open: should a risk tier, not only a
-compliance tag, force the promotion gate? Note for slice 2: a card whose runs carry signed evidence cannot be deleted
-(RESTRICT); the card delete path must refuse it with a named 409.
+**E27 / ADR-0346 — fairness evaluation, remaining slice and follow-ups.** (3) evaluation and schedule APIs (a definition
+looser than the strict defaults behind a `settings_relax` step-up), breach approvals through the one Approvals Queue
+(time-boxed acceptance, the ADR-0348 machine), the promotion gate at sign-off, and the card fairness view with
+red-team `bias` results and which evidence kind a pack found; routes as known UI gaps on #453. Then: the first signed
+publish of the `fairlearn` image (CI). Answered by the owner 2026-11-21: `libgomp` is a narrow pinned exception
+(ADR-0346 decision 13), and the high-risk tiers force the promotion gate by default (decision 9 amended); slice 3's
+gate and settings route use the new `fairness_gate_tier_*` settings and `fairnessGateRequirement`.
 
 - **Agent risk proofs, slices 2 and 3 (ADR-0345, lane E26).** Slice 2: a scheduler job that runs each due proof
   (ADR-0180 metric specs, the eight sandboxed gateway probes, the two ledger checks), writes the signed, chained result
@@ -326,24 +331,17 @@ compliance tag, force the promotion gate? Note for slice 2: a card whose runs ca
 
 | **E23** | **Process analytics and human-task SLAs (owner, 2026-11-16, Camunda gap analysis rows 5 and 9).** Slice 1 built by [ADR-0342](../decisions/0342-process-analytics-and-human-task-slas.md): replayed read model, four scoped analytics reads, projector job and refresh. | Remaining: slice 2 (approval priority and explicit due date over the ADR-0046 SLA sweep; the contract with lane E21's stage timers, one escalation mechanism); slice 3 (value view joined to cost per outcome, #848, metered only); the analytics dashboard (#453, closes five KNOWN_UI_GAPS entries); a per-instance sequence on `workflow_events` so replay ordering is exact (engine owner). |
 
-**E22 / ADR-0341 — visual pipeline builder, remaining slices.** (2) the canvas editing UI at `/builder/pipelines`
-(lazy chunk sharing the RunGraphCanvas split, its own size-limit entry; palette, canvas, property sheet, Outline view
-as the keyboard, screen-reader and phone path; skeletons). (3) diff view, version history and the publish flow
-(relaxation acceptance, step-up). Later: publishing an `ai-use-case-intake` template through the decision-regression
-gate (refused by the builder today); owner questions on a second approver for publish, non-admin draft editing and a
-dedicated step-up kind.
+**E22 / ADR-0341 — visual pipeline builder, follow-ups.** Usability testing of the editor with people in the target
+roles. Later: publishing an `ai-use-case-intake` template through the decision-regression gate (refused by the builder
+today); owner questions on a second approver for publish, non-admin draft editing and a dedicated step-up kind.
 
 **E21 — compensation follow-ups (ADR-0340, 2026-11-16).** (1) A compensation undoes only the current round's records: an earlier round's branch or pull request (moved to `effects:history` by a re-open) is not closed or deleted; decide whether a cancel should also close earlier rounds' unmerged pull requests. (2) The template editor (`WorkflowTemplatesPage`) does not offer `compensates`, `delete_branch` or `close_pr` yet (screens are tracked on #453); templates are authored through the API. (3) The PM-tool mirror (pillar 8) shows a compensating instance by its status only (`awaiting_execution`), not as "compensating".
 
 - **Agent risk score follow-ups (ADR-0339, lane E20).**
-  - The screen for the four `/v1/agent-risk` routes (UI builder, #453).
   - Once the vendor registry import (PR #855) merges, its import route marks the new agent `imported` (today the agents
     trigger marks it `created`).
-  - Slice 2: author vs runner, non-human identity links (staged, confirmed by an admin with a step-up) and the
-    `inactive` owner flag.
 
 - **Agent identity follow-ups (ADR-0339 slice 2, lane E20).**
-  - The screen for the four `/v1/agent-identity` routes (UI builder, #453).
   - Once the vendor registry import (PR #855) merges: write `vendor_record` authorship with the vendor creator's
     pseudonym, and stage the vendor identity it read (Entra Agent ID object id, AgentCore runtime ARN, Gemini agent
     resource name) as an `importer` link.
@@ -351,7 +349,7 @@ dedicated step-up kind.
 
 | **E18** | **SaaS entitlement graph and usage-based least privilege (owner, 2026-11-16; Obsidian gap analysis item 2).** Slice 1 built by [ADR-0337](../decisions/0337-saas-entitlement-graph.md): M365 Graph and Google Workspace readers as read-only discovery sources, a 3NF entitlement graph, a frozen scope classifier. | Remaining: slice 2 (Salesforce, Slack readers), slice 3 (usage comparison and findings through the approvals queue, routes and screens via #453). Owner decisions 2026-11-17 built in slice 1 (ADR-0337 §4, §6): Google Directory token listing as an admin opt-in (GET-only); vendor-app auto-link to agents on an exact identifier match, admin link and unlink (6 API-only routes, KNOWN_UI_GAPS on #453). |
 
-| **E17** | **Agent platform discovery connectors (owner, 2026-11-16; [ADR-0336](../decisions/0336-agent-platform-discovery-connectors.md)).** Copilot Studio, Agentforce, OpenAI (ChatGPT GPTs) and n8n agents staged in the agent registry importer, default-deny, with normalised components; one adapter per vendor for read and lane E19's governed write. | Slices 1 to 3 built: the adapter contract, the component table, Copilot Studio, Agentforce, OpenAI custom GPTs and n8n (with the recorded `credentialScope: unverified` relaxation). Slice 4 built for OpenAI and n8n: plaintext-credential findings in agent configurations, by field path and rule only. Then: the same scan for Copilot Studio and Agentforce if the owner accepts reading their content columns; OpenAI workspace agents and plugins (the Compliance API lists them separately; custom GPTs are being migrated to them); the Power Platform inventory API once it accepts app-only tokens; AgentKit Agent Builder once listable; the import and components screens (#453). |
+| **E17** | **Agent platform discovery connectors (owner, 2026-11-16; [ADR-0336](../decisions/0336-agent-platform-discovery-connectors.md)).** Copilot Studio, Agentforce, OpenAI (ChatGPT GPTs) and n8n agents staged in the agent registry importer, default-deny, with normalised components; one adapter per vendor for read and lane E19's governed write. | Slices 1 to 3 built: the adapter contract, the component table, Copilot Studio, Agentforce, OpenAI custom GPTs and n8n (with the recorded `credentialScope: unverified` relaxation). Slice 4 built for OpenAI and n8n: plaintext-credential findings in agent configurations, by field path and rule only. Slice 5 (owner yes, 2026-11-21) extends the scan to Copilot Studio topic and instruction YAML and Agentforce planner, topic and action text. Then: Agentforce topic instructions once `GenAiPluginInstructionDef` is documented as queryable; OpenAI workspace agents and plugins (the Compliance API lists them separately; custom GPTs are being migrated to them); the Power Platform inventory API once it accepts app-only tokens; AgentKit Agent Builder once listable; the import and components screens (#453). |
 
 - **Apply a privacy-law preset from the console (ADR-0296 §7, #830 review).** `privacyPresetPatch` has no caller yet.
   The planned console action: pick one or more laws, preview the org-settings patch (it only tightens), and apply it
@@ -561,11 +559,6 @@ Open, for the owner:
 - **Google Opal host re-check.** Opal leaves Google Labs on 2026-11-17. Re-check that `opal.google` and
   `opal.google.com` still serve it (developers.google.com/opal). Catalogue v3 is frozen, so a changed host means a v4,
   not an edit. This is tracked here and not in the entry's note.
-- **Catalogue version on repo-scan evidence (ADR-0083 §2).** `analyseRepo` and the SD1 repo scanner now default to
-  catalogue v3. Their `repo_scan` observations do not record which catalogue matched, so after the switch "matched X"
-  from a repo scan cannot be told apart as v2 or v3. The fix is to stamp `SHADOW_AI_CATALOG_V3_VERSION` on each
-  observation. That adds a field which the discovery worker validates and stores, so it changes the evidence format
-  and needs its own slice, with the worker and storage owners involved. The gap predates #802.
 
 **P-01a — Approvals screen: filter by the `model_call` kind (ADR-0251, 2026-11-14, lane L1).** Model calls matched by
 an approval rule are now held as `model_call` approvals. `ApprovalsAdminPage.tsx` mirrors the approval kinds for its

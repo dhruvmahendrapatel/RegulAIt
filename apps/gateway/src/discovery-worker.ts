@@ -76,6 +76,7 @@ import {
   isEnvName,
   keyMatchesSignature,
   presenceSignatureById,
+  REPO_SCAN_CATALOG_VERSIONS,
   redactKeyFragment,
   scrubAuditText,
   scrubSecrets,
@@ -523,6 +524,14 @@ export function checkObservations(
     if (o.actorPseudonym !== undefined && (typeof o.actorPseudonym !== "string" || !DISCOVERY_PSEUDONYM_PATTERN.test(o.actorPseudonym))) {
       throw new ObservationRefused(`observation ${i}: actorPseudonym must be a pseudonym (psn:…) from ctx.pseudonymise`);
     }
+    // ADR-0083 §2: a repo scan names the compiled catalogue it matched against, so its evidence tells v2 from v3
+    if (o.evidenceKind === "repo_scan") {
+      if (typeof o.catalogVersion !== "number" || !REPO_SCAN_CATALOG_VERSIONS.includes(o.catalogVersion)) {
+        throw new ObservationRefused(`observation ${i}: a repo_scan observation must name its catalogue version (one of ${REPO_SCAN_CATALOG_VERSIONS.join(", ")})`);
+      }
+    } else if (o.catalogVersion !== undefined) {
+      throw new ObservationRefused(`observation ${i}: catalogVersion is only reported on a repo_scan observation`);
+    }
     const count = Number.isInteger(o.count) && (o.count as number) > 0 ? Math.min(o.count as number, 1_000_000_000) : 1;
     return {
       subjectKind: o.subjectKind,
@@ -542,6 +551,7 @@ export function checkObservations(
       actorPseudonym: o.actorPseudonym ?? null,
       os: o.os ?? null,
       ecosystem: o.ecosystem ? o.ecosystem.trim().toLowerCase() : null,
+      catalogVersion: o.evidenceKind === "repo_scan" ? (o.catalogVersion as number) : null,
     };
   });
 }
@@ -677,8 +687,11 @@ async function processRun(db: Db, run: DiscoveryRunRow, owner: string, opts: Req
   const [cred] = await db
     .select()
     .from(discoveryCredentials)
-    .where(and(eq(discoveryCredentials.sourceId, source.id), isNull(discoveryCredentials.revokedAt)));
+    // ADR-0338 §2: the scanner loads only the READ credential; a control (platform_write) credential never reaches a scan
+    .where(and(eq(discoveryCredentials.sourceId, source.id), eq(discoveryCredentials.purpose, "discovery_read"), isNull(discoveryCredentials.revokedAt)));
   if (scanner.requiresCredential && !cred) return fail("credential_missing", "this source has no live credential");
+  // a read row is federated or static (the delegated CHECK holds `delegated` to control rows); refused all the same
+  if (cred && cred.credentialMode === "delegated") return fail("credential_refused", "a delegated credential is never used to scan");
   // decision 7 (review of #403): a credential found to grant write access is never used again
   if (cred && discoveryWriteScopeFinal(cred.writeScope)) {
     return fail("credential_refused", "this source's credential was found to grant write access and is refused; replace it with a read-only credential");
@@ -749,7 +762,7 @@ async function processRun(db: Db, run: DiscoveryRunRow, owner: string, opts: Req
         target: Object.fromEntries(Object.entries(source.target).map(([k, v]) => [k, String(v)])),
         scope: { orgLevel: source.scope.orgLevel === true, include: [...(source.scope.include ?? [])] },
       },
-      credential: cred ? { mode: cred.credentialMode, publicConfig: { ...cred.publicConfig }, secret } : null,
+      credential: cred && cred.credentialMode !== "delegated" ? { mode: cred.credentialMode, publicConfig: { ...cred.publicConfig }, secret } : null,
       // ADR-0195 SD2b: federation tokens, for a federated credential only, bound to this source and its audiences
       ...(cred?.credentialMode === "federated" ? { federation: scanFederation(db, opts.dataKey, source.id, source.kind, cred.publicConfig) } : {}),
       fetch: ((input: string | URL | Request, init?: RequestInit) =>

@@ -159,7 +159,7 @@ cannot build; it can only run images loaded from a file.** That is why the air-g
 sha256sum regulait-images-0.1.0.tar        # record this; the tar is not self-verifying
 ```
 
-It builds `regulait/gateway:0.1.0` and saves it together with `postgres:16` and Caddy (`caddy:2.11.7-alpine`, pinned by digest: the `x-caddy` reference in `docker-compose.yml`). Caddy is saved under both the digest reference and the plain tag; the air-gapped install runs the tag and refuses it unless its image id is one of the pinned ids in `scripts/install.sh` (the round trip is pending execution, ADR-0190 "I5 follow-up: engines in compose").
+It builds `regulait/gateway:0.1.0` and saves it together with `postgres:16` and Caddy (`caddy:2.11.9-alpine`, pinned by digest: the `x-caddy` reference in `docker-compose.yml`). Caddy is saved under both the digest reference and the plain tag; the air-gapped install runs the tag and refuses it unless its image id is one of the pinned ids in `scripts/install.sh` (the round trip is pending execution, ADR-0190 "I5 follow-up: engines in compose").
 **Not yet complete: the object store is not in the air-gapped bundle yet.** The audit-anchor object store
 (`objectstore` and `objectstore-init`, on by default in `docker-compose.yml`) is neither saved by `build-image-bundle.sh`
 nor pinned in the air-gapped override, so `up` on a host with no registry stops at that image. Adding it to the bundle,

@@ -193,6 +193,8 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       // surfaced (never auto-revoked), and refused mints escalatable to the
       // one approvals queue for an arm's-length override.
       { label: "SoD rules", to: "/admin/sod" },
+      // ADR-0339 — each agent's risk score (factors, dangerous combinations, ranked fixes) and who wrote, owns and runs it
+      { label: "Agent risk", to: "/admin/agent-risk" },
     ],
   },
   {
@@ -209,6 +211,8 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       // point: what is in the payload vs. where the call may go vs. who may
       // make it under which attributes.
       { label: "Guardrails", to: "/admin/guardrails" },
+      // ADR-0363 — the same content question asked of a file's own label: allow, redact or block what the tenant marked
+      { label: "Sensitivity labels", to: "/admin/sensitivity-labels" },
       // ADR-0193 (I4) — what turns the guardrails' injection DETECTION into a defense: which sources' content
       // may drive a write (trust tiers, untrusted by default), and the provenance evidence of every result.
       { label: "Content trust", to: "/admin/content-trust" },
