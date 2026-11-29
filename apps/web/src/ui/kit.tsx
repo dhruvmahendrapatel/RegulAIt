@@ -897,6 +897,14 @@ const badgeTone: Record<Tone, string> = {
   info: `${s.badge} ${s.badgeInfo}`,
   primary: `${s.badge} ${s.badgePrimary}`,
 };
+/**
+ * Text for assistive technology only: read as part of its parent's name, not shown. Use it to give a control context
+ * after its visible text, instead of an aria-label that would replace that text (WCAG 2.5.3, Label in Name).
+ */
+export function VisuallyHidden(props: { children: ReactNode }) {
+  return <span className={s.srOnly}>{props.children}</span>;
+}
+
 export function Badge(props: {
   tone?: Tone;
   title?: string;
