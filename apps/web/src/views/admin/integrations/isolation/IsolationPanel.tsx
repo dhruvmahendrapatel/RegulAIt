@@ -19,7 +19,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { api } from "../../../../api/client";
 import { ago, fmtAt, fmtDateTime } from "../../../../api/format";
 import { api as stepUpApi, withStepUp } from "../../../../stepup/stepUp";
-import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, Input, Modal, RowActions, Select, Table } from "../../../../ui/kit";
+import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, Input, Modal, RowActions, Select, Table, VisuallyHidden } from "../../../../ui/kit";
 import { useAction } from "../../adminKit";
 import {
   assignableProfiles,
@@ -504,8 +504,9 @@ function PlacementsPreview() {
     <Card
       title={parts.length ? `Placement decisions · ${parts.join(" · ")}` : "Placement decisions"}
       actions={
-        <Link to={PLACEMENTS_PATH} aria-label="View all placement decisions">
-          View all →
+        <Link to={PLACEMENTS_PATH}>
+          {/* named by its text (WCAG 2.5.3): "View all placement decisions" */}
+          View all<VisuallyHidden> placement decisions</VisuallyHidden> <span aria-hidden>→</span>
         </Link>
       }
     >

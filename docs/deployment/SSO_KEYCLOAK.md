@@ -24,8 +24,9 @@ already configured keep working unchanged.
 
 | | |
 | --- | --- |
-| Realm import (`infra/keycloak/realm-regulait.json`) on **Keycloak 26.8.0** | verified: imports cleanly; environment placeholders are substituted; the default flows (first broker login, …) are added beside ours |
-| `kc_idp_hint` routing (`microsoft`, `github`) and the three IdP buttons on Keycloak's own page | verified against a running 26.8.0 with the imported realm |
+| Realm import (`infra/keycloak/realm-regulait.json`) on **Keycloak 26.8.2** (and earlier 26.8.0) | verified 2026-11-28 on a fresh database: imports cleanly; environment placeholders are substituted (the gateway client's secret, the IdP client ids); the default flows (first broker login, …) are added beside ours |
+| Upgrade **26.8.1 → 26.8.2** on an existing database | verified 2026-11-28: 26.8.2 migrates both realms on start, skips the import (the realm exists), and the checks in this table give the same results as on 26.8.1; `admin-cli` gets the new `kc-admin-api` scope, so `kcadm.sh` keeps working |
+| `kc_idp_hint` routing (`microsoft`, `github`) and the three IdP buttons on Keycloak's own page | verified against a running 26.8.2 (and 26.8.0) with the imported realm |
 | Wrong `redirect_uri` refused by the `regulait-gateway` client | verified (400) |
 | `amr` claim carrying `otp` / `hwk` after the MFA step, including after a brokered login | **not verified end to end** — needs real upstream apps. Check it on your first login (see [First-login checklist](#first-login-checklist)) |
 | Real Microsoft / Google / GitHub logins | not verified here (no upstream apps) |
@@ -206,7 +207,7 @@ provider ids and display names only — never an issuer, client id, secret or do
 
 ## 6. Upgrades
 
-- The image is pinned (`keycloak/keycloak:26.8.1-1`; 26.8.0 until 2026-11-06, moved for the 26.8.1 security fixes, about 20 CVEs including a 2FA-enforcement bypass and a `manage-users` → `realm-admin` escalation). The realm import below was verified on 26.8.0 and has not yet been re-run on 26.8.1. To upgrade: read the Keycloak release notes and upgrading
+- The image is pinned (`keycloak/keycloak:26.8.2-3`, since 2026-11-28; 26.8.1-1 from 2026-11-06, for about 20 CVEs including a 2FA-enforcement bypass and a `manage-users` → `realm-admin` escalation; 26.8.0 before). 26.8.2 is a security release; its breaking changes (Admin REST API audience check with the new `kc-admin-api` scope, protocol-mapper management restricted to realm administrators, stricter SAML broker assertions) touch nothing this deployment configures. The realm import and the 26.8.1 → 26.8.2 upgrade were verified on 2026-11-28 (the table at the top). To upgrade: read the Keycloak release notes and upgrading
   guide for every version in between, **back up first** (below), set `REGULAIT_KC_IMAGE` to the new tag in a
   staging copy, start it against a restored copy of the database (Keycloak migrates its schema on start),
   run the first-login checklist, then roll production.

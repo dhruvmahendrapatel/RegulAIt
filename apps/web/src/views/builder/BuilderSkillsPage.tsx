@@ -317,10 +317,14 @@ export default function BuilderSkillsPage() {
         <ul className={s.skillGrid} aria-label="Skills" style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {list.map((k) => (
             <li key={k.id} style={{ display: "flex" }}>
-              <button type="button" className={s.skillCard} style={{ flex: 1 }} onClick={() => setOpen(k.id)} aria-label={`Open skill ${k.name}`}>
+              {/* the button sits on the name, so its accessible name is the visible name (WCAG 2.5.3); its ::after
+                  stretches over the card, so the whole card stays one click target with one tab stop */}
+              <div className={s.skillCard} style={{ flex: 1 }}>
                 <span className={s.skillName}>
                   <span className={s.sectionIcon}>{Icon.spark(15)}</span>
-                  {k.name}
+                  <button type="button" className={s.skillOpen} onClick={() => setOpen(k.id)}>
+                    {k.name}
+                  </button>
                 </span>
                 <span className={`${s.muted} ${s.clamp2}`}>{k.description || "No description."}</span>
                 <span className={s.agentFacts} style={{ marginTop: "auto", paddingTop: 6, fontSize: "var(--text-xs)" }}>
@@ -337,7 +341,7 @@ export default function BuilderSkillsPage() {
                   <span className={s.dot} aria-hidden />
                   <span>{ago(k.updatedAt)}</span>
                 </span>
-              </button>
+              </div>
             </li>
           ))}
         </ul>
