@@ -22,8 +22,10 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { and, eq, openapiToolOperations, openapiToolSources, type Db } from "@regulait/db";
 import {
+  OPENAPI_MAX_EXPANDED_NODES,
   OPENAPI_MAX_OPERATIONS,
   OPENAPI_SERVED_STATE,
+  openApiExpandedNodeCount,
   openApiDefinitionDigest,
   openApiOperationKey,
   restEndpointsToOpenApi,
@@ -160,6 +162,10 @@ export async function generateOpenApiOperations(
   let specDigest: string;
   let sourceKind: GeneratedSource["sourceKind"];
   try {
+    // Read the document WITHOUT dereferencing first, and refuse one whose `$ref`s or YAML aliases expand past the
+    // bound: the converter's dereference would otherwise build the expansion and exhaust the heap (a 3 KB document
+    // can expand to 2^N nodes). Only a bounded document is then dereferenced.
+    let read: (o: typeof options | { secureDefaults: true; validate: true; dereference: false }) => Promise<OpenAPIToolGenerator>;
     if (input.spec !== undefined) {
       sourceKind = "openapi";
       specDigest = sha256Hex(input.spec);
@@ -172,13 +178,21 @@ export async function generateOpenApiOperations(
           throw new OpenApiImportError("the document starts like JSON but is not valid JSON");
         }
       }
-      generator = parsed !== undefined ? await OpenAPIToolGenerator.fromJSON(parsed as object, options) : await OpenAPIToolGenerator.fromYAML(text, options);
+      read = (o) => (parsed !== undefined ? OpenAPIToolGenerator.fromJSON(structuredClone(parsed) as object, o) : OpenAPIToolGenerator.fromYAML(text, o));
     } else {
       sourceKind = "rest_endpoints";
       const doc = restEndpointsToOpenApi(fallbackTitle, input.endpoints);
       specDigest = sha256Hex(JSON.stringify(input.endpoints));
-      generator = await OpenAPIToolGenerator.fromJSON(doc, options);
+      read = (o) => OpenAPIToolGenerator.fromJSON(structuredClone(doc), o);
     }
+    const raw = (await read({ secureDefaults: true, validate: true, dereference: false })).getDocument();
+    if (openApiExpandedNodeCount(raw, OPENAPI_MAX_EXPANDED_NODES) > OPENAPI_MAX_EXPANDED_NODES) {
+      throw new OpenApiImportError(
+        `the document expands to more than ${OPENAPI_MAX_EXPANDED_NODES} nodes once its $refs and YAML aliases are followed; ` +
+          "split it into smaller sources",
+      );
+    }
+    generator = await read(options);
   } catch (err) {
     if (err instanceof OpenApiImportError) throw err;
     // the library's message names the problem in the document; it never contains a credential (none is sent)

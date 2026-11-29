@@ -146,6 +146,56 @@ export function planOpenApiReimport(
 export const OPENAPI_HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 export const OPENAPI_MAX_SPEC_BYTES = 2 * 1024 * 1024;
 export const OPENAPI_MAX_OPERATIONS = 200;
+/**
+ * The most JSON nodes an imported document may expand to once its internal `$ref`s and YAML aliases are followed.
+ * The byte bound alone does not bound the work: a 3 KB document whose schemas each reference the next one twice
+ * expands to 2^N nodes, and the converter's dereference then exhausts the gateway's heap. 250,000 nodes is well above
+ * a 200-operation API (a few hundred nodes per operation) and a fraction of a second of converter work.
+ */
+export const OPENAPI_MAX_EXPANDED_NODES = 250_000;
+
+/**
+ * How many JSON nodes `doc` expands to with every internal `$ref` (`#/...`) and every shared object (a YAML alias)
+ * followed, counted without expanding anything: each object is counted once and its count reused, so the walk is
+ * linear in the document. A reference cycle counts its back-edge as one node (the converter handles cycles itself).
+ * Counting stops at `limit + 1`, so the answer is exact up to `limit` and "over" beyond it.
+ */
+export function openApiExpandedNodeCount(doc: unknown, limit: number = OPENAPI_MAX_EXPANDED_NODES): number {
+  const memo = new Map<object, number>();
+  const active = new Set<object>();
+  const cap = limit + 1;
+  const resolve = (ref: string): unknown => {
+    if (!ref.startsWith("#/")) return undefined; // external refs are refused by the converter's secure defaults
+    let node: unknown = doc;
+    for (const raw of ref.slice(2).split("/")) {
+      const key = decodeURIComponent(raw).replace(/~1/g, "/").replace(/~0/g, "~");
+      if (node === null || typeof node !== "object" || !Object.prototype.hasOwnProperty.call(node, key)) return undefined;
+      node = (node as Record<string, unknown>)[key];
+    }
+    return node;
+  };
+  const count = (node: unknown): number => {
+    if (node === null || typeof node !== "object") return 1;
+    const known = memo.get(node);
+    if (known !== undefined) return known;
+    if (active.has(node)) return 1;
+    active.add(node);
+    let total = 1;
+    const ref = (node as { $ref?: unknown }).$ref;
+    if (!Array.isArray(node) && typeof ref === "string") {
+      const target = resolve(ref);
+      if (target !== undefined) total = Math.min(cap, total + count(target));
+    }
+    for (const child of Array.isArray(node) ? node : Object.values(node)) {
+      if (total >= cap) break;
+      total = Math.min(cap, total + count(child));
+    }
+    active.delete(node);
+    memo.set(node, total);
+    return total;
+  };
+  return count(doc);
+}
 export const OPENAPI_SOURCE_NAME = /^[a-z0-9][a-z0-9-]{1,62}$/;
 /** an OpenAPI path template: absolute, no query or fragment, no dot segment, `{name}` parameters */
 const PATH_TEMPLATE = /^\/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@%]|\{[A-Za-z_][A-Za-z0-9_]{0,63}\}|\/)*$/;

@@ -3,6 +3,8 @@ import {
   allowedOperationEvents,
   importOpenApiToolSourceSchema,
   nextOperationState,
+  OPENAPI_MAX_EXPANDED_NODES,
+  openApiExpandedNodeCount,
   OPENAPI_OPERATION_MACHINE,
   openApiDefinitionDigest,
   planOpenApiReimport,
@@ -101,5 +103,40 @@ describe("REST endpoint lists", () => {
     expect(importOpenApiToolSourceSchema.safeParse(base).success).toBe(false);
     expect(importOpenApiToolSourceSchema.safeParse({ ...base, spec: "{}", endpoints: [{ method: "GET", path: "/a", description: "d" }] }).success).toBe(false);
     expect(importOpenApiToolSourceSchema.safeParse({ ...base, spec: "{}" }).success).toBe(true);
+  });
+});
+
+describe("openApiExpandedNodeCount (the bound on $ref and alias expansion)", () => {
+  it("counts a plain document node by node", () => {
+    expect(openApiExpandedNodeCount({ a: 1, b: [1, 2] })).toBe(5);
+  });
+
+  it("follows an internal $ref, counting the target where it is used", () => {
+    const doc = { components: { schemas: { S: { type: "string" } } }, use: { $ref: "#/components/schemas/S" } };
+    // root, components, schemas, S, type (5) + use, $ref value, followed S and type (4)
+    expect(openApiExpandedNodeCount(doc)).toBe(9);
+  });
+
+  it("decodes JSON-pointer escapes and ignores an unresolvable or external ref", () => {
+    const doc = { defs: { "a/b": { x: 1 } }, r1: { $ref: "#/defs/a~1b" }, r2: { $ref: "#/missing" }, r3: { $ref: "other.yaml#/x" } };
+    expect(openApiExpandedNodeCount(doc)).toBe(4 + 4 + 2 + 2);
+  });
+
+  it("counts a shared object (a YAML alias) at every place it appears", () => {
+    const shared = [1, 1, 1];
+    expect(openApiExpandedNodeCount({ a: shared, b: shared })).toBe(1 + 4 + 4);
+  });
+
+  it("stops at the limit for an exponential fan-out, without expanding it", () => {
+    const schemas: Record<string, unknown> = { S60: { type: "string" } };
+    for (let i = 0; i < 60; i++) schemas[`S${i}`] = { a: { $ref: `#/schemas/S${i + 1}` }, b: { $ref: `#/schemas/S${i + 1}` } };
+    const started = Date.now();
+    expect(openApiExpandedNodeCount({ schemas }, OPENAPI_MAX_EXPANDED_NODES)).toBe(OPENAPI_MAX_EXPANDED_NODES + 1);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it("treats a reference cycle's back-edge as one node", () => {
+    const doc = { schemas: { Node: { next: { $ref: "#/schemas/Node" } } } };
+    expect(openApiExpandedNodeCount(doc)).toBeLessThan(20);
   });
 });

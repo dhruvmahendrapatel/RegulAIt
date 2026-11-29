@@ -203,6 +203,37 @@ describe("ADR-0353 part 1: governed MCP tools from OpenAPI", () => {
     expect(none).toBeUndefined();
   });
 
+  it("refuses a small document whose $refs or YAML aliases expand without bound, quickly, and stores nothing", async () => {
+    // each schema references the next one twice: about 3 KB of JSON that expands to 2^40 nodes
+    const schemas: Record<string, unknown> = { S40: { type: "string" } };
+    for (let i = 0; i < 40; i++) {
+      schemas[`S${i}`] = { type: "object", properties: { a: { $ref: `#/components/schemas/S${i + 1}` }, b: { $ref: `#/components/schemas/S${i + 1}` } } };
+    }
+    const refBomb = JSON.stringify({
+      openapi: "3.0.3",
+      info: { title: "bomb", version: "1" },
+      paths: { "/x": { post: { operationId: "x", requestBody: { content: { "application/json": { schema: { $ref: "#/components/schemas/S0" } } } }, responses: { "200": { description: "ok" } } } } },
+      components: { schemas },
+    });
+    const aliases = ["x0: &a0 [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]"];
+    for (let i = 1; i < 9; i++) aliases.push(`x${i}: &a${i} [${Array(10).fill(`*a${i - 1}`).join(", ")}]`);
+    const aliasBomb = `openapi: 3.0.3\ninfo: {title: bomb, version: "1"}\npaths: {}\n${aliases.join("\n")}\n`;
+    // the $ref fan-out is refused by our expansion bound; an alias fan-out already by the YAML parser's alias limit
+    const cases = [
+      ["refbomb", refBomb, "expands to more than"],
+      ["aliasbomb", aliasBomb, "Excessive alias count"],
+    ] as const;
+    for (const [suffix, spec, reason] of cases) {
+      const started = Date.now();
+      const res = await app.inject({ method: "POST", url: "/v1/openapi-tool-sources", headers: boot, payload: { name: `oa-${RUN}-${suffix}`, baseUrl: apiBase, spec } });
+      expect(res.statusCode, res.body).toBe(422);
+      expect(res.body).toContain(reason);
+      expect(Date.now() - started).toBeLessThan(5_000);
+      const [none] = await db.select({ id: mcpServers.id }).from(mcpServers).where(eq(mcpServers.name, `oa-${RUN}-${suffix}`));
+      expect(none).toBeUndefined();
+    }
+  });
+
   it("imports: an openapi server, every servable operation staged, the rest skipped with reasons", async () => {
     const r = await importSource(`oa-${RUN}-orders`);
     expect(r.statusCode, r.body).toBe(201);
