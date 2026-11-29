@@ -154,7 +154,7 @@ export function RelaxationRecord({ record, names }: { record: RelaxationRecordVi
       key: "audit",
       label: "Audit row",
       value: record.setAuditId ? (
-        <Link to={auditRowHref(record.setAuditId)} aria-label={`Open the audit row that set relaxation ${record.id}`}>
+        <Link to={auditRowHref(record.setAuditId)} aria-label={`${record.setAuditId}, the audit row that set relaxation ${record.id}`}>
           {record.setAuditId}
         </Link>
       ) : (

@@ -251,7 +251,7 @@ export default function SchedulerPage() {
                           size="sm"
                           variant="ghost"
                           aria-expanded={history.has(job.name)}
-                          aria-label={`${history.has(job.name) ? "Hide" : "Show"} the full run history of ${job.name}`}
+                          aria-label={`${history.has(job.name) ? "Hide full history" : "Full history"} of ${job.name}`}
                           onClick={() => toggleHistory(job.name)}
                         >
                           {history.has(job.name) ? "Hide full history" : "Full history"}
