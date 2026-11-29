@@ -1,0 +1,183 @@
+{
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "finding": "CXR-BIL-001",
+  "cases": [
+    {
+      "width": 1440,
+      "theme": "dark",
+      "scenario": "issue",
+      "existingDraftOpened": true,
+      "existingDraftDetailHasIssue": false,
+      "fullHistoryDetailOpened": false,
+      "issueAvailableOnlyAfterCut": true,
+      "draftResumableAfterReload": null,
+      "issueRemainsEnabledAfterSuccess": true,
+      "repeatIssueRefusedByMockedServer": true,
+      "cutCalls": 1,
+      "issueCalls": 2,
+      "allWritesMocked": true,
+      "realBillingOrPayment": false,
+      "nativeAssistiveTechnology": false
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "scenario": "resume",
+      "existingDraftOpened": true,
+      "existingDraftDetailHasIssue": false,
+      "fullHistoryDetailOpened": true,
+      "issueAvailableOnlyAfterCut": true,
+      "draftResumableAfterReload": false,
+      "issueRemainsEnabledAfterSuccess": null,
+      "repeatIssueRefusedByMockedServer": null,
+      "cutCalls": 1,
+      "issueCalls": 0,
+      "allWritesMocked": true,
+      "realBillingOrPayment": false,
+      "nativeAssistiveTechnology": false
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "scenario": "issue",
+      "existingDraftOpened": true,
+      "existingDraftDetailHasIssue": false,
+      "fullHistoryDetailOpened": false,
+      "issueAvailableOnlyAfterCut": true,
+      "draftResumableAfterReload": null,
+      "issueRemainsEnabledAfterSuccess": true,
+      "repeatIssueRefusedByMockedServer": true,
+      "cutCalls": 1,
+      "issueCalls": 2,
+      "allWritesMocked": true,
+      "realBillingOrPayment": false,
+      "nativeAssistiveTechnology": false
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "scenario": "resume",
+      "existingDraftOpened": true,
+      "existingDraftDetailHasIssue": false,
+      "fullHistoryDetailOpened": true,
+      "issueAvailableOnlyAfterCut": true,
+      "draftResumableAfterReload": false,
+      "issueRemainsEnabledAfterSuccess": null,
+      "repeatIssueRefusedByMockedServer": null,
+      "cutCalls": 1,
+      "issueCalls": 0,
+      "allWritesMocked": true,
+      "realBillingOrPayment": false,
+      "nativeAssistiveTechnology": false
+    },
+    {
+      "width": 375,
+      "theme": "dark",
+      "scenario": "issue",
+      "existingDraftOpened": true,
+      "existingDraftDetailHasIssue": false,
+      "fullHistoryDetailOpened": false,
+      "issueAvailableOnlyAfterCut": true,
+      "draftResumableAfterReload": null,
+      "issueRemainsEnabledAfterSuccess": true,
+      "repeatIssueRefusedByMockedServer": true,
+      "cutCalls": 1,
+      "issueCalls": 2,
+      "allWritesMocked": true,
+      "realBillingOrPayment": false,
+      "nativeAssistiveTechnology": false
+    },
+    {
+      "width": 375,
+      "theme": "dark",
+      "scenario": "resume",
+      "existingDraftOpened": true,
+      "existingDraftDetailHasIssue": false,
+      "fullHistoryDetailOpened": true,
+      "issueAvailableOnlyAfterCut": true,
+      "draftResumableAfterReload": false,
+      "issueRemainsEnabledAfterSuccess": null,
+      "repeatIssueRefusedByMockedServer": null,
+      "cutCalls": 1,
+      "issueCalls": 0,
+      "allWritesMocked": true,
+      "realBillingOrPayment": false,
+      "nativeAssistiveTechnology": false
+    },
+    {
+      "width": 375,
+      "theme": "light",
+      "scenario": "issue",
+      "existingDraftOpened": true,
+      "existingDraftDetailHasIssue": false,
+      "fullHistoryDetailOpened": false,
+      "issueAvailableOnlyAfterCut": true,
+      "draftResumableAfterReload": null,
+      "issueRemainsEnabledAfterSuccess": true,
+      "repeatIssueRefusedByMockedServer": true,
+      "cutCalls": 1,
+      "issueCalls": 2,
+      "allWritesMocked": true,
+      "realBillingOrPayment": false,
+      "nativeAssistiveTechnology": false
+    },
+    {
+      "width": 375,
+      "theme": "light",
+      "scenario": "resume",
+      "existingDraftOpened": true,
+      "existingDraftDetailHasIssue": false,
+      "fullHistoryDetailOpened": true,
+      "issueAvailableOnlyAfterCut": true,
+      "draftResumableAfterReload": false,
+      "issueRemainsEnabledAfterSuccess": null,
+      "repeatIssueRefusedByMockedServer": null,
+      "cutCalls": 1,
+      "issueCalls": 0,
+      "allWritesMocked": true,
+      "realBillingOrPayment": false,
+      "nativeAssistiveTechnology": false
+    }
+  ],
+  "final_probes": {
+    "passed": 8,
+    "failed": 0,
+    "skipped": 0,
+    "flaky": 0,
+    "duration_ms": 16537.31
+  },
+  "harness_corrections": {
+    "initial_runs": [
+      {
+        "passed": 4,
+        "failed": 4,
+        "cause": "Expected alert role; actual feedback is polite toast"
+      },
+      {
+        "passed": 4,
+        "failed": 4,
+        "cause": "Expected raw API code; actual toast humanises it as Statement not draft"
+      }
+    ],
+    "final_fixture": "Distinct synthetic statement IDs per version; valid full-history list metadata; all mutations mocked; estimated rating matches current server contract",
+    "excluded_non_test_invocation": "Root-workspace CLI rejected test command; no tests ran there; final run used apps/web Playwright"
+  },
+  "existing_export_case": {
+    "file": "u3-users-misc.mock.spec.ts",
+    "passed": 1,
+    "duration_ms": 6263.014000000001,
+    "scope": "Network failure, scope refusal, successful CSV download initiation"
+  },
+  "source_counterevidence": [
+    "Sequential repeat Issue is refused server-side; conditional draft update exists",
+    "Per-statement read/reconcile/export enforce statement visibility",
+    "Close is transactional and idempotent, returning a draft",
+    "No provider-invoice reconciliation or payment processor is integrated"
+  ],
+  "limits": [
+    "No real billing/payment mutation or provider access",
+    "No gateway auth/RLS/concurrency reproduction",
+    "Close-return action gap and older-period limitation source-inspected only",
+    "No native screen-reader/device or measured usability study"
+  ]
+}

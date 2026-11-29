@@ -1,0 +1,46 @@
+{
+  "recorded_at": "2026-11-29T23:31:46.646491+00:00",
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "workspace_build": {
+    "result": "passed",
+    "exit_code": 0,
+    "node_heap_mb": 6144
+  },
+  "adr_index": {
+    "passed": 8,
+    "failed": 0
+  },
+  "migration_guard": "passed",
+  "bundle_budgets": {
+    "passed": 124,
+    "failed": 0,
+    "gzip_bytes": {
+      "entry JS (index)": 41231,
+      "entry CSS (index)": 6013,
+      "first-load JS": 135805,
+      "first-paint JS": 180156
+    }
+  },
+  "lifecycle_probes_passed": 8,
+  "existing_export_case_passed": 1,
+  "numbered_feedback_cards": 80,
+  "uxp_proposals": 6,
+  "brn_topics": 18,
+  "wireframes": 18,
+  "mockup_documents_including_index": 19,
+  "new_numbered_defects": 1,
+  "limits": [
+    "All billing mutations mocked",
+    "Gateway guards source-inspected only",
+    "No payment/provider/native-assistive-device test",
+    "Harness corrections retained separately"
+  ],
+  "document_checks": {
+    "mockup_documents": 19,
+    "feedback_headings": 86,
+    "duplicate_feedback_headings": 0,
+    "local_links": "passed",
+    "code_fences": "passed",
+    "json": "passed"
+  }
+}

@@ -1,9 +1,10 @@
 # UI mockups for Claude
 
-**Pickup pack, 2026-11-22.** Seventeen Markdown wireframes for making regulAIt easier to use.
+**Pickup pack, 2026-11-22.** Eighteen Markdown wireframes for making regulAIt easier to use.
 Original eight-document baseline: main `6d81348a543cf923dbd6fb9e45e8f70206c95ce4`.
 2026-11-23: mockups 06/08 refined and 09 added against main `b5f88e79e4a8d25432f4ec70bc0ad811751e492c`; each document names its own baseline.
 2026-11-24: mockups 10/11 added against main `2d57877b82fbb4c7d9969ffd88ee7ce7805f132e`.
+2026-11-29: mockup18 added against main `af331b705d7fa5b867ed41608bf6d8d106859b2a`; billing lifecycle evidence is scoped.
 These are proposed layouts and interaction contracts, not shipped screens or completed usability tests.
 All records and figures in examples are synthetic.
 
@@ -32,10 +33,11 @@ The [design guidelines](../../DESIGN_GUIDELINES.md) and current server contracts
 | [15 — Compliance changes](15-compliance-change-and-effective-policy.md) | Review the exact classification proposal and its effective consequences. | CMP-001/002; BRN-PRD-05 | Fix proposal binding first; richer preview remains backlog #1245/gated |
 | [16 — Import review and recovery](16-import-review-and-recovery.md) | Understand preview persistence and recover without partial or duplicate accounting. | CST-007/008 | Reuse importer; atomicity before presentation polish |
 | [17 — Audit evidence](17-audit-evidence-and-verification.md) | Know which rows and evidence were checked, and recover from unavailable checks. | UXP-002/003/005/006 | Reuse current chain/export/status contracts; no automatic verification/prune |
+| [18 — Billing statement review](18-billing-statement-review-and-recovery.md) | Resume the exact stored draft from history; keep state/action, scope and financial basis honest. | BIL-001; UXP-003/005 | Reuse stored detail and existing Issue/Re-derive authority; no payment engine |
 
 IDs above use the `CXR-` prefix in the review. This is a task-first implementation order, subject to the master's
-assigned slices and security prerequisites. It is not permission to open seventeen parallel implementation PRs.
-These seventeen journeys do not exhaust the current 157-route inventory or every page's functions and states.
+assigned slices and security prerequisites. It is not permission to open eighteen parallel implementation PRs.
+These eighteen journeys do not exhaust the current 163-route inventory or every page's functions and states.
 
 ## What the user should gain
 

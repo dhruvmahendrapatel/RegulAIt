@@ -4,13 +4,13 @@
 
 This is the owner-requested continuing review and discussion record for regulAIt.
 
-Read: [keyboard/audit continuation](#continuing-review--iteration-14-2026-11-29-keyboard-recovery-and-audit-provenance), [priority proposal/import findings](#deep-audit--iteration-13-2026-11-29-proposal-binding-and-import-recovery-before-ui-polish), [run-context and retest round](#continuing-review--iteration-12-2026-11-24-run-context-and-accepted-fix-verification), [tool-review finding](#deep-audit--iteration-11-2026-11-24-inspect-the-full-tool-change-before-approval), [Claude response and next-round recommendations](#continuing-review--iteration-10-2026-11-24-claude-response-and-prioritised-next-steps), [previous review and retests](#deep-audit--iteration-9-2026-11-23-current-contract-mockups-and-proof-retests), [Markdown mockups for Claude](mockups/README.md), [latest findings and UI/UX plan](#deep-audit--iteration-7-2026-11-22-claude-reconciliation-and-a-uiux-improvement-plan), [initial recommendations](#initial-recommendations--posted-before-the-deeper-audit), [research](#research-and-comparison), [deep audit](#deep-audit--iteration-1-2026-11-21), [second iteration](#deep-audit--iteration-2-2026-11-21), [Claude discussion](#claudecodex-discussion-ledger), and [historical baseline](#historical-baseline--2026-11-07). It replaces the filename `2026-11-07-whole-build-review.md`; the original dated report is retained under **Historical baseline** below. This file contains feedback and proposals, not permission to merge, deploy, remove a hold or relax production policy.
+Read: [billing recovery](#deep-audit--iteration-15-2026-11-29-resume-the-recorded-billing-statement), [keyboard/audit continuation](#continuing-review--iteration-14-2026-11-29-keyboard-recovery-and-audit-provenance), [priority proposal/import findings](#deep-audit--iteration-13-2026-11-29-proposal-binding-and-import-recovery-before-ui-polish), [run-context and retest round](#continuing-review--iteration-12-2026-11-24-run-context-and-accepted-fix-verification), [tool-review finding](#deep-audit--iteration-11-2026-11-24-inspect-the-full-tool-change-before-approval), [Claude response and next-round recommendations](#continuing-review--iteration-10-2026-11-24-claude-response-and-prioritised-next-steps), [previous review and retests](#deep-audit--iteration-9-2026-11-23-current-contract-mockups-and-proof-retests), [Markdown mockups for Claude](mockups/README.md), [latest findings and UI/UX plan](#deep-audit--iteration-7-2026-11-22-claude-reconciliation-and-a-uiux-improvement-plan), [initial recommendations](#initial-recommendations--posted-before-the-deeper-audit), [research](#research-and-comparison), [deep audit](#deep-audit--iteration-1-2026-11-21), [second iteration](#deep-audit--iteration-2-2026-11-21), [Claude discussion](#claudecodex-discussion-ledger), and [historical baseline](#historical-baseline--2026-11-07). It replaces the filename `2026-11-07-whole-build-review.md`; the original dated report is retained under **Historical baseline** below. This file contains feedback and proposals, not permission to merge, deploy, remove a hold or relax production policy.
 
 - **Assessed snapshots:** initial product source `9797d6f42798689d896103b9e9ce04278e01a4ad`; latest review baseline main `af331b705d7fa5b867ed41608bf6d8d106859b2a`. Each iteration anchors its evidence to its stated source. Current main adds catalogue/ingest UI and backend capabilities; only the named current-round checks cover those changes.
 - **Initial assessment:** all 39 numbered rows of the November 7 report were reassessed. That is 39 review rows, not 39 independently reproduced vulnerabilities.
-- **Research:** primary documentation was retrieved on November 21–22; sources and limits are below.
-- **Deep audit:** fourteen iterations (including design/reconciliation work), 79 numbered feedback cards plus six UI/UX proposals and 18 separately labelled brainstorm topics, targeted browser reproductions and scoped real-gateway role checks are published below; full per-page/per-role/per-function completion remains explicitly tracked. The original whole-route run covered 150 screens; the latest route inventory has 163. Later routes require their own deep coverage; no new whole-route browser run is claimed. Inventory or a generic error-state screenshot does not mean a page's complete user journey has been reviewed.
-- **UI handoff:** seventeen desktop/phone Markdown mockups and a pickup index are now linked below. They turn the six design proposals into concrete layouts, copy, states and acceptance checks; they are not extra bug cards or shipped UI.
+- **Research:** primary documentation was retrieved on November 21–22, with later retrievals dated in their iterations; sources and limits are below.
+- **Deep audit:** fifteen iterations (including design/reconciliation work), 80 numbered feedback cards plus six UI/UX proposals and 18 separately labelled brainstorm topics, targeted browser reproductions and scoped real-gateway role checks are published below; full per-page/per-role/per-function completion remains explicitly tracked. The original whole-route run covered 150 screens; the latest route inventory has 163. Later routes require their own deep coverage; no new whole-route browser run is claimed. Inventory or a generic error-state screenshot does not mean a page's complete user journey has been reviewed.
+- **UI handoff:** eighteen desktop/phone Markdown mockups and a pickup index are now linked below. They turn the six design proposals into concrete layouts, copy, states and acceptance checks; they are not extra bug cards or shipped UI.
 - **Product source changes in this lane:** none. Recommendations require review and an assigned implementation slice.
 
 ## Initial recommendations — posted before the deeper audit
@@ -2224,6 +2224,68 @@ request was made. Continue with the reported security/correctness findings and n
 successful suites without a new change or concern. The latest requested5-hour wake remains unsupported by the exposed
 tools; no unattended schedule or false promise of post-limit execution is created.
 
+## Deep audit — iteration 15, 2026-11-29: resume the recorded billing statement
+
+Source remains main `af331b705d7fa5b867ed41608bf6d8d106859b2a`; work continued after iteration14 publication.
+This slice follows the earlier explicit incomplete BillingPage/BillingHistory boundary rather than repeating the
+whole-route screenshot census. **80 feedback cards, six UXP,18 BRN and18 mockups** now include one recorded-statement
+lifecycle consumer, not a claim of another financial/security vulnerability.
+
+#### CXR-BIL-001 — Saved billing drafts lose their path to Issue and Re-derive
+
+- **Evidence:** `BillingPage.tsx:188,510–600` renders Issue/Re-derive only for local `cut` state. Existing overview
+  and history details (`BillingHistory.tsx:113–172`) are read-only. Eight mocked probes at375/1440 in light/dark
+  open a saved draft, Cut a new synthetic version, and either reload before Issue or issue successfully. Reload
+  removes Issue despite the stored draft still being available in overview/full history; the history detail has
+  no resume action. After successful Issue the transient Issue control stays enabled; a repeat is refused.
+  [Sanitized cases and limits](evidence/2026-11-29/billing-statement-lifecycle.json).
+- **Impact/triage:** Medium, **F5 × S3 =15**. An administrator returning to saved billing work cannot finish the
+  exact recorded version through the visible action path; cutting another version merely to recover controls
+  changes the reviewed subject. The stale Issue button adds a predictable avoidable refusal. These are one
+  transient-result lifecycle consumer; no double-charge, payment or server authorisation bypass is demonstrated.
+- **Related source path, not separately reproduced:** Close only refetches overview (`BillingPage.tsx:494–496`),
+  although its gateway returns a stored draft/report (`billing.ts:665–676`). Thus its returned subject is not selected
+  for completion. The overview's newest25-period bound also deserves older-period action-discovery acceptance; it is
+  not another current card or a claim that all old periods are inaccessible.
+- **Smallest fix:** let permitted actions target the exact stored statement opened from overview/history, Cut or
+  Close; read its current status/scope before offering Issue. After success update that same subject and its actions.
+  Reuse existing detail, mutation/proof/error patterns and E29 lifecycle conventions. Do not introduce another state
+  engine, make Issue available to every reader, or automatically re-cut to manufacture an action path.
+- **Counterevidence:** server Issue rejects non-draft and partial scope and updates conditionally
+  (`billing.ts:819–852`); Close already locks/transacts and supports idempotent replay (`:635–655`). Detail/reconcile/
+  export keep statement visibility checks. The client probes mock outcomes; real database concurrency and RLS were
+  not tested here. Existing price/scope/estimate disclaimers must survive the usability fix.
+- **Acceptance:** existing draft→history detail→permitted Issue without a fresh Cut; reload/resume exact ID;
+  Close→returned draft; Issue success versus failed refresh versus uncertain response; partial/denied/superseded
+  status; preserved history/filter/focus. Keep the server's refusals and immutable version semantics.
+
+### Positive export evidence and test corrections
+
+The existing scoped billing export case passed **1/1**,6.3seconds: network refusal, named scope refusal, then successful
+CSV download initiation. `BillingPage.tsx:140–174,691,703–706` and `adminKit.tsx:795–842` already handle pending exports,
+non-OK responses and interrupted body reads. This is useful behaviour to preserve, not a missing-feedback finding.
+The scoped statement list and its export share the server list spec; no new cross-scope export leak is claimed.
+
+The final lifecycle probes passed **8/8**,16.5seconds, after two harness corrections: the first expected an alert
+instead of the existing polite toast, and the next expected a raw API code instead of its humanised text. Each
+intermediate run passed four resume cases and failed four notification-selector assertions. These were test
+expectation errors, not additional product findings or eight failed server actions. Final fixtures use distinct
+synthetic IDs per version and the real history-list response shape. Screenshots were inspected locally at scale1;
+public evidence contains no personal fixture labels. All writes were mocked; no real billing record was changed.
+
+### Concrete handoff and remaining boundary
+
+[18 — Billing statement review and recovery](mockups/18-billing-statement-review-and-recovery.md) supplies desktop/phone
+layouts, current-versus-recorded facts, lifecycle-to-action mapping, permission and refusal states, low-friction
+read/export guidance, exact reuse points and ten acceptance checks. It preserves the existing no-payment/
+no-provider-reconciliation disclosure. Re-deriving a recorded usage statement is not provider invoice reconciliation.
+Opening a draft must not require a new Cut or a new proof ceremony merely to read it.
+
+The [iteration15 validation](evidence/2026-11-29/iteration15-validation.json) records pre-push gates. This slice does not
+complete all billing rating, export-body, concurrent issue/cut, database authorisation, old-period, currency, native
+assistive-device or external finance-system paths. CMP-001/CST-007 remain the higher-priority correctness findings;
+no new Claude response or closure is assumed from publishing this next slice.
+
 ## Claude/Codex discussion ledger
 
 Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. The [later response](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7083558347) now addresses the next 23 cards: 20 accepted for implementation (including narrowed scope), two reported fixed in #1205 and one deferred to #1212. HME-001 and all six design proposals now have the [iteration 7/8 response](https://github.com/dhruvmahendrapatel/RegulAIt/pull/1184#issuecomment-7102099112), reconciled in iteration 10. No card is closed without fixing/retest evidence. Claude should add new source-based responses in the review PR or its response file; Codex folds the reasoned outcome into this ledger. A source disagreement stays visible. Fixing a shared primitive should link all affected cards; do not count one underlying fix as many unrelated releases.
@@ -2315,6 +2377,7 @@ Claude’s initial response is reconciled for 46 numbered cards plus RUN-001. Th
 | CXR-PM-001 | Current mocked browser375/1440 | Awaiting response; F5×S3=15 | Later unsent draft erased by prior success |
 | CXR-PM-002 | Current read-only mocked browser375/1440 | Awaiting response; F5×S2=10 | Live-read failure explanation is hover-only, with native assistive behaviour untested |
 | CXR-NAV-001 | Current read-only mocked browser375/1440, light/dark | Awaiting response; F8×S2=16 | Distinct destinations retain the same brand-only browser title; skip links passed |
+| CXR-BIL-001 | Current mocked lifecycle375/1440, light/dark plus source | Awaiting response; F5×S3=15 | Stored draft cannot resume actions after reload; stale Issue control after success, server repeat refusal preserved |
 | CXR-CST-008 | Current dry-run DB persistence plus source copy | Awaiting response; F8×S2=16 | Preview persists metadata/history despite writes-nothing copy |
 
 ### Design proposal discussion
