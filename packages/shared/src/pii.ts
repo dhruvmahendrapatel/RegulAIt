@@ -43,6 +43,21 @@ const SSN_RE = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
 // arbitrary long number (an id, a nonce) does not read as a card.
 const CC_CANDIDATE_RE = /\d(?:[ -]?\d){12,18}/g;
 
+// A card number stands on its own. A candidate glued to an identifier — a
+// letter, digit or underscore right next to it, or joined to one by a single
+// hyphen (a UUID such as `…-a413-254972050920`, a hex token, `ord_4111…`) — is
+// part of that identifier, not a card, and is skipped (#1005: about 0.25% of
+// random UUIDs used to read as a card and were refused `pii_blocked`).
+const isIdentChar = (c: number): boolean =>
+  (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+
+function gluedToIdentifier(text: string, start: number, end: number): boolean {
+  const before = text.charCodeAt(start - 1);
+  if (isIdentChar(before) || (before === 45 && isIdentChar(text.charCodeAt(start - 2)))) return true;
+  const after = text.charCodeAt(end);
+  return isIdentChar(after) || (after === 45 && isIdentChar(text.charCodeAt(end + 1)));
+}
+
 // US phone: 3-3-4 with MANDATORY separators (space, dot, or hyphen) between
 // groups, optional +1 and optional parens on the area code. Requiring a
 // separator keeps a bare 10-digit id from reading as a phone number.
@@ -124,6 +139,7 @@ function visitPII(
   visitEmails(text, (start, end) => onMatch("email", start, end));
   visitMatches(text, SSN_RE, (start, end) => onMatch("ssn", start, end));
   visitMatches(text, CC_CANDIDATE_RE, (start, end) => {
+    if (gluedToIdentifier(text, start, end)) return;
     const digits = text.slice(start, end).replace(/[ -]/g, "");
     if (digits.length >= 13 && digits.length <= 19 && luhnValid(digits)) {
       onMatch("credit_card", start, end);

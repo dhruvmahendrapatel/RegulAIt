@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
 import { detectPII, type PiiHit } from "./pii.js";
 
 /** helper: the count for one category, or 0 if absent */
@@ -61,6 +62,38 @@ describe("detectPII", () => {
     });
     it("does not treat a 9-digit SSN as a card", () => {
       expect(countOf(detectPII("123-45-6789"), "credit_card")).toBe(0);
+    });
+
+    // #1005: a digit run inside an identifier is not a card.
+    it("does not read a digit run inside a UUID as a card (the #1005 example)", () => {
+      const uuid = "1a4c1a0e-598f-47e6-a413-254972050920";
+      expect(countOf(detectPII(uuid), "credit_card")).toBe(0);
+      expect(countOf(detectPII(JSON.stringify({ idempotencyKey: uuid, quantity: 4 })), "credit_card")).toBe(0);
+    });
+    it("does not read an all-digit UUID or a digit-glued token as a card", () => {
+      expect(countOf(detectPII("00000000-0000-4000-8000-411111111111"), "credit_card")).toBe(0);
+      expect(countOf(detectPII("abcd-4111111111111111"), "credit_card")).toBe(0);
+      expect(countOf(detectPII("4111111111111111-abcd"), "credit_card")).toBe(0);
+      expect(countOf(detectPII("ord_4111111111111111"), "credit_card")).toBe(0);
+      expect(countOf(detectPII("tok4111111111111111"), "credit_card")).toBe(0);
+      expect(countOf(detectPII("4111111111111111ff"), "credit_card")).toBe(0);
+    });
+    it("finds no card in 100,000 random UUIDs, bare or in JSON", () => {
+      let hits = 0;
+      for (let i = 0; i < 100_000; i++) {
+        const uuid = randomUUID();
+        hits += countOf(detectPII(uuid), "credit_card");
+        hits += countOf(detectPII(JSON.stringify({ idempotencyKey: uuid, quantity: 4 })), "credit_card");
+      }
+      expect(hits).toBe(0);
+    });
+    it("still detects a standalone card in text, JSON and form fields", () => {
+      expect(countOf(detectPII("card: 4111-1111-1111-1111."), "credit_card")).toBe(1);
+      expect(countOf(detectPII("(5555555555554444)"), "credit_card")).toBe(1);
+      expect(countOf(detectPII(JSON.stringify({ card: "4111111111111111", id: randomUUID() })), "credit_card")).toBe(1);
+      expect(countOf(detectPII(JSON.stringify({ pan: 4111111111111111 })), "credit_card")).toBe(1);
+      expect(countOf(detectPII("number=4111111111111111&cvc=123"), "credit_card")).toBe(1);
+      expect(countOf(detectPII("pay with 4111 1111 1111 1111 - thanks"), "credit_card")).toBe(1);
     });
   });
 
