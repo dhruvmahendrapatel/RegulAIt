@@ -567,3 +567,35 @@ remaining half of P-01b.
   binds takes no slot, yet its usage row counts against a limit added later; a refused call, a held call and a call
   while enforcement is off take no slot; a slot outside the window does not count. `zz-adr0212-modality-model-limits.test.ts`:
   turning enforcement on resets `slots_since`.
+
+### P-01b: hard windows for MCP tool rate limits (2026-11-30, lane N-GOV)
+
+Closes the rest of PENDING P-01b: concurrent calls can no longer overshoot an MCP tool path `rate_limits` window.
+
+- **The decision row is the slot.** An MCP call's allowed decision row (`audit_log`, what the window counts) is
+  already written before the tool runs, in the transaction that re-checks the policy epoch (ADR-0189 B2). Only the
+  window count was read earlier, outside it. `governedEvaluate` now returns `rateRecheck` when a rate limit binds the
+  call (null for a simulation, or when no limit binds). The tool path (`mcp-proxy.ts`) and the protocol path
+  (`mcp-protocol.ts`) run it in that transaction for an allowed decision, before the row: `pg_advisory_xact_lock` on
+  the user (an all-servers limit counts across servers), then every binding window counted again with the same
+  predicate (`liveRateLimitCount`, its own statements, so their snapshot is taken after the lock), then the kernel's
+  decision on those counts with the same rules, consent and ABAC verdict. A concurrent call that took the last slot
+  makes this call a rate-limit deny (the limit's id), written as its decision row instead of the allow. Its consent is
+  not spent (consents are spent after this transaction) and the upstream is never contacted. No new table: the row
+  that already records the decision is the counter.
+- **What takes no lock.** A call no limit binds, a call that is not allowed, and a simulation or replay.
+- **Fixed on the way (pre-existing).** An all-servers limit counted every allowed audit row of the user, including
+  rows with no server: the content-provenance row each tool result writes (ADR-0193), model dispatches and connector
+  calls. So each executed call spent two slots of such a limit, plus one for every other governed call. It now counts
+  only rows that carry a server (MCP calls), in the live count and in the policy-simulation replay counter
+  (`batchedAllowCounts`). Score F 8 x S 5: fixed.
+- **Disclosed.** The ABAC verdict is not re-evaluated under the lock: a v4 policy that reads `rateLimitUsagePct` sees
+  the count from the unlocked read, so it can lag by the calls in flight. A write-only limit's counted rows are
+  classified by the current tool inventory, as before.
+- **Latency, measured** (`REGULAIT_BENCH=1`, `zz-adr0251-mcp-rate-latency.test.ts`): five binding limits on an allowed call, the recheck in its own transaction (so including a BEGIN and COMMIT the
+  decision-row transaction already pays): p50 2.0 to 2.1 ms, p95 4.8 to 5.1 ms over three runs on the same machine as
+  the model figures. The bench asserts a p95 budget of 7 ms.
+- **Tests.** `zz-adr0251-mcp-hard-windows.test.ts`: twelve concurrent calls against a limit of three run exactly three
+  tools and write exactly three allowed rows, the other nine are audited rate-limit denials that never reach the
+  upstream (twelve got through with the lock removed); a write-only all-servers limit is hard for writes and leaves
+  reads alone; an all-servers limit counts one per MCP call, not the content-provenance rows.

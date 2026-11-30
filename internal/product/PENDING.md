@@ -700,12 +700,10 @@ filter and does not list `model_call` (nor the other kinds added since the list 
 queue and decidable; only the kind filter cannot reach them. For the UI builder on #453: add the missing kinds, or read
 the list from the API.
 
-**P-01b — Hard windows for model and MCP tool rate limits (ADR-0251, 2026-11-14, lane L1).** Connector and A2A limits
-are hard since slice 3 (a reservation under a lock). **Model limits: done 2026-11-29 (lane N-GOV, migration
-`model_rate_reservations`):** an allowed model dispatch takes a slot under a per-(user, model) lock (ADR-0251,
-"P-01b: hard windows for model rate limits"). **Still open:** the MCP path's `rate_limits` are soft under concurrency:
-calls decided at the same moment can each see the same count, bounded by the calls in flight. Apply the same
-reservation pattern (its windows also key on the tool and on write-only), with its own latency measurement.
+~~**P-01b — Hard windows for model and MCP tool rate limits (ADR-0251, 2026-11-14, lane L1).**~~ **CLOSED 2026-11-30
+(lane N-GOV).** Connector and A2A limits are hard since slice 3. Model limits: migration `model_rate_reservations`, an
+allowed dispatch takes a slot under a per-(user, model) lock (#1346). MCP tool limits: the decision-row transaction
+counts the windows again under a per-user lock before it writes the row (`rateRecheck`). Both in ADR-0251, "P-01b".
 
 **P8a — Remove the hand-written approval-rule matcher (ADR-0239 slice 2 follow-up, 2026-11-14, lane L1).** MCP
 approval rules are matched on Cedar in the gateway since slice 2; the kernel keeps `matchingApprovalRules` as its
