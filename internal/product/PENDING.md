@@ -161,13 +161,12 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
 - **Lane E31 emits through `decisionlog.Emitter` (ADR-0350 §7).** Command, file and package decisions use emitter
   `command-rules` and the action kinds `command`, `file_read`, `file_write` and `package`. No second audit path.
 
-- **Move the four older engines onto engine-runner's shared helpers (ADR-0242 L4.4, #874 review).** garak, spikee,
-  modelscan and promptfoo each still carry their own job-directory exchange (`jobDirRunId`, staging to live, the cancel
-  poll, release, reconcile) in `src/exchange.ts`, and garak and spikee their own worker self-test in `src/selftest.ts`.
-  Replace them with `@regulait/engine-runner`'s `JobExchange` and worker self-test helpers (`workerSelfTestSchema`,
-  `observeWorkerSandbox`, `writeWorkerSelfTestFile`, `readWorkerSelfTest`, `workerSelfTestFresh`,
-  `workerIsolationFailures`), keeping each engine's done-file schema, job files and switches in its package. Note the
-  shared `release` also removes the run's results directory, which none of the four copies does today (decide per engine whether its worker or the runner owns that removal).
+- **Move modelscan and promptfoo onto engine-runner's shared helpers (ADR-0242 L4.4, #874 review).** garak and spikee
+  are done (lane N-ENG1). modelscan and promptfoo each still carry their own job-directory exchange (`jobDirRunId`,
+  staging to live, the cancel poll, release, reconcile) in `src/exchange.ts`. Replace them with
+  `@regulait/engine-runner`'s `JobExchange`, keeping each engine's done-file schema, job files and switches in its
+  package. The shared `release` also removes the run's results directory, which neither copy does today (decide per
+  engine whether its worker or the runner owns that removal).
 
 - **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** MCP tool results (`decodeMcpBlobs`),
   browser-extension uploads and endpoint hooks reuse `readEmbeddedLabels` and `decideLabels` unchanged; only the
