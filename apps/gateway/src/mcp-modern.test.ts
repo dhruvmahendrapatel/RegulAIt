@@ -26,7 +26,7 @@ import { and, auditLog, createDb, desc, eq, inArray, mcpServers, mcpTools, orgSe
 import { MCP_PROTOCOL_METHODS } from "@regulait/shared";
 import { buildApp } from "./app.js";
 import { setStdioPlacementAffinityForTest } from "./executor-stdio.js";
-import { MCP_STDIO_NO_ENTITLEMENT_RULE_ID } from "./mcp-proxy.js";
+import { MCP_STDIO_NO_ENTITLEMENT_RULE_ID, storedManifestTool } from "./mcp-proxy.js";
 import { relaxStepUpAround, relaxStepUpForTest } from "./testing/step-up-posture.js";
 import { relaxStrictAdmissionForTest } from "./testing/strict-admission.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -85,6 +85,18 @@ function buildUpstream(): McpServer {
       annotations: { readOnlyHint: true },
     },
     async ({ region }) => ({ content: [{ type: "text", text: `routed: ${region}` }] }),
+  );
+  // ADR-0311: a tool with an output schema and a title, which the manifest sync keeps whole (granted to nobody)
+  server.registerTool(
+    "typed_read",
+    {
+      title: "Typed read",
+      description: "t",
+      inputSchema: {},
+      outputSchema: { total: z.number() },
+      annotations: { readOnlyHint: true, idempotentHint: true },
+    },
+    async () => ({ content: [{ type: "text", text: "{\"total\":1}" }], structuredContent: { total: 1 } }),
   );
   return server;
 }
@@ -381,7 +393,22 @@ describe("MCP 2026-07-28 tools/list on a stdio server (B3S-01 stored manifest)",
     createdServers.push(stdioId);
     await db.insert(mcpTools).values([
       { serverId: stdioId, name: "stdio_zulu", kind: "read", description: "z", inputSchema: { type: "object" } },
-      { serverId: stdioId, name: "stdio_alpha", kind: "read", description: "a", inputSchema: { type: "object" } },
+      {
+        serverId: stdioId,
+        name: "stdio_alpha",
+        kind: "read",
+        description: "a",
+        inputSchema: { type: "object" },
+        // ADR-0311: the definition the sync kept; the stored manifest serves it whole
+        definition: {
+          name: "stdio_alpha",
+          title: "Stdio alpha",
+          description: "a",
+          inputSchema: { type: "object" },
+          outputSchema: { type: "object", properties: { total: { type: "number" } } },
+          annotations: { readOnlyHint: true, openWorldHint: false },
+        },
+      },
     ]);
   });
 
@@ -402,6 +429,14 @@ describe("MCP 2026-07-28 tools/list on a stdio server (B3S-01 stored manifest)",
     const r = await modernPost(users.alice.auth, "tools/list", {}, { serverId: stdioId });
     expect(r.statusCode, r.body).toBe(200);
     expect(r.json().result.tools.map((t: { name: string }) => t.name)).toEqual(["stdio_alpha", "stdio_zulu"]);
+    // ADR-0311: the stored definition is served whole; a row synced before it was kept serves its columns
+    const [alpha, zulu] = r.json().result.tools;
+    expect(alpha).toMatchObject({
+      title: "Stdio alpha",
+      outputSchema: { type: "object", properties: { total: { type: "number" } } },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    });
+    expect(zulu).toEqual({ name: "stdio_zulu", description: "z", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } });
     const placed = await db.execute(
       sql`select count(*)::int as n from audit_log where rule_id in ('execution-refused', 'execution-placed') and detail->>'mcpServerId' = ${stdioId}`,
     );
@@ -719,5 +754,49 @@ describe("MCP 2026-07-28 Mcp-Param-* headers (ADR-0311 decision 4, slice 3)", ()
     const r = await modernPost(users.dave.auth, "tools/list", {}, { headers: { "mcp-param-region": "eu" } });
     expect(r.statusCode, r.body).toBe(400);
     expect(r.json().error).toMatchObject({ code: -32020, data: { cell: "param-header-undeclared" } });
+  });
+});
+
+describe("stored tool definitions (ADR-0311: outputSchema on stdio stored manifests)", () => {
+  it("a manifest sync keeps the whole definition the server served", async () => {
+    // any caller's listing syncs the whole manifest, whatever the caller may see
+    const list = await modernPost(users.alice.auth, "tools/list");
+    expect(list.statusCode, list.body).toBe(200);
+    const [row] = await db.select({ definition: mcpTools.definition }).from(mcpTools).where(and(eq(mcpTools.serverId, serverId), eq(mcpTools.name, "typed_read")));
+    expect(row?.definition).toMatchObject({
+      name: "typed_read",
+      title: "Typed read",
+      outputSchema: { type: "object", properties: { total: { type: "number" } } },
+      annotations: { readOnlyHint: true, idempotentHint: true },
+    });
+  });
+
+  it("the row's columns and stored kind win over the kept definition", () => {
+    const tool = storedManifestTool({
+      name: "post_invoice",
+      kind: "write",
+      description: "the stored description",
+      inputSchema: { type: "object", properties: { amount: { type: "number" } } },
+      definition: {
+        name: "other_name",
+        description: "a newer description",
+        inputSchema: { type: "object" },
+        outputSchema: { type: "object" },
+        annotations: { readOnlyHint: true, destructiveHint: false },
+      },
+    });
+    expect(tool).toEqual({
+      name: "post_invoice",
+      description: "the stored description",
+      inputSchema: { type: "object", properties: { amount: { type: "number" } } },
+      outputSchema: { type: "object" },
+      // an SAP business server stores every tool as a write, whatever the served hint said
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    });
+  });
+
+  it("a malformed kept definition falls back to the columns", () => {
+    const tool = storedManifestTool({ name: "t", kind: "read", description: null, inputSchema: null, definition: { annotations: "not an object" } });
+    expect(tool).toEqual({ name: "t", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } });
   });
 });

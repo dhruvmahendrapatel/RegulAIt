@@ -212,6 +212,46 @@ const proxyQuery = z.object({
   project: z.string().uuid().optional(),
 });
 
+/**
+ * ADR-0311: the tool definition kept on its `mcp_tools` row (a JSON copy of what the server served, which admission
+ * scanned before the row was stored). A definition that does not survive JSON is not kept: the stored manifest then
+ * falls back to the columns.
+ */
+export function storedToolDefinition(tool: Tool): Record<string, unknown> | null {
+  try {
+    const copy = JSON.parse(JSON.stringify(tool)) as unknown;
+    return copy !== null && typeof copy === "object" && !Array.isArray(copy) ? (copy as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * B3S-01 / ADR-0311: one tool of a stdio server's stored manifest. The stored definition is served whole (outputSchema,
+ * title, every annotation), but the row's columns win where governance reads them: the name, the description and the
+ * input schema are the row's, and `readOnlyHint` carries the stored kind back (the kernel decides on the stored kind,
+ * which an SAP business server forces to 'write'), so `toolKind` reads the same value. A row synced before the
+ * definition was kept serves the columns alone until its next sync.
+ */
+export function storedManifestTool(t: {
+  name: string;
+  kind: "read" | "write";
+  description: string | null;
+  inputSchema: Record<string, unknown> | null;
+  definition: Record<string, unknown> | null;
+}): Tool {
+  const def = t.definition ?? {};
+  const annotations = def.annotations !== null && typeof def.annotations === "object" && !Array.isArray(def.annotations) ? (def.annotations as Record<string, unknown>) : {};
+  const { description: _description, ...rest } = def;
+  return {
+    ...rest,
+    name: t.name,
+    ...(t.description !== null ? { description: t.description } : {}),
+    inputSchema: (t.inputSchema ?? { type: "object" }) as Tool["inputSchema"],
+    annotations: { ...annotations, readOnlyHint: t.kind === "read" },
+  } as Tool;
+}
+
 // Tools without an explicit readOnlyHint are treated as writes — the
 // conservative default under §3's read/write distinction.
 function toolKind(tool: Tool): "read" | "write" {
@@ -2375,10 +2415,17 @@ export async function syncUpstreamTools(
           kind: sapStoredToolKind(systemClass, toolKind(tool)),
           description: tool.description ?? null,
           inputSchema: tool.inputSchema,
+          // ADR-0311: the whole definition as served, so a stdio stored manifest keeps outputSchema and annotations
+          definition: storedToolDefinition(tool),
         })
         .onConflictDoUpdate({
           target: [mcpTools.serverId, mcpTools.name],
-          set: { kind: sapStoredToolKind(systemClass, toolKind(tool)), description: tool.description ?? null, inputSchema: tool.inputSchema },
+          set: {
+            kind: sapStoredToolKind(systemClass, toolKind(tool)),
+            description: tool.description ?? null,
+            inputSchema: tool.inputSchema,
+            definition: storedToolDefinition(tool),
+          },
         });
     }
     if (onStored) await onStored(tx, returned);
@@ -2976,16 +3023,7 @@ export function registerMcpProxy(app: FastifyInstance, db: Db, opts: { dataKey?:
         return reply.status(403).send({ error: "mcp_no_entitlement", detail: decision.reason });
       }
       const stored = await db.select().from(mcpTools).where(eq(mcpTools.serverId, serverId)).orderBy(asc(mcpTools.name));
-      if (stored.length > 0) {
-        storedManifest = stored.map((t) => ({
-          name: t.name,
-          ...(t.description !== null ? { description: t.description } : {}),
-          inputSchema: (t.inputSchema ?? { type: "object" }) as Tool["inputSchema"],
-          // the stored kind is what the kernel decides on; the annotation
-          // carries it back so `toolKind` reads the same value
-          annotations: { readOnlyHint: t.kind === "read" },
-        }));
-      }
+      if (stored.length > 0) storedManifest = stored.map(storedManifestTool);
     }
     /** The refusals that are OURS, as the route's plain pre-hijack answer (`mcpPreHijackRefusal`). */
     const ownRefusal = (err: unknown) => {

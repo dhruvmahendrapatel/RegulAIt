@@ -180,6 +180,18 @@ It found the following:
    - No setting relaxes the check: the 2025-era path, which has no such headers, stays available to a client that
      cannot send them.
 
+   **Stored tool definitions (built, 2026-11-30; lane N-MCP).** A stdio server's stored manifest (B3S-01) used to be
+   rebuilt from the `mcp_tools` columns with only `readOnlyHint`, so `outputSchema`, `title` and the other annotations
+   were lost on both protocol paths, and a client could not validate a tool's structured result.
+   - `mcp_tools.definition` (pending migration `mcp_tool_definition`, nullable jsonb) keeps the tool as the server
+     served it, written by the same manifest-sync upsert as the other columns, so only a definition admission scanned
+     and definition pinning let through is kept. It is a verbatim external payload (the ADR-0200 exception).
+   - The stored manifest serves that definition whole, but the row's columns win where governance reads them: the
+     name, the description and the input schema are the row's, and `readOnlyHint` is the stored kind (which an SAP
+     business server forces to `write`), so the kernel and `toolKind` still read the same value.
+   - A row synced before the column existed has no definition and serves its columns, as before, until the next sync
+     of that server rewrites it. No backfill: the product is not live, and the next listing fills it.
+
    Deferred to later slices: subscriptions; `InputRequiredResult`; per-request log levels
    (`io.modelcontextprotocol/logLevel`, logging being deprecated); the upstream client side (d); MCP Apps `ui://`
    governance (e); dropping the oldest versions (f).
