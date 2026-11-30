@@ -395,6 +395,11 @@ ships it.
     acceptance does not reach it, and a fresh grant (whole-agent or for that skill) does. Skill-scoped grants are
     unaffected. The table has forced RLS: any authenticated principal may read it (the governed call reads it as
     the caller, and a hidden row would let an older grant through), and only an admin writes it.
+    - A call that names no skill is held to the agent's latest acceptance, because the remote agent chooses its
+      skill from the text. A whole-agent grant older than any acceptance on the agent does not cover an unscoped
+      call; its holder can still name a skill the agent had when the grant was made (review R10 [1], S5 [1]).
+    - The rule covers every A2A agent. An admin's manual card refresh of a manually registered agent records an
+      acceptance for each skill it adds, in the same transaction (review S5 [2]).
 - **Deviations for the reviewer:**
   - There is no `a2a_agents.provider` column. The provider belongs to the connection, so it is joined rather than
     copied (3NF, ADR-0200 addendum).

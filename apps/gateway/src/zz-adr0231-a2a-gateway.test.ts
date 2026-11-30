@@ -389,6 +389,13 @@ describe("B3: refresh holds a changed card for review", () => {
     expect(refused.statusCode, refused.body).toBe(403);
     expect(gw.seen.length).toBe(before);
     expect((await call("status")).statusCode).toBe(200);
+    // a call that names no skill is held to the agent's latest acceptance: the remote agent picks its skill from the
+    // text, so leaving the skill out must not reach `approve` through the older whole-agent grant
+    const unscoped = () => req("POST", `/v1/a2a/agents/${id}/messages`, { text: "approve PO 4711" }, userKey);
+    const seenBeforeBypass = gw.seen.length;
+    const bypass = await unscoped();
+    expect(bypass.statusCode, bypass.body).toBe(403);
+    expect(gw.seen.length).toBe(seenBeforeBypass);
 
     // a fresh whole-agent grant, made after the acceptance, reaches the new skill
     expect((await req("DELETE", `/v1/a2a/agents/${id}/grants/${older.json().id as string}`)).statusCode).toBe(204);
@@ -396,6 +403,8 @@ describe("B3: refresh holds a changed card for review", () => {
     expect(fresh.statusCode, fresh.body).toBe(201);
     const allowed = await call("approve");
     expect(allowed.statusCode, allowed.body).toBe(200);
+    const unscopedOk = await unscoped();
+    expect(unscopedOk.statusCode, unscopedOk.body).toBe(200);
     expect((await req("DELETE", `/v1/a2a/agents/${id}/grants/${fresh.json().id as string}`)).statusCode).toBe(204);
   });
 
@@ -456,6 +465,12 @@ describe("B3: switching it off", () => {
 
     expect((await req("PATCH", `/v1/a2a/gateway-connections/${connectionId}`, { enabled: false }, adminKey)).statusCode).toBe(200);
     expect((await call()).json()).toMatchObject({ error: "gateway_disabled" });
+    // turned off means we stop talking to it: a refresh is refused before any token or catalogue request
+    const seenBeforeRefresh = gw.seen.length;
+    const refresh = await req("POST", `/v1/a2a/gateway-connections/${connectionId}/refresh`);
+    expect(refresh.statusCode, refresh.body).toBe(409);
+    expect(refresh.json()).toMatchObject({ error: "connection_disabled" });
+    expect(gw.seen.length).toBe(seenBeforeRefresh);
     const reenable = await req("PATCH", `/v1/a2a/gateway-connections/${connectionId}`, { enabled: true }, adminKey);
     expect(reenable.statusCode, reenable.body).toBe(403);
     expect((await req("PATCH", `/v1/a2a/gateway-connections/${connectionId}`, { enabled: true })).statusCode).toBe(200);

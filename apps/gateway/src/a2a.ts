@@ -394,7 +394,12 @@ export async function a2aGrantsFor(
       .where(and(eq(a2aAgentRevocations.agentId, agentId), eq(a2aAgentRevocations.userId, userId)))
       .limit(1),
     skillId === null
-      ? Promise.resolve([] as Array<{ acceptedAt: Date }>)
+      ? // A call that names no skill can reach any skill the agent has, since the remote agent picks its skill from
+        // the text. So it is held to the agent's LATEST acceptance (served by the (agent_id, skill_id) index).
+        db
+          .select({ acceptedAt: sql<Date | null>`max(${a2aAgentSkillAcceptances.acceptedAt})`.mapWith((v: unknown) => (v == null ? null : v instanceof Date ? v : new Date(v as string))) })
+          .from(a2aAgentSkillAcceptances)
+          .where(eq(a2aAgentSkillAcceptances.agentId, agentId))
       : db
           .select({ acceptedAt: a2aAgentSkillAcceptances.acceptedAt })
           .from(a2aAgentSkillAcceptances)
@@ -402,7 +407,8 @@ export async function a2aGrantsFor(
           .limit(1),
   ]);
   // ADR-0231 §2: a skill an accepted card change ADDED is not reached by a whole-agent grant made before that
-  // acceptance; it needs a fresh grant (whole-agent or for that skill). Skill-scoped grants are unaffected.
+  // acceptance; it needs a fresh grant (whole-agent or for that skill). Skill-scoped grants are unaffected. An
+  // unscoped call compares with the agent's latest acceptance, so it cannot reach an added skill by naming none.
   const acceptedAt = accepted[0]?.acceptedAt ?? null;
   const covers = (g: { skillId: string | null; createdAt: Date }) => !(acceptedAt && g.skillId === null && g.createdAt < acceptedAt);
   return [
@@ -931,6 +937,15 @@ export function registerA2aRoutes(app: FastifyInstance, db: Db, opts: { dataKey?
       if (!updated) return null;
       const before = cardSkills(agent.card).map((s) => s.id);
       const after = cardSkills(card).map((s) => s.id);
+      // ADR-0231 §2 applies to every A2A agent: an admin's manual refresh that ADDS a skill is its acceptance, so a
+      // whole-agent grant made before it does not reach that skill. The database clock, as for a grant's created_at.
+      const acceptedAt = sql`now()`;
+      for (const skillId of after.filter((id) => !before.includes(id))) {
+        await tx
+          .insert(a2aAgentSkillAcceptances)
+          .values({ agentId, skillId, acceptedAt, acceptedBy: req.authCtx.userId ?? null })
+          .onConflictDoUpdate({ target: [a2aAgentSkillAcceptances.agentId, a2aAgentSkillAcceptances.skillId], set: { acceptedAt, acceptedBy: req.authCtx.userId ?? null } });
+      }
       await audit(tx as unknown as Db, req, agentId, A2A_RULE_IDS.cardRefreshed, "allow", `Remote agent '${agent.name}': card refreshed (${after.length} skill(s))`, { phase: "card-refresh", skillsBefore: before, skillsAfter: after, bindingsBefore: cardBindings(agent.card), bindingsAfter: cardBindings(card) });
       return updated;
     });

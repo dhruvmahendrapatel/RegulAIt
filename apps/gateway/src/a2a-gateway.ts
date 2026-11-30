@@ -34,7 +34,7 @@ import { z } from "zod";
 import * as oauth from "oauth4webapi";
 import { AgentCard } from "@a2a-js/sdk";
 import { DefaultAgentCardResolver } from "@a2a-js/sdk/client";
-import { a2aAgentCredentials, a2aAgentSkillAcceptances, a2aAgents, a2aGatewayConnections, and, asc, auditLog, eq, sql, type A2aGatewayConnectionRow, type Db } from "@regulait/db";
+import { a2aAgentCredentials, a2aAgentSkillAcceptances, a2aAgents, a2aGatewayConnections, and, asc, auditLog, eq, isNull, sql, type A2aGatewayConnectionRow, type Db } from "@regulait/db";
 import { createGuardedFetch, EGRESS_REDIRECT_REASON, egressRedirectRefused, egressRefusal, egressResponseTooLarge } from "./egress-guard.js";
 import { checkMcpServerUrl, loadMcpEgressPosture } from "./mcp-egress.js";
 import { loadOrgSettings } from "./org-settings.js";
@@ -532,6 +532,8 @@ export function registerA2aGatewayRoutes(app: FastifyInstance, db: Db, opts: { d
     if (!conn) return reply.status(404).send({ error: "unknown_connection" });
     const g = await gate(req, connectionId);
     if (!g.ok) return reply.status(g.status).send(g.body);
+    // turned off means we stop talking to it: no token request, no catalogue or card read
+    if (!conn.enabled) return reply.status(409).send({ error: "connection_disabled" });
     const cat = await readCatalogue(db, conn, deps);
     if (!cat.ok) {
       await audit(db, req, "a2a_agent", null, A2A_GATEWAY_RULE_IDS.discoveryRefused, "deny", `Agent gateway '${conn.name}': refresh could not read the catalogue (${cat.code}); nothing changed`, { phase: "refresh", connectionId, code: cat.code });
@@ -620,7 +622,7 @@ export function registerA2aGatewayRoutes(app: FastifyInstance, db: Db, opts: { d
       const [updated] = await tx
         .update(a2aAgents)
         .set({ card: pending, cardRawSha256: pendingSha, cardFetchedAt: agent.pendingCardFetchedAt ?? new Date(), pendingCard: null, pendingCardRawSha256: null, pendingCardFetchedAt: null, updatedAt: new Date() })
-        .where(and(eq(a2aAgents.id, agentId), pendingSha === null ? eq(a2aAgents.id, agentId) : eq(a2aAgents.pendingCardRawSha256, pendingSha)))
+        .where(and(eq(a2aAgents.id, agentId), pendingSha === null ? isNull(a2aAgents.pendingCardRawSha256) : eq(a2aAgents.pendingCardRawSha256, pendingSha)))
         .returning();
       if (!updated) return null;
       // ADR-0231 §2: a skill this acceptance ADDS is not reached by a whole-agent grant made before now. The database
