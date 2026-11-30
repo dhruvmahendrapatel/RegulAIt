@@ -874,8 +874,8 @@ importers:
         specifier: 2.18.0
         version: 2.18.0
       '@cyclonedx/cyclonedx-library':
-        specifier: 10.3.0
-        version: 10.3.0(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)
+        specifier: 10.5.1
+        version: 10.5.1(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)
       '@humanwhocodes/momoa':
         specifier: 3.3.13
         version: 3.3.13
@@ -1335,8 +1335,8 @@ packages:
   '@cedar-policy/cedar-wasm@4.15.0':
     resolution: {integrity: sha512-j/5dIUzaEy9MsCOGiFewmeptRTmS3lrnZSYIZlPKw6123725oLHFkIaxVSNJXkmxLNcOT/uMLYQl94RYf4i2og==}
 
-  '@cyclonedx/cyclonedx-library@10.3.0':
-    resolution: {integrity: sha512-RIT28sp1U0PCHaaeF3yNRwk6Jig/XJ8UsYAVOMYaHQ+0VVOvsjcp0PTWQFLUqJFF8XMud+Kdq6G+wtDAh+QJFA==}
+  '@cyclonedx/cyclonedx-library@10.5.1':
+    resolution: {integrity: sha512-qI9SP3s0OmEaRdNbdcvwJ3POKXtKX8EJJdmUqhil2TrUNA3xN20Yc8sM73LcnzRHfiFcJVEY0WOmfNj9ZktesA==}
     engines: {node: '>=20.18.0'}
     peerDependencies:
       ajv: ^8.12.0
@@ -5192,7 +5192,7 @@ snapshots:
 
   '@cedar-policy/cedar-wasm@4.15.0': {}
 
-  '@cyclonedx/cyclonedx-library@10.3.0(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)':
+  '@cyclonedx/cyclonedx-library@10.5.1(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)':
     optionalDependencies:
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)

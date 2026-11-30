@@ -31,6 +31,7 @@ import {
   type AiBomSnapshotMeta,
 } from "../index.js";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 const u = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 const H = (c: string) => c.repeat(64);
@@ -137,6 +138,24 @@ describe("ADR-0176 §4 exception re-check (amendment 1)", () => {
     const bom = new Models.Bom() as unknown as Record<string, unknown>;
     expect("declarations" in bom).toBe(false);
     expect("compositions" in bom).toBe(false);
+  });
+});
+
+describe("ADR-0189 As built 2026-11-29: the bundled CycloneDX schemas are pinned by sha256", () => {
+  // the five files the validator and the SPDX licence list read. A library bump that changes any of them changes what
+  // a rendering is validated against, so it fails here and needs review; a bump that does not keeps these bytes.
+  const pinned: Record<string, string> = {
+    "bom-1.7.SNAPSHOT.schema.json": "dd7942f6a2e93bc3305da220e61a7931cc536fd10ee5fa063809055c6c1c2ffb",
+    "bom-1.6.SNAPSHOT.schema.json": "83821ba49aa366ad1f1d16c34837d05edd010f036f652e310db1c77d57b37c58",
+    "spdx.SNAPSHOT.schema.json": "4b345e2329f209f34e960ae2a8e7cb46a166907e6a45e94978565925dc47b359",
+    "jsf-0.82.SNAPSHOT.schema.json": "8bae002c25e723db7ee1f26afde680ae1a2b1a8f6b4b4b0fd65dc3becb090aae",
+    "cryptography-defs.SNAPSHOT.schema.json": "027b059a729a06d591bac79a584ef04f83fc32d91a826fdba6ad3c98a10e5b44",
+  };
+  it("each file the validator reads has the pinned sha256", () => {
+    const dir = path.dirname(CYCLONEDX_SCHEMA_FILES["1.7"]);
+    for (const [file, sha] of Object.entries(pinned)) {
+      expect(createHash("sha256").update(readFileSync(path.join(dir, file))).digest("hex"), file).toBe(sha);
+    }
   });
 });
 
