@@ -58,7 +58,9 @@ import {
   a2aAgentGrants,
   a2aAgentRevocations,
   a2aAgentRoleGrants,
+  a2aAgentSkillAcceptances,
   a2aAgents,
+  a2aGatewayConnections,
   and,
   roleAssignments,
   roles,
@@ -146,6 +148,7 @@ export const A2A_RULE_IDS = Object.freeze({
   projectBudget: "project-budget-cap",
   piiBlocked: "pii-blocked",
   piiUnsupported: "a2a-pii-unsupported",
+  gatewayDisabled: "a2a-gateway-disabled",
   guardrailBlocked: "guardrail-blocked",
 });
 
@@ -241,6 +244,60 @@ function clientCard(stored: Record<string, unknown>, registeredUrl: string): Age
 }
 
 // ---------------------------------------------------------------------------
+// ADR-0231 B3: a refreshed card held for review (the diff, and the card a call may use meanwhile)
+// ---------------------------------------------------------------------------
+
+function interfaceKeyList(card: Record<string, unknown>): string[] {
+  try {
+    return AgentCard.fromJSON(card).supportedInterfaces.map((i) => `${i.protocolBinding} ${i.protocolVersion ?? ""} ${i.url}`);
+  } catch {
+    return [];
+  }
+}
+
+export interface CardDiff {
+  skillsAdded: string[];
+  skillsRemoved: string[];
+  interfacesAdded: string[];
+  interfacesRemoved: string[];
+  /** true when the new card can do something the stored one could not: accepting it is a relaxation */
+  widens: boolean;
+}
+
+export function cardDiff(stored: Record<string, unknown>, next: Record<string, unknown>): CardDiff {
+  const before = new Set(cardSkills(stored).map((s) => s.id));
+  const after = new Set(cardSkills(next).map((s) => s.id));
+  const ib = new Set(interfaceKeyList(stored));
+  const ia = new Set(interfaceKeyList(next));
+  const skillsAdded = [...after].filter((s) => !before.has(s));
+  const skillsRemoved = [...before].filter((s) => !after.has(s));
+  const interfacesAdded = [...ia].filter((s) => !ib.has(s));
+  const interfacesRemoved = [...ib].filter((s) => !ia.has(s));
+  return { skillsAdded, skillsRemoved, interfacesAdded, interfacesRemoved, widens: skillsAdded.length > 0 || interfacesAdded.length > 0 };
+}
+
+/**
+ * The card a call may use while a change is pending: only the skills and interfaces on BOTH cards (narrowing applies
+ * at once, widening waits for an admin). With nothing pending it is the stored card.
+ */
+export function effectiveCard(agent: { card: Record<string, unknown>; pendingCard: Record<string, unknown> | null }): Record<string, unknown> {
+  if (!agent.pendingCard) return agent.card;
+  const pendingSkills = new Set(cardSkills(agent.pendingCard).map((s) => s.id));
+  const pendingIfaces = new Set(interfaceKeyList(agent.pendingCard));
+  const skills = Array.isArray(agent.card.skills) ? agent.card.skills : [];
+  const ifaces = Array.isArray(agent.card.supportedInterfaces) ? agent.card.supportedInterfaces : [];
+  return {
+    ...agent.card,
+    skills: skills.filter((s) => s && typeof s === "object" && pendingSkills.has(String((s as Record<string, unknown>).id))),
+    supportedInterfaces: ifaces.filter((i) => {
+      if (!i || typeof i !== "object") return false;
+      const o = i as Record<string, unknown>;
+      return pendingIfaces.has(`${String(o.protocolBinding)} ${String(o.protocolVersion ?? "")} ${String(o.url)}`);
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Egress and the credential
 // ---------------------------------------------------------------------------
 
@@ -315,14 +372,19 @@ async function fetchCard(db: Db, url: string, allowPrivateRanges: boolean | null
  * (direct or IdP-group origin, ADR-0038), and not at all for an agent their role-derived access was revoked on. A role
  * grant row carries the person's own id here: the kernel matches on it, and it never widens past the role's grant.
  */
-export async function a2aGrantsFor(db: Db, agentId: string, userId: string): Promise<Array<{ id: string; userId: string; agentId: string; skillId: string | null; source: "direct" | "role" }>> {
-  const [direct, viaRoles, revoked] = await Promise.all([
+export async function a2aGrantsFor(
+  db: Db,
+  agentId: string,
+  userId: string,
+  skillId: string | null = null,
+): Promise<Array<{ id: string; userId: string; agentId: string; skillId: string | null; source: "direct" | "role" }>> {
+  const [direct, viaRoles, revoked, accepted] = await Promise.all([
     db
-      .select({ id: a2aAgentGrants.id, skillId: a2aAgentGrants.skillId })
+      .select({ id: a2aAgentGrants.id, skillId: a2aAgentGrants.skillId, createdAt: a2aAgentGrants.createdAt })
       .from(a2aAgentGrants)
       .where(and(eq(a2aAgentGrants.agentId, agentId), eq(a2aAgentGrants.userId, userId))),
     db
-      .selectDistinct({ id: a2aAgentRoleGrants.id, skillId: a2aAgentRoleGrants.skillId })
+      .selectDistinct({ id: a2aAgentRoleGrants.id, skillId: a2aAgentRoleGrants.skillId, createdAt: a2aAgentRoleGrants.createdAt })
       .from(a2aAgentRoleGrants)
       .innerJoin(roleAssignments, eq(roleAssignments.roleId, a2aAgentRoleGrants.roleId))
       .where(and(eq(a2aAgentRoleGrants.agentId, agentId), eq(roleAssignments.userId, userId))),
@@ -331,10 +393,27 @@ export async function a2aGrantsFor(db: Db, agentId: string, userId: string): Pro
       .from(a2aAgentRevocations)
       .where(and(eq(a2aAgentRevocations.agentId, agentId), eq(a2aAgentRevocations.userId, userId)))
       .limit(1),
+    skillId === null
+      ? // A call that names no skill can reach any skill the agent has, since the remote agent picks its skill from
+        // the text. So it is held to the agent's LATEST acceptance (served by the (agent_id, skill_id) index).
+        db
+          .select({ acceptedAt: sql<Date | null>`max(${a2aAgentSkillAcceptances.acceptedAt})`.mapWith((v: unknown) => (v == null ? null : v instanceof Date ? v : new Date(v as string))) })
+          .from(a2aAgentSkillAcceptances)
+          .where(eq(a2aAgentSkillAcceptances.agentId, agentId))
+      : db
+          .select({ acceptedAt: a2aAgentSkillAcceptances.acceptedAt })
+          .from(a2aAgentSkillAcceptances)
+          .where(and(eq(a2aAgentSkillAcceptances.agentId, agentId), eq(a2aAgentSkillAcceptances.skillId, skillId)))
+          .limit(1),
   ]);
+  // ADR-0231 §2: a skill an accepted card change ADDED is not reached by a whole-agent grant made before that
+  // acceptance; it needs a fresh grant (whole-agent or for that skill). Skill-scoped grants are unaffected. An
+  // unscoped call compares with the agent's latest acceptance, so it cannot reach an added skill by naming none.
+  const acceptedAt = accepted[0]?.acceptedAt ?? null;
+  const covers = (g: { skillId: string | null; createdAt: Date }) => !(acceptedAt && g.skillId === null && g.createdAt < acceptedAt);
   return [
-    ...direct.map((g) => ({ id: g.id, userId, agentId, skillId: g.skillId, source: "direct" as const })),
-    ...(revoked.length ? [] : viaRoles.map((g) => ({ id: g.id, userId, agentId, skillId: g.skillId, source: "role" as const }))),
+    ...direct.filter(covers).map((g) => ({ id: g.id, userId, agentId, skillId: g.skillId, source: "direct" as const })),
+    ...(revoked.length ? [] : viaRoles.filter(covers).map((g) => ({ id: g.id, userId, agentId, skillId: g.skillId, source: "role" as const }))),
   ];
 }
 
@@ -426,7 +505,16 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
   const [agent] = await db.select().from(a2aAgents).where(eq(a2aAgents.id, args.agentId));
   if (!agent || !agent.enabled) return deny(404, "unknown_agent", A2A_RULE_IDS.unknownAgent, agent ? "the remote agent is turned off" : "no such remote agent", "Remote agent call refused");
   const label = `Remote agent '${agent.name}'`;
-  if (skillId !== null && !cardSkills(agent.card).some((s) => s.id === skillId)) {
+  // ADR-0231 §5: an agent imported from an agent gateway is callable only while the org allows that gateway kind and
+  // the connection itself is on
+  if (agent.gatewayConnectionId) {
+    const [conn] = await db.select({ provider: a2aGatewayConnections.provider, enabled: a2aGatewayConnections.enabled }).from(a2aGatewayConnections).where(eq(a2aGatewayConnections.id, agent.gatewayConnectionId));
+    if (!conn || !conn.enabled) return deny(403, "gateway_disabled", A2A_RULE_IDS.gatewayDisabled, "the agent gateway it was imported from is turned off", label);
+    if (conn.provider === "sap_agent_gateway" && !org.sapAgentGatewayEnabled) return deny(403, "sap_agent_gateway_disabled", A2A_RULE_IDS.gatewayDisabled, "SAP Agent Gateway agents are turned off for this organisation", label);
+  }
+  // ADR-0231 B3: while a changed card waits for review, only what BOTH cards allow (narrowing applies at once)
+  const callCard = effectiveCard(agent);
+  if (skillId !== null && !cardSkills(callCard).some((s) => s.id === skillId)) {
     return deny(400, "unknown_skill", A2A_RULE_IDS.unknownSkill, `its card lists no skill '${skillId.slice(0, 128)}'`, label);
   }
 
@@ -439,7 +527,7 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
   let grantId: string | null = null;
   let grantSource: "direct" | "role" | null = null;
   try {
-    const [grants, dial, literacy] = await Promise.all([a2aGrantsFor(db, agent.id, args.userId), loadExecutionDial(db), literacySlot(db, args.userId)]);
+    const [grants, dial, literacy] = await Promise.all([a2aGrantsFor(db, agent.id, args.userId, skillId), loadExecutionDial(db), literacySlot(db, args.userId)]);
     const entitlement = evaluateA2a({
       userId: args.userId,
       execution: { ...postureOf(dial.mode, null), approverUserId: dial.approverUserId, ...literacy },
@@ -545,7 +633,7 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
     const client = await new ClientFactory({
       transports: [new JsonRpcTransportFactory({ fetchImpl, ...LEGACY_COMPAT }), new RestTransportFactory({ fetchImpl, ...LEGACY_COMPAT })],
       preferredTransports: [JSONRPC, HTTP_JSON],
-    }).createFromAgentCard(clientCard(agent.card, agent.url));
+    }).createFromAgentCard(clientCard(callCard, agent.url));
     result = await client.sendMessage(
       {
         tenant: "",
@@ -758,6 +846,10 @@ export function a2aAgentView(row: A2aAgentRow, credential: A2aAgentCredentialRow
     enabled: row.enabled,
     credential: a2aCredentialView(credential),
     createdAt: row.createdAt.toISOString(),
+    gatewayConnectionId: row.gatewayConnectionId,
+    ardIdentifier: row.ardIdentifier,
+    cardProtocolVersion: row.cardProtocolVersion,
+    pendingCard: row.pendingCard ? { fetchedAt: row.pendingCardFetchedAt?.toISOString() ?? null, diff: cardDiff(row.card, row.pendingCard) } : null,
   };
 }
 
@@ -808,7 +900,7 @@ export function registerA2aRoutes(app: FastifyInstance, db: Db, opts: { dataKey?
     const row = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(a2aAgents)
-        .values({ name: body.name, url: body.url, card, allowPrivateRanges, pricePerCallUsd: body.pricePerCallUsd ?? null, createdBy: req.authCtx.userId ?? null })
+        .values({ name: body.name, url: body.url, card, allowPrivateRanges, pricePerCallUsd: body.pricePerCallUsd ?? null, createdBy: req.authCtx.userId ?? null, cardProtocolVersion: cardBindings(card)[0]?.protocolVersion ?? null })
         .onConflictDoNothing()
         .returning();
       if (!created) return null;
@@ -832,6 +924,8 @@ export function registerA2aRoutes(app: FastifyInstance, db: Db, opts: { dataKey?
     const { agentId } = agentParam.parse(req.params);
     const agent = await loadAgent(agentId);
     if (!agent) return reply.status(404).send({ error: "unknown_agent" });
+    // ADR-0231 B3: an imported agent's card changes only through its gateway's refresh, which holds it for review
+    if (agent.gatewayConnectionId) return reply.status(409).send({ error: "use_gateway_refresh", detail: "this agent was imported from an agent gateway; refresh the gateway connection, which holds a changed card for review" });
     const got = await fetchCard(db, agent.url, agent.allowPrivateRanges, deps);
     if (!got.ok) {
       await audit(db, req, agentId, A2A_RULE_IDS.registrationRefused, "deny", `Remote agent '${agent.name}': card refresh refused (${got.code}): ${got.detail}. The stored card is unchanged.`, { phase: "card-refresh", code: got.code });
@@ -843,6 +937,15 @@ export function registerA2aRoutes(app: FastifyInstance, db: Db, opts: { dataKey?
       if (!updated) return null;
       const before = cardSkills(agent.card).map((s) => s.id);
       const after = cardSkills(card).map((s) => s.id);
+      // ADR-0231 §2 applies to every A2A agent: an admin's manual refresh that ADDS a skill is its acceptance, so a
+      // whole-agent grant made before it does not reach that skill. The database clock, as for a grant's created_at.
+      const acceptedAt = sql`now()`;
+      for (const skillId of after.filter((id) => !before.includes(id))) {
+        await tx
+          .insert(a2aAgentSkillAcceptances)
+          .values({ agentId, skillId, acceptedAt, acceptedBy: req.authCtx.userId ?? null })
+          .onConflictDoUpdate({ target: [a2aAgentSkillAcceptances.agentId, a2aAgentSkillAcceptances.skillId], set: { acceptedAt, acceptedBy: req.authCtx.userId ?? null } });
+      }
       await audit(tx as unknown as Db, req, agentId, A2A_RULE_IDS.cardRefreshed, "allow", `Remote agent '${agent.name}': card refreshed (${after.length} skill(s))`, { phase: "card-refresh", skillsBefore: before, skillsAfter: after, bindingsBefore: cardBindings(agent.card), bindingsAfter: cardBindings(card) });
       return updated;
     });
