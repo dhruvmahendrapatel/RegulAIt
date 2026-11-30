@@ -498,7 +498,7 @@ read-only admin route (route census + KNOWN_UI_GAPS entry for UI-D). (3) shadow 
 
 **E11-5 — Coding-tool coverage beyond Claude Code (G1-3 to G1-7).** Codex runbook and client-compat test (`config.toml` `base_url`, `wire_api = "responses"`); a key-pinned default project so Cursor's header-less calls are attributed; audit reporting and a signer key for the ADR-0298 on-device hook; an owner decision on Copilot model calls (MCP-only governance, or ingesting GitHub audit and usage data).
 
-**E11-6 — Entra SCIM default mapping and groups overage (G0-2, G0-3).** Accept (store or ignore) the core User attributes Entra's default mapping PATCHes (`name.*`, `title`, ...), and follow the groups overage claim. The live SCIM test pins today's 400 and flips with the fix.
+**E11-6 — Entra SCIM default mapping and groups overage (G0-2, G0-3).** Accept (store or ignore) the core User attributes Entra's default mapping PATCHes (`name.*`, `title`, ...), and follow the groups overage claim (**overage done**, lane N-OIDC, ADR-0038 amendment 2026-11-29: Microsoft Graph through the guarded fetch, fail closed). The live SCIM test pins today's 400 and flips with the fix.
 
 **E11-7 — AWS BYOC runbook (G4-1, G4-3, G4-4, G4-6).** An AWS-specific install guide (VPC, EC2 or EKS sizing, RDS, IAM, DNS/TLS) and customer Terraform, a published operator image, a decision on GHCR package visibility, and scripted IdP, egress and backup setup after install.
 
