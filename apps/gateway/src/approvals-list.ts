@@ -22,6 +22,8 @@ export interface ApprovalListRow {
   approverName: string | null;
   decidedByName: string | null;
   objectLabel: string | null;
+  /** ADR-0046 sidecar; the ADR-0342 task priority lives on it (no assignment reads as normal) */
+  assignment?: { priority?: string | null } | undefined;
 }
 
 /**
@@ -55,6 +57,7 @@ export const APPROVALS_LIST: ListSpec<ApprovalListRow> = {
       value: (r) => [r.objectType.replace(/_/g, " "), r.objectLabel ?? r.toolName].filter(Boolean).join(" · "),
     },
     status: { label: "Status", value: (r) => r.status },
+    priority: { label: "Priority", value: (r) => r.assignment?.priority ?? "normal" },
     kind: { label: "Kind", value: (r) => r.objectType.replace(/_/g, " ") },
     requester: { label: "Requested by", value: (r) => r.requestedByName },
     approver: { label: "Approver", value: (r) => r.approverName },
@@ -63,7 +66,7 @@ export const APPROVALS_LIST: ListSpec<ApprovalListRow> = {
     requested: { label: "Requested", value: (r) => at(r.requestedAt) },
     reason: { label: "Reason", value: (r) => r.decisionReason },
   },
-  filters: ["status", "objectType", "approverUserId"],
+  filters: ["status", "objectType", "approverUserId", "priority"],
   defaultSort: { col: "requested", dir: "desc" },
   idCol: approvals.id,
 };
