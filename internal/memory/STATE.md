@@ -116,6 +116,13 @@ roadmap: ../product/ROADMAP.md
 ## Where we are (read this paragraph first)
 <!-- fold:state-recap newest-first -->
 
+**2026-11-14 - Lane L2, P20 slice B3: agent gateway connections, the ARD import and pending cards ([ADR-0231 amendment](../decisions/0231-sap-joule-agents-over-a2a.md), migration `pending/a2a_gateway_connections`, numbered at merge).**
+An admin connects an SAP Agent Gateway. The connection is off by default under `sapAgentGatewayEnabled`, and setting it up is a
+step-up. The admin imports its ARD catalogue: the import lists candidates and registers nothing on its own. The admin registers
+the agents they pick, and grants still decide who may call. A refresh holds a changed card for review: calls keep the stored
+card, narrowed at once to what both cards allow, and accepting a widening card is a step-up. Nine routes are API-only (UI is
+slice B5, on #453).
+
 **2026-11-29 - N-SOD: SoD rules can name a remote (A2A) agent ([ADR-0219](../decisions/0219-a2a-governance.md),
 amendment of 2026-11-29).** A new concrete selector kind, `a2a_agent`, added to the three kind checks by the
 expand-only migration `pending/sod_a2a_agent_selector`. Holdings use the kernel's composition: direct grants plus role

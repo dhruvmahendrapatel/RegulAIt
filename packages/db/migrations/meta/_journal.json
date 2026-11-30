@@ -2549,6 +2549,20 @@
       "when": 1785379000000,
       "tag": "0444_workflow_template_fragments",
       "breakpoints": true
+    },
+    {
+      "idx": 445,
+      "version": "7",
+      "when": 1785380000000,
+      "tag": "0445_a2a_gateway_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 446,
+      "version": "7",
+      "when": 1785381000000,
+      "tag": "0446_users_scim_name_title",
+      "breakpoints": true
     }
   ]
 }
