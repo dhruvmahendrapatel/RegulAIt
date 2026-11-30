@@ -551,7 +551,11 @@ async function main() {
   const server = servers.find((s) => s.transport !== "first_party") ?? servers[0];
   const tools = (await api("GET", `${base}/v1/servers/${server.id}/tools`, undefined, boot)).json.tools ?? [];
   if (!tools.length) throw new Error("the seeded server has no tools — nothing to govern");
-  const tool = tools[0];
+  // Tool A is a READ tool, chosen by name. The inventory route returns rows in no set order, and the demo seed's fleet
+  // approval rule makes every write `approval_required` for every user, so `tools[0]` made the entitled control (and the
+  // anonymous fallback's non-vacuity probe) depend on the database's row order.
+  const tool = tools.filter((t) => t.kind === "read").sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))[0];
+  if (!tool) throw new Error("the seeded server has no read tool — the allow control needs one (writes pause under the seed's fleet approval rule)");
   // AER-028: a real seeded project, so the `project_id` the plugin sends is a
   // uuid the PDP can resolve rather than a literal that would be refused.
   const projects = (await api("GET", `${base}/v1/projects`, undefined, boot)).json.projects ?? [];
