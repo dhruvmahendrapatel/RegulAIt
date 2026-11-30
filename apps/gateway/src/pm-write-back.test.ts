@@ -4,7 +4,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { and, auditLog, createDb, eq, pmWorkTriggers, pmWriteBacks, runMigrations, workflowInstances, type Db } from "@regulait/db";
 import { buildApp } from "./app.js";
-import { runPmWriteBackSweep, syncPmWriteBacks } from "./pm-write-back.js";
+import { pmItemMirrorStateOf, runPmWriteBackSweep, syncPmWriteBacks } from "./pm-write-back.js";
+import type { InstanceState } from "@regulait/workflow-kernel";
 import { removeEgressAllowEntry } from "./testing/egress-allow-cleanup.js";
 import { relaxStepUpAround } from "./testing/step-up-posture.js";
 
@@ -19,6 +20,8 @@ import { relaxStepUpAround } from "./testing/step-up-posture.js";
  *  4. A failed write-back is released and audited, and the next pass writes it.
  *  5. The pull request is written to the configured field and as a comment.
  *  6. The final outcome moves the item to the configured state, and the trigger to written_back.
+ *  7. E21 (3): a compensating workflow (ADR-0340) tells its item "compensating" once, the triggers listing reads
+ *     `compensating` with the declared moves (PM_ITEM_MIRROR_MACHINE), and the outcome says the steps were undone.
  *
  * Shares one database with the other gateway suites; objects are prefixed pmwb-.
  */
@@ -35,6 +38,7 @@ const CONN = `pmwb-jira-${RUN}`;
 const AGENT_ACCOUNT = "557058:pmwb-agent";
 const CHANGE_TYPE = `pmwb-change-${RUN}`;
 const ITEM = `wb-${RUN}`;
+const ITEM2 = `wb2-${RUN}`; // the compensation case (claim 7)
 
 let db: Db;
 let app: ReturnType<typeof buildApp>;
@@ -46,6 +50,7 @@ let approverAuth: { authorization: string };
 let aliceAuth: { authorization: string };
 let failComments = false;
 const comments: string[] = [];
+const comments2: string[] = []; // ITEM2's
 const fieldUpdates: Array<Record<string, unknown>> = [];
 const transitions: string[] = [];
 
@@ -62,10 +67,10 @@ beforeAll(async () => {
     req.on("end", () => {
       res.setHeader("content-type", "application/json");
       const m = /\/rest\/api\/2\/issue\/([^/]+)(\/comment|\/transitions)?$/.exec(req.url ?? "");
-      if (!m || m[1] !== ITEM) return void res.writeHead(404).end("{}");
+      if (!m || (m[1] !== ITEM && m[1] !== ITEM2)) return void res.writeHead(404).end("{}");
       if (m[2] === "/comment") {
         if (failComments) return void res.writeHead(503).end("{}");
-        comments.push((JSON.parse(raw) as { body: string }).body);
+        (m[1] === ITEM2 ? comments2 : comments).push((JSON.parse(raw) as { body: string }).body);
         return void res.writeHead(201).end("{}");
       }
       if (m[2] === "/transitions") {
@@ -77,7 +82,7 @@ beforeAll(async () => {
         fieldUpdates.push((JSON.parse(raw) as { fields: Record<string, unknown> }).fields);
         return void res.writeHead(204).end();
       }
-      res.end(JSON.stringify({ id: ITEM, key: "PMWB-1", fields: { summary: "Write-back item", description: "details", issuetype: { name: "Task" }, status: { name: "To Do" } } }));
+      res.end(JSON.stringify({ id: m[1], key: m[1] === ITEM2 ? "PMWB-2" : "PMWB-1", fields: { summary: "Write-back item", description: "details", issuetype: { name: "Task" }, status: { name: "To Do" } } }));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -189,5 +194,64 @@ describe("ADR-0356 PR 2 write-back", () => {
     expect(t?.state).toBe("written_back");
     // done: nothing more is ever written for it
     expect(await syncPmWriteBacks(db, DATA_KEY, instanceId)).toBeNull();
+  });
+});
+
+describe("E21 (3): what the item is told of its workflow's lifecycle (PM_ITEM_MIRROR_MACHINE)", () => {
+  it("derives the told state from the ledger: the outcome, else compensating, else started, else nothing", () => {
+    expect(pmItemMirrorStateOf([])).toBeNull();
+    expect(pmItemMirrorStateOf([{ kind: "approval", sourceKey: "x:approved" }])).toBeNull();
+    expect(pmItemMirrorStateOf([{ kind: "started", sourceKey: "instance" }])).toBe("started");
+    expect(pmItemMirrorStateOf([{ kind: "started", sourceKey: "instance" }, { kind: "compensating", sourceKey: "denied" }])).toBe("compensating");
+    expect(pmItemMirrorStateOf([{ kind: "compensating", sourceKey: "aborted" }, { kind: "outcome", sourceKey: "aborted" }])).toBe("aborted");
+  });
+
+  let instance2: string;
+  let trigger2: string;
+  const setInstance = async (status: string, compensation: InstanceState["compensation"]) => {
+    const [row] = await db.select({ state: workflowInstances.state }).from(workflowInstances).where(eq(workflowInstances.id, instance2));
+    const state = { ...(row!.state as InstanceState), status, compensation } as InstanceState;
+    await db.update(workflowInstances).set({ status, state }).where(eq(workflowInstances.id, instance2));
+  };
+  const listed = async () => {
+    const r = await app.inject({ method: "GET", headers: AUTH, url: `/v1/pm/triggers?connectionName=${CONN}` });
+    expect(r.statusCode, r.body).toBe(200);
+    return (r.json().triggers as Array<{ id: string; itemMirror: { state: string; transitions: Array<{ event: string; allowed: boolean }> } | null }>).find((t) => t.id === trigger2)!;
+  };
+
+  it("a compensating workflow tells its item once, and the listing reads compensating with its declared moves", async () => {
+    const body = JSON.stringify({
+      webhookEvent: "jira:issue_updated", timestamp: Date.now(), user: { accountId: "557058:pmwb-alice" },
+      issue: { id: ITEM2 }, changelog: { items: [{ fieldId: "assignee", to: AGENT_ACCOUNT }] },
+    });
+    const r = await app.inject({ method: "POST", url: `/v1/pm/webhooks/${CONN}?token=${encodeURIComponent(secret)}`, headers: { "content-type": "application/json" }, payload: body });
+    expect(r.statusCode, r.body).toBe(202);
+    instance2 = r.json().triggers[0].instanceId as string;
+    trigger2 = (await db.select({ id: pmWorkTriggers.id }).from(pmWorkTriggers).where(eq(pmWorkTriggers.instanceId, instance2)))[0]!.id;
+    expect((await listed()).itemMirror?.state).toBe("started");
+
+    // the ADR-0340 saga's state as the engine leaves it: the instance rests at its compensation stage's status
+    await setInstance("awaiting_execution", { cause: "aborted", fromStageId: "plan_signoff", plan: ["undo_branch"], remaining: [] });
+    const s = await syncPmWriteBacks(db, DATA_KEY, instance2);
+    expect(s?.written.map((w) => w.kind)).toEqual(["compensating"]);
+    expect(comments2.filter((c) => /was cancelled and is undoing the steps it already took \(compensating\)/.test(c))).toHaveLength(1);
+    expect((await syncPmWriteBacks(db, DATA_KEY, instance2))?.written).toEqual([]);
+
+    const mirror = (await listed()).itemMirror!;
+    expect(mirror.state).toBe("compensating");
+    const allowed = mirror.transitions.filter((t) => t.allowed).map((t) => t.event).sort();
+    expect(allowed).toEqual(["abort", "deny"]); // never "completed" from a compensation
+  });
+
+  it("the outcome after a compensation says the steps were undone, and the trigger is written back", async () => {
+    await setInstance("aborted", { cause: "aborted", fromStageId: "plan_signoff", plan: ["undo_branch"], remaining: [], outcome: "completed" });
+    const before = transitions.length;
+    const s = await syncPmWriteBacks(db, DATA_KEY, instance2);
+    expect(s?.written.map((w) => w.kind)).toEqual(["outcome"]);
+    expect(s?.writtenBack).toBe(true);
+    expect(transitions.slice(before)).toEqual(["31"]); // the configured aborted → Cancelled move
+    expect(comments2.filter((c) => /The workflow for this item was aborted; the steps it had taken were undone\./.test(c))).toHaveLength(1);
+    expect((await listed()).itemMirror?.state).toBe("aborted");
+    expect((await listed()).itemMirror?.transitions.every((t) => !t.allowed)).toBe(true);
   });
 });

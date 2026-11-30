@@ -131,6 +131,31 @@ Decision work item, or a tagged comment), which already writes once per decision
 `writeBack` section of the trigger settings is the configurable mapping: per kind a comment (on by default) and an
 optional state or, for the pull request, a field; no item state is moved unless an admin names one.
 
+**Amendment: the compensating state (lane N-PM, 2026-11-30; PENDING E21 (3)).** An ADR-0340 saga rests the instance
+at its compensation stage's status (`awaiting_execution` or `awaiting_trigger`). Before this, the item heard nothing
+until the outcome, and anything reading the instance saw only that stage status.
+
+- **A sixth write-back kind, `compensating`.** It is written once, with the saga's cause (`aborted` or `denied`) as
+  its source key. It is on by default as a comment: "was cancelled (or denied) and is undoing the steps it already
+  took". It can also move the item to a state an admin names in `writeBack.compensating.state`.
+- **The outcome after a saga says how it ended**: "the steps it had taken were undone", or that an operator abandoned
+  the rest and some steps may remain.
+- **The migration** is `pending/pm_write_backs_compensating.sql`, which widens `pm_write_backs_kind_ck`.
+- **An explicit state machine.** What the item has been told is declared as `PM_ITEM_MIRROR_MACHINE`
+  (`packages/shared/src/pm-trigger-machine.ts`, ADR-0348 `defineMachine`):
+  - `started` moves to `compensating`, `completed`, `aborted`, `denied` or `rolled_back`;
+  - `compensating` moves only to `aborted` or `denied`.
+
+  The state is derived from the ledger (`pmItemMirrorStateOf`), not stored. The write-back makes a lifecycle
+  write-back only when the machine allows it from the ledger's state, so the outcome is never written before the
+  start, and "compensating" is never written after the outcome. `GET /v1/pm/triggers` returns `itemMirror`
+  (`describe(state)`: the state and every declared move, allowed or not, with the reason) on each trigger, for a
+  person or an agent. A console screen for the triggers list is not built yet (#453).
+- **Tests.** `pm-write-back.test.ts` claim 7 covers the derivation, the single "compensating" write-back, the listing's
+  `compensating` state with only `abort` and `deny` allowed, and the outcome after a completed saga. The saga state is
+  set on the instance row the way the engine leaves it; the engine's own saga moves are covered by
+  `workflows-compensation.test.ts`.
+
 ### 3. Rovo-agent and MCP audit events (PR 3)
 
 Atlassian's organisation audit log carries Rovo-agent and Atlassian Remote MCP server activity. A read-only ingest
