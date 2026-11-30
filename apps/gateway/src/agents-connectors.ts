@@ -2314,6 +2314,9 @@ async function dispatchAttempt(
   const incremental =
     holdStream && !args.onThinking && !!args.onText && (await loadOrgSettings(db)).streamOutputInspection === "incremental";
   const bufferStream = holdStream && !incremental;
+  // ADR-0352 (N-STREAM): when a window blocks (or a scan fails) the upstream call is aborted so the provider stops
+  // generating and billing; the dispatch resolves with a truncated result that is still priced from measured usage.
+  const upstreamAbort = incremental ? new AbortController() : null;
   const releaser = incremental
     ? new IncrementalStreamReleaser(args.onText!, async (window) => {
         if (piiMode === "block" && enforcePII(piiMode, { output: window }, piiIntl).action === "block") {
@@ -2323,7 +2326,7 @@ async function dispatchAttempt(
           return { block: true, reason: "guardrail" };
         }
         return { block: false };
-      })
+      }, undefined, undefined, undefined, undefined, () => upstreamAbort!.abort())
     : null;
   // Release only the complete result that was scanned, never a separate delta
   // transcript that a faulty provider could make disagree with its result.
@@ -2358,6 +2361,7 @@ async function dispatchAttempt(
       ...(args.maxTokens ? { maxTokens: args.maxTokens } : {}),
       ...(providerOnText ? { onText: providerOnText } : {}),
       ...(providerOnThinking ? { onThinking: providerOnThinking } : {}),
+      ...(upstreamAbort ? { signal: upstreamAbort.signal } : {}),
     });
   } catch (err) {
     // ADR-0034: an egress refusal raised INSIDE the adapter (the guarded fetch
@@ -2600,6 +2604,18 @@ async function dispatchAttempt(
         : {}),
       ...(customDestination ? { customProviderId: served.customProviderId, egress: customDestination } : {}),
       ...(dispatchUsage.outcome ? { usageExtractor: dispatchUsage.outcome } : {}),
+      // ADR-0352 (N-STREAM): the upstream call was cut by stream inspection. The counts above are only what the
+      // provider had reported at the cut (a lower bound, never an estimate), so the row says so.
+      ...(result.truncated
+        ? {
+            streamTruncated: {
+              reason: result.truncated.reason,
+              by: releaser?.violation ? `stream_inspection_${releaser.violation}` : "stream_inspection_scan_failure",
+              outputChars: result.outputText.length,
+              usageBasis: "provider_reported_at_abort" as const,
+            },
+          }
+        : {}),
       ...(args.detail ?? {}),
       ...piiDetail,
       ...guardrailDetail,

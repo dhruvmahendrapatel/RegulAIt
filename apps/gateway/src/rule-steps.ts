@@ -11,9 +11,12 @@
  *    window, and scans spaced `SCAN_SPACING_MINUTES` apart by the database clock. Induction (seconds of CPU per step)
  *    runs on a worker thread (`induceStepRuleOffThread`), one step at a time, so the event loop that serves governance
  *    decisions and the proxy path never stalls; a step whose worker fails or times out is reported, not guessed.
+ *  - `POST /v1/rule-steps/scan` answers 202 with the scan's audit id once the slot is claimed (409 off, 429 too soon)
+ *    and runs the scan after the response (review #862); the audit row under that id carries the outcome.
  *  - The projected monthly saving is the step's measured span cost over the window, scaled to 30 days, times the share
  *    of runs the rule would answer (structured share × held-out coverage). It is an estimate and says so.
  */
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
@@ -60,6 +63,8 @@ import { NOT_RULE_SERVED_SPAN, ruleStepRuleDigest } from "./rule-step-serve.js";
 
 export { ruleStepRuleDigest };
 import { requireStepUp } from "./step-up.js";
+import { scheduleBackgroundWork } from "./background-work.js";
+import { errSerializer } from "./err-serializer.js";
 import { SCAN_WINDOW_DAYS } from "./rule-step-retention.js";
 import type { ListSpec } from "./list-contract.js";
 import { answerListExport, answerListPage, type ContractList } from "./list-contract-route.js";
@@ -505,6 +510,74 @@ export async function applyShadowEvaluations(db: Db, evaluations: readonly Shado
   }
 }
 
+/**
+ * One claimed scan, run after the POST answered: reads and induction first (no transaction held open), then every
+ * write and the audit row (id `auditId`) together. A scan that throws writes a content-free failure row under the same
+ * id instead, so the console never waits on a row that will not come; its slot stays claimed (the spacing still holds).
+ */
+export async function runScan(db: Db, settings: RuleStepSettings, userId: string | null, auditId: string): Promise<void> {
+  try {
+    const results = await scan(db, settings);
+    // slice 3b: measure every open shadow on the spans recorded since its last pass (counts only)
+    const shadows = await measureShadows(db);
+    const steps = results.map((r) => (r.outcome === "rule_like" ? { agentId: r.agentId, stepName: r.stepName, outcome: r.outcome, projectedMonthlySavingsUsd: r.projectedMonthlySavingsUsd } : r));
+    const found = results.filter((r) => r.outcome === "rule_like").length;
+    await db.transaction(async (tx) => {
+      for (const r of results) {
+        if (r.outcome !== "rule_like") continue;
+        // a dismissed suggestion stays dismissed: its evidence refreshes, its status does not. A suggestion in shadow
+        // is not touched at all, so its shadow counts always describe the one rule under test (slice 3b).
+        await tx
+          .insert(ruleStepSuggestions)
+          .values({ agentId: r.agentId, stepName: r.stepName, ...r.values })
+          .onConflictDoUpdate({
+            target: [ruleStepSuggestions.agentId, ruleStepSuggestions.stepName],
+            set: { ...r.values, detectedAt: sql`now()` },
+            // a suggestion under test (shadow) or answering the step (switched) keeps the rule that was measured and approved
+            setWhere: sql`${ruleStepSuggestions.status} NOT IN (${RULE_STEP_SUGGESTION_MACHINE.def.transitions.shadow_start.to}, ${RULE_STEP_SUGGESTION_MACHINE.def.transitions.switch.to})`,
+          });
+      }
+      await applyShadowEvaluations(tx as unknown as Db, shadows);
+      await tx.insert(auditLog).values({
+        id: auditId,
+        userId: userId ?? NO_IDENTITY,
+        objectType: "org_settings",
+        objectId: null,
+        detail: {
+          scope: "rule_steps",
+          outcome: "completed",
+          stepsScanned: results.length,
+          ruleLike: found,
+          steps,
+          shadows: shadows.map((x) => ({ suggestionId: x.suggestionId, agentId: x.agentId, stepName: x.stepName, runs: x.runs, covered: x.covered, agreed: x.agreed })),
+        },
+        effect: "allow",
+        ruleId: RULE_STEP_AUDIT_RULE_IDS.scan,
+        ruleChain: [],
+        reason: `rule-like step scan: ${results.length} steps scanned, ${found} rule-like`,
+      });
+    });
+  } catch (err) {
+    // content-free: a documented code and the SQLSTATE when there is one, never the message (it can quote span text)
+    const sqlState = errSerializer(err).sqlState;
+    await db.insert(auditLog).values({
+      id: auditId,
+      userId: userId ?? NO_IDENTITY,
+      objectType: "org_settings",
+      objectId: null,
+      detail: { scope: "rule_steps", outcome: "failed", error: RULE_STEP_SCAN_FAILED, ...(sqlState && /^[0-9A-Z]{5}$/.test(sqlState) ? { sqlState } : {}) },
+      effect: "allow",
+      ruleId: RULE_STEP_AUDIT_RULE_IDS.scan,
+      ruleChain: [],
+      reason: "rule-like step scan failed",
+    });
+    throw err;
+  }
+}
+
+/** the one code a failed background scan records on its audit row */
+export const RULE_STEP_SCAN_FAILED = "rule_steps_scan_failed";
+
 async function scan(db: Db, settings: RuleStepSettings): Promise<StepScan[]> {
   const since = sql`now() - make_interval(days => ${SCAN_WINDOW_DAYS})`;
   const steps = await db
@@ -653,51 +726,13 @@ export function registerRuleStepRoutes(app: FastifyInstance, db: Db): void {
       if (!current.enabled) return reply.status(409).send({ error: "rule_steps_disabled", detail: "rule-like step detection is off" });
       return reply.status(429).send({ error: "rule_steps_scan_too_soon", detail: `scans are at least ${SCAN_SPACING_MINUTES} minutes apart` });
     }
-    // reads and induction first (no transaction held open), then every write and the audit row together
-    const results = await scan(db, pick(claimed));
-    // slice 3b: measure every open shadow on the spans recorded since its last pass (counts only)
-    const shadows = await measureShadows(db);
-    const steps = results.map((r) => (r.outcome === "rule_like" ? { agentId: r.agentId, stepName: r.stepName, outcome: r.outcome, projectedMonthlySavingsUsd: r.projectedMonthlySavingsUsd } : r));
-    const found = results.filter((r) => r.outcome === "rule_like").length;
-    await db.transaction(async (tx) => {
-      for (const r of results) {
-        if (r.outcome !== "rule_like") continue;
-        // a dismissed suggestion stays dismissed: its evidence refreshes, its status does not. A suggestion in shadow
-        // is not touched at all, so its shadow counts always describe the one rule under test (slice 3b).
-        await tx
-          .insert(ruleStepSuggestions)
-          .values({ agentId: r.agentId, stepName: r.stepName, ...r.values })
-          .onConflictDoUpdate({
-            target: [ruleStepSuggestions.agentId, ruleStepSuggestions.stepName],
-            set: { ...r.values, detectedAt: sql`now()` },
-            // a suggestion under test (shadow) or answering the step (switched) keeps the rule that was measured and approved
-            setWhere: sql`${ruleStepSuggestions.status} NOT IN (${RULE_STEP_SUGGESTION_MACHINE.def.transitions.shadow_start.to}, ${RULE_STEP_SUGGESTION_MACHINE.def.transitions.switch.to})`,
-          });
-      }
-      await applyShadowEvaluations(tx as unknown as Db, shadows);
-      await tx.insert(auditLog).values({
-        userId: userId ?? NO_IDENTITY,
-        objectType: "org_settings",
-        objectId: null,
-        detail: {
-          scope: "rule_steps",
-          stepsScanned: results.length,
-          ruleLike: found,
-          steps,
-          shadows: shadows.map((x) => ({ suggestionId: x.suggestionId, runs: x.runs, covered: x.covered, agreed: x.agreed })),
-        },
-        effect: "allow",
-        ruleId: RULE_STEP_AUDIT_RULE_IDS.scan,
-        ruleChain: [],
-        reason: `rule-like step scan: ${results.length} steps scanned, ${found} rule-like`,
-      });
-    });
-    return {
-      stepsScanned: results.length,
-      ruleLike: found,
-      steps,
-      shadows: shadows.map((x) => ({ suggestionId: x.suggestionId, agentId: x.agentId, stepName: x.stepName, runs: x.runs, covered: x.covered, agreed: x.agreed })),
-    };
+    // Review #862: the scan answers 202 once its slot is claimed and runs after the response, so a proxy timeout can
+    // never cut a completed scan's answer. The audit row it writes (outcome and per-step results) carries `auditId`,
+    // which is what the console reads, together with the suggestions list.
+    const auditId = randomUUID();
+    const settings = pick(claimed);
+    scheduleBackgroundWork(db, () => runScan(db, settings, userId, auditId), req.log);
+    return reply.status(202).send({ status: "accepted", auditId, ruleId: RULE_STEP_AUDIT_RULE_IDS.scan });
   });
 
   // ADR-0226: the shared list contract (sort, cursor or offset, count, export); the status filter defaults to open

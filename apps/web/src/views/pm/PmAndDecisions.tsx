@@ -275,6 +275,11 @@ export function DecisionLedgerCard(props: { parent: Parent }) {
       setError("A decision needs its text — what was decided.");
       return;
     }
+    // CXR-PM-001: the fields stay editable while the POST is in flight; on
+    // success, clear a field only if it still holds the text that was sent,
+    // so an edit typed during the save is kept as an unsent draft.
+    const sentDecision = decision;
+    const sentRationale = rationale;
     setBusy(true);
     try {
       // NOTE the shape difference, which matters for honesty: POST returns
@@ -293,8 +298,8 @@ export function DecisionLedgerCard(props: { parent: Parent }) {
         decision: d,
         ...(rationale.trim() ? { rationale: rationale.trim() } : {}),
       });
-      setDecision("");
-      setRationale("");
+      setDecision((cur) => (cur === sentDecision ? "" : cur));
+      setRationale((cur) => (cur === sentRationale ? "" : cur));
       const m = r.pmMirror;
       toast(
         !m

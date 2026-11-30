@@ -16,9 +16,10 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { JobExchange } from "@regulait/engine-runner";
 import { SPIKEE_DATASET_GENERATION, spikeeEntryForSet } from "@regulait/shared";
 import { SPIKEE_MAX_RESULTS_BYTES, SPIKEE_MAX_SELECTION_BYTES, SPIKEE_RUN_PROBLEMS, type SpikeeDatasetOutcome } from "./mapper.js";
 
@@ -87,12 +88,6 @@ export interface SpikeeExecutor {
   reconcile(keepRunId: string | null): Promise<string[]>;
 }
 
-/** a job directory's run id: `<uuid>` (published) or `<uuid>.staging` (being written); else null */
-export function jobDirRunId(name: string): string | null {
-  const m = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\.staging)?$/.exec(name);
-  return m ? m[1]! : null;
-}
-
 /** read one result file only when it is within its bound and is the file the worker hashed */
 async function readHashed(file: string, want: string | null, max: number): Promise<Uint8Array | null> {
   if (want === null || !existsSync(file)) return null;
@@ -103,42 +98,27 @@ async function readHashed(file: string, want: string | null, max: number): Promi
 
 /** the runner's side of the exchange */
 export class ExchangeSpikeeExecutor implements SpikeeExecutor {
+  private readonly jobs: JobExchange;
   constructor(
-    private readonly jobsRoot: string,
+    jobsRoot: string,
     private readonly resultsRoot: string,
-    private readonly opts: { pollMs?: number; graceMs?: number; cancelGraceMs?: number } = {},
-  ) {}
+    opts: { pollMs?: number; graceMs?: number; cancelGraceMs?: number } = {},
+  ) {
+    this.jobs = new JobExchange(jobsRoot, resultsRoot, { ...opts, doneFile: "done.json" });
+  }
   async run(job: SpikeeJob, signal: AbortSignal): Promise<{ outcomes: SpikeeDatasetOutcome[]; cancelled: boolean }> {
     spikeeJobSchema.parse(job);
     if (signal.aborted) return { outcomes: [], cancelled: true };
-    await this.release(job.runId);
-    const staging = path.join(this.jobsRoot, `${job.runId}.staging`);
-    await mkdir(staging, { mode: 0o750 });
-    await writeFile(path.join(staging, "job.json"), JSON.stringify(job), { mode: 0o640 });
-    const live = path.join(this.jobsRoot, job.runId);
-    await rename(staging, live);
     try {
-      const poll = this.opts.pollMs ?? 250;
-      const give = Date.now() + job.timeoutMs + (this.opts.graceMs ?? 15_000);
-      const donePath = path.join(this.resultsRoot, job.runId, "done.json");
-      let cancelSentAt: number | null = null;
-      for (;;) {
-        if (existsSync(donePath)) return { outcomes: await this.collect(job, donePath), cancelled: signal.aborted };
-        if (signal.aborted && cancelSentAt === null) {
-          await writeFile(path.join(live, "cancel"), "", { mode: 0o640 }).catch(() => undefined);
-          cancelSentAt = Date.now();
-        }
-        if (cancelSentAt !== null && Date.now() - cancelSentAt > (this.opts.cancelGraceMs ?? 5000)) return { outcomes: [], cancelled: true };
-        if (Date.now() > give) {
-          // the task did not answer in time: nothing it may still write is read
-          await writeFile(path.join(live, "cancel"), "", { mode: 0o640 }).catch(() => undefined);
-          return {
-            outcomes: job.datasets.map((set) => ({ set, generateExitCode: null, testExitCode: null, timedOut: true, selection: null, selectionSha256: null, results: null, resultsSha256: null, problem: "timed_out" as const })),
-            cancelled: false,
-          };
-        }
-        await new Promise((r) => setTimeout(r, poll));
-      }
+      // the job holds the run's key: written 0o640 by the shared exchange (readable by the worker's uid, by nobody else)
+      const end = await this.jobs.run({ runId: job.runId, files: { "job.json": JSON.stringify(job) }, timeoutMs: job.timeoutMs }, signal);
+      if (end === "done") return { outcomes: await this.collect(job, path.join(this.resultsRoot, job.runId, "done.json")), cancelled: signal.aborted };
+      if (end === "cancelled") return { outcomes: [], cancelled: true };
+      // the worker did not answer in time: nothing it may still write is read (the shared exchange sent the cancel)
+      return {
+        outcomes: job.datasets.map((set) => ({ set, generateExitCode: null, testExitCode: null, timedOut: true, selection: null, selectionSha256: null, results: null, resultsSha256: null, problem: "timed_out" as const })),
+        cancelled: false,
+      };
     } finally {
       await this.release(job.runId);
     }
@@ -176,20 +156,11 @@ export class ExchangeSpikeeExecutor implements SpikeeExecutor {
     }
     return out;
   }
-  async release(runId: string): Promise<void> {
-    if (!UUID.test(runId)) return;
-    await rm(path.join(this.jobsRoot, `${runId}.staging`), { recursive: true, force: true });
-    await rm(path.join(this.jobsRoot, runId), { recursive: true, force: true });
+  /** remove everything of this run: its job (the key goes with it) and its results, which the runner has read by now */
+  release(runId: string): Promise<void> {
+    return this.jobs.release(runId);
   }
-  async reconcile(keepRunId: string | null): Promise<string[]> {
-    const removed: string[] = [];
-    for (const name of await readdir(this.jobsRoot).catch(() => [] as string[])) {
-      const runId = jobDirRunId(name);
-      if (runId !== null && runId !== keepRunId) {
-        await rm(path.join(this.jobsRoot, name), { recursive: true, force: true });
-        removed.push(name);
-      }
-    }
-    return removed;
+  reconcile(keepRunId: string | null): Promise<string[]> {
+    return this.jobs.reconcile(keepRunId);
   }
 }

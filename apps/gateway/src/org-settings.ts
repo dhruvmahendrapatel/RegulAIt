@@ -86,6 +86,7 @@ import { signInInvariantChecked, signInInvariantWritten, withSignInInvariant } f
 import { settingTransitions } from "./setting-transitions.js";
 import { revokeAuditorAccessOnDisable, revokeAuditorSessionsOnMfaRequired } from "./trust-pages-revoke.js";
 import { databaseNow } from "./db-clock.js";
+import { errSerializer } from "./err-serializer.js";
 import { CLUSTER_LEADER_KEYS, ClusterLeader, leaderOnly } from "./cluster-leader.js";
 import {
   approvalRuleStepUp,
@@ -312,8 +313,26 @@ export interface AuditPruneResult {
   tracesDeleted: number;
   /** ADR-0327: rule-like step suggestions (which copy span input values) removed under the same floor */
   ruleStepSuggestionsDeleted: number;
+  /** review #901: a store whose prune failed, by a content-free code (absent when every store pruned) */
+  pruneErrors?: AuditPruneErrors;
   retainedDays: number | null;
   floorSource: string[];
+}
+
+/**
+ * Review #901: the documented, content-free codes a failed store prune records on the prune's audit row (never the
+ * error's message, which can quote SQL parameters). A Postgres SQLSTATE rides along when the driver gave one.
+ */
+export const AUDIT_PRUNE_ERROR_CODES = {
+  traces: "trace_prune_failed",
+  ruleStepSuggestions: "rule_step_suggestion_prune_failed",
+} as const;
+export type AuditPruneStore = keyof typeof AUDIT_PRUNE_ERROR_CODES;
+export type AuditPruneErrors = Partial<Record<AuditPruneStore, { code: (typeof AUDIT_PRUNE_ERROR_CODES)[AuditPruneStore]; sqlState?: string }>>;
+
+function pruneError(store: AuditPruneStore, err: unknown): { code: (typeof AUDIT_PRUNE_ERROR_CODES)[AuditPruneStore]; sqlState?: string } {
+  const sqlState = errSerializer(err).sqlState;
+  return { code: AUDIT_PRUNE_ERROR_CODES[store], ...(sqlState && /^[0-9A-Z]{5}$/.test(sqlState) ? { sqlState } : {}) };
 }
 
 /**
@@ -342,41 +361,6 @@ async function runAuditPruneOnceUnscoped(db: Db, actorUserId: string | null, aut
   // a replay counting a truncated window as complete. Both land or neither.
   const cutoff = f.cutoff;
   const retainedDays = f.retainedDays;
-  const deleted = await db.transaction(async (rawTx) => {
-    const tx = rawTx as unknown as Db;
-    // ADR-0234 batch 7b: the delete, and the read behind it, under the owner-only retention reason
-    await tx.execute(sql`select pg_catalog.set_config('regulait.system_context', 'audit_retention', true)`);
-    const removed = await tx
-      .delete(auditLog)
-      .where(prunableWhere(cutoff, f.modeOverrides))
-      .returning({ id: auditLog.id });
-    await tx.insert(auditLog).values({
-      userId: actorUserId ?? "00000000-0000-0000-0000-000000000000",
-      objectType: "project",
-      objectId: null,
-      detail: {
-        phase: "audit-retention-prune",
-        deleted: removed.length,
-        retainedDays,
-        floorSource: f.floorSource,
-        cutoff,
-        ...(f.modeOverrides.length
-          ? {
-              modeOverrides: f.modeOverrides.map((o) => ({
-                mode: o.mode,
-                retainedDays: o.retainedDays,
-              })),
-            }
-          : {}),
-        ...(auto ? { auto: true } : {}),
-      },
-      effect: "allow",
-      ruleId: "audit-log-pruned",
-      ruleChain: [],
-      reason: `pruned ${removed.length} audit row(s) older than ${retainedDays}d (floor from [${f.floorSource.join(", ")}])${auto ? " — scheduled auto-prune" : ""}`,
-    });
-    return removed;
-  });
   // ADR-0070 — TRACES PRUNE ON THE SAME FLOOR, IN THE SAME PASS.
   //
   // This is why migration 0082 added no trace-retention knob. A span carries
@@ -398,6 +382,10 @@ async function runAuditPruneOnceUnscoped(db: Db, actorUserId: string | null, aut
   // A hold's expiry is compared with the DATABASE clock (`now()`, in the same
   // statement), never the gateway's: a fast gateway clock must not delete a held
   // trace early.
+  //
+  // Review #901: both store prunes run BEFORE the audit delete, so the prune's one audit row can say what each removed
+  // and, when one failed, record its content-free code (AUDIT_PRUNE_ERROR_CODES) rather than reporting a silent 0.
+  const pruneErrors: AuditPruneErrors = {};
   let tracesDeleted = 0;
   try {
     const removed = await db
@@ -410,9 +398,10 @@ async function runAuditPruneOnceUnscoped(db: Db, actorUserId: string | null, aut
       )
       .returning({ id: traces.id });
     tracesDeleted = removed.length;
-  } catch {
-    // never let trace pruning fail the audit prune it rides along with
+  } catch (err) {
+    // never let trace pruning fail the audit prune it rides along with; review #901: but say so on its audit row
     tracesDeleted = 0;
+    pruneErrors.traces = pruneError("traces", err);
   }
   // ADR-0327 slice 3 — RULE-LIKE STEP SUGGESTIONS FOLLOW THE SAME FLOOR. A suggestion's rule copies input values out
   // of trace spans, and its scan window ends at `detected_at`, so a suggestion detected before the cutoff draws only on
@@ -421,14 +410,55 @@ async function runAuditPruneOnceUnscoped(db: Db, actorUserId: string | null, aut
   let ruleStepSuggestionsDeleted = 0;
   try {
     ruleStepSuggestionsDeleted = await pruneRuleStepSuggestions(db, f.cutoff);
-  } catch {
-    // like the trace prune, never let it fail the audit prune it rides along with
+  } catch (err) {
+    // like the trace prune, never let it fail the audit prune it rides along with, and record it the same way
     ruleStepSuggestionsDeleted = 0;
+    pruneErrors.ruleStepSuggestions = pruneError("ruleStepSuggestions", err);
   }
+  const failed = Object.keys(pruneErrors) as AuditPruneStore[];
+  const deleted = await db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as Db;
+    // ADR-0234 batch 7b: the delete, and the read behind it, under the owner-only retention reason
+    await tx.execute(sql`select pg_catalog.set_config('regulait.system_context', 'audit_retention', true)`);
+    const removed = await tx
+      .delete(auditLog)
+      .where(prunableWhere(cutoff, f.modeOverrides))
+      .returning({ id: auditLog.id });
+    await tx.insert(auditLog).values({
+      userId: actorUserId ?? "00000000-0000-0000-0000-000000000000",
+      objectType: "project",
+      objectId: null,
+      detail: {
+        phase: "audit-retention-prune",
+        deleted: removed.length,
+        tracesDeleted,
+        ruleStepSuggestionsDeleted,
+        ...(failed.length ? { pruneErrors } : {}),
+        retainedDays,
+        floorSource: f.floorSource,
+        cutoff,
+        ...(f.modeOverrides.length
+          ? {
+              modeOverrides: f.modeOverrides.map((o) => ({
+                mode: o.mode,
+                retainedDays: o.retainedDays,
+              })),
+            }
+          : {}),
+        ...(auto ? { auto: true } : {}),
+      },
+      effect: "allow",
+      ruleId: "audit-log-pruned",
+      ruleChain: [],
+      reason: `pruned ${removed.length} audit row(s) older than ${retainedDays}d (floor from [${f.floorSource.join(", ")}])${auto ? " — scheduled auto-prune" : ""}${failed.length ? ` — prune failed for: ${failed.join(", ")}` : ""}`,
+    });
+    return removed;
+  });
   return {
     deleted: deleted.length,
     tracesDeleted,
     ruleStepSuggestionsDeleted,
+    ...(failed.length ? { pruneErrors } : {}),
     retainedDays: f.retainedDays,
     floorSource: f.floorSource,
   };

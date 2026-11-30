@@ -97,7 +97,7 @@ const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex
 let licenceIds: ReadonlySet<string> | null = null;
 /**
  * The SPDX licence identifiers bundled in `@cyclonedx/cyclonedx-library`'s
- * `spdx.SNAPSHOT.schema.json` (SPDX licence list 3.29.0 in 10.3.0). That list
+ * `spdx.SNAPSHOT.schema.json` (SPDX licence list 3.29.0 in 10.3.0 and 10.5.1, byte-identical). That list
  * also holds exception ids, which are not a licence on their own: every id
  * containing "exception" is left out (stricter: a few deprecated
  * `GPL-…-with-…-exception` ids then map to NoAssertion).

@@ -49,6 +49,7 @@ import {
   automationMatches,
   automationRules,
   createDb,
+  desc,
   egressAllowHosts,
   eq,
   evalDatasets,
@@ -57,6 +58,7 @@ import {
   orgSettings,
   ORG_SETTINGS_ID,
   runMigrations,
+  ruleStepSuggestions,
   sql,
   traceEvaluations,
   traceRetentionHolds,
@@ -81,7 +83,7 @@ import {
   type AutomationActionOutcome,
 } from "./automation-rules.js";
 import { drainBackgroundWork } from "./background-work.js";
-import { retentionFloorDays, runAuditPruneOnce } from "./org-settings.js";
+import { AUDIT_PRUNE_ERROR_CODES, retentionFloorDays, runAuditPruneOnce } from "./org-settings.js";
 import { encryptSecret } from "./secrets.js";
 import { relaxStepUpForTest } from "./testing/step-up-posture.js";
 
@@ -561,6 +563,43 @@ describe("A8: retention holds", () => {
     await db.update(traceRetentionHolds).set({ holdUntil: sql`now() - interval '1 second'` }).where(eq(traceRetentionHolds.traceId, held));
     await runAuditPruneOnce(db, admin.id, false);
     expect(await db.select({ id: traces.id }).from(traces).where(eq(traces.id, held))).toEqual([]);
+  });
+
+  it("a failed trace or suggestion prune is recorded on the prune's audit row by a content-free code (review #901)", async () => {
+    const leak = "a parameter value that must never reach the audit row";
+    // the trace and suggestion deletes fail; the audit delete and its meta row go through
+    const failing = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "delete") {
+          return (table: unknown) => {
+            if (table === traces || table === ruleStepSuggestions) throw new Error(leak);
+            return target.delete(table as typeof auditLog);
+          };
+        }
+        const v = Reflect.get(target, prop, receiver) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    }) as typeof db;
+    const r = await runAuditPruneOnce(failing, admin.id, false);
+    expect(r).toMatchObject({
+      tracesDeleted: 0,
+      ruleStepSuggestionsDeleted: 0,
+      pruneErrors: { traces: { code: AUDIT_PRUNE_ERROR_CODES.traces }, ruleStepSuggestions: { code: AUDIT_PRUNE_ERROR_CODES.ruleStepSuggestions } },
+    });
+    const [meta] = await db.select().from(auditLog).where(and(eq(auditLog.ruleId, "audit-log-pruned"), eq(auditLog.userId, admin.id))).orderBy(desc(auditLog.at)).limit(1);
+    expect(meta?.detail).toMatchObject({
+      phase: "audit-retention-prune",
+      tracesDeleted: 0,
+      ruleStepSuggestionsDeleted: 0,
+      pruneErrors: { traces: { code: "trace_prune_failed" }, ruleStepSuggestions: { code: "rule_step_suggestion_prune_failed" } },
+    });
+    expect(meta?.reason).toContain("prune failed for: traces, ruleStepSuggestions");
+    expect(JSON.stringify(meta)).not.toContain(leak);
+    // positive control: a pass whose stores prune records no error
+    const ok = await runAuditPruneOnce(db, admin.id, false);
+    expect(ok.pruneErrors).toBeUndefined();
+    const [okMeta] = await db.select().from(auditLog).where(and(eq(auditLog.ruleId, "audit-log-pruned"), eq(auditLog.userId, admin.id))).orderBy(desc(auditLog.at)).limit(1);
+    expect(okMeta?.detail).not.toHaveProperty("pruneErrors");
   });
 });
 

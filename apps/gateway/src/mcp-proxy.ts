@@ -75,6 +75,7 @@ import {
 } from "./guardrails.js";
 import { approvalTargetForServer, auditPolicyChangedRefusal, decisionPolicyStillCurrent, governedEvaluate, type RetiredApproval } from "./governed-evaluate.js";
 import { decodeMcpBlobs, prepareMcpPiiAction, redactMcpResult, scannableMcpText } from "./mcp-pii.js";
+import { MCP_LABEL_WITHHELD_MARKER, mcpResultLabelGate } from "./mcp-labels.js";
 import { abacPrincipalFromRequest, type AbacPrincipalContext } from "./abac-principal.js";
 import {
   auditMcpUpstreamUnreachable,
@@ -153,6 +154,7 @@ import {
   preDispatchProjectGate,
   projectMcpMode,
   projectPiiMode,
+  stricterPiiMode,
   type PiiMode,
 } from "./projects.js";
 import { z } from "zod";
@@ -1747,17 +1749,27 @@ async function executeGovernedToolCallInner(
     // §8.4 OUTPUT check: the tool already ran, so a block here is BILL-AND-
     // WITHHOLD — the usage row below records the honest spend, but the result
     // content is replaced by the withheld marker.
+    // ADR-0363 (E44): the result's sensitivity labels, read FIRST, on the raw result, before any other output scan and
+    // before anything is released. `block` is bill-and-withhold (as the PII rule below), `redact` swaps each affected
+    // payload for a marker, and a label mapped to a compliance profile raises this result's PII mode (never lowers it).
+    // `content` stays the raw result for billing (`reportedChargeOf`, the SAP outcome); the scans read `labelled`.
+    const labelGate = await mcpResultLabelGate(db, { userId, serverId, toolName, method: "tools/call", projectId }, content);
+    const labelWithheld = labelGate.kind === "withhold";
+    const labelled = (labelGate.kind === "proceed" ? labelGate.value : content) as typeof content;
+    const outPiiMode = stricterPiiMode(piiMode, labelGate.kind === "proceed" ? labelGate.piiFloor : null);
     let outputHits: PiiHit[] = [];
-    let resultContent: unknown = content;
+    let resultContent: unknown = labelled;
     let withheld = false;
     let blobWithheld = false;
-    if (preparedPii) {
+    if (labelWithheld) {
+      resultContent = { content: [{ type: "text", text: MCP_LABEL_WITHHELD_MARKER }], isError: true };
+    } else if (preparedPii || outPiiMode === "redact") {
       try {
         // Re-read output policy too. A tightened policy while the tool ran may
         // withhold the result, but cannot undo the already executed operation.
-        const outputMode = await projectPiiMode(db, projectId);
+        const outputMode = stricterPiiMode(await projectPiiMode(db, projectId), outPiiMode);
         const outputIntl = [...new Set([...piiIntl, ...await piiInternationalCategories(db)])];
-        const transformed = redactMcpResult(content, outputIntl);
+        const transformed = redactMcpResult(labelled, outputIntl);
         outputHits = transformed.hits;
         resultContent = transformed.value;
         if (outputMode === "block" && outputHits.length) throw new Error("PII output blocked");
@@ -1765,10 +1777,10 @@ async function executeGovernedToolCallInner(
         withheld = true;
         resultContent = { content: [{ type: "text", text: "[output withheld: PII transformation could not be safely completed]" }], isError: true };
       }
-    } else if (piiMode) {
+    } else if (outPiiMode) {
       // B3S-04: a base64 `blob` is decoded and scanned with the rest, or —
       // when it cannot be — the result is withheld (every mode but off)
-      const blobs = decodeMcpBlobs(content);
+      const blobs = decodeMcpBlobs(labelled);
       if (blobs.unscannable) {
         withheld = true;
         blobWithheld = true;
@@ -1777,7 +1789,7 @@ async function executeGovernedToolCallInner(
           isError: true,
         };
       } else {
-        const chk = enforcePII(piiMode, { output: scannableMcpText(content, blobs) }, piiIntl);
+        const chk = enforcePII(outPiiMode, { output: scannableMcpText(labelled, blobs) }, piiIntl);
         outputHits = chk.hits;
         if (chk.action === "block") {
           withheld = true;
@@ -1789,10 +1801,10 @@ async function executeGovernedToolCallInner(
       }
     }
     const anyHits = inputHits.length > 0 || outputHits.length > 0;
-    const piiAction: McpPii["action"] = withheld ? "block" : preparedPii ? "redact" : piiMode === "warn" ? "warn" : "log";
+    const piiAction: McpPii["action"] = withheld ? "block" : preparedPii || outPiiMode === "redact" ? "redact" : outPiiMode === "warn" ? "warn" : "log";
     const pii: McpPii | null =
-      piiMode && (anyHits || preparedPii || withheld)
-        ? { mode: piiMode, action: piiAction, inputHits, outputHits, withheld }
+      outPiiMode && (anyHits || preparedPii || outPiiMode === "redact" || withheld)
+        ? { mode: outPiiMode, action: piiAction, inputHits, outputHits, withheld }
         : null;
 
     // ADR-0042 OUTPUT phase — the tool RESULT. This is the injection-carrying
@@ -1802,7 +1814,7 @@ async function executeGovernedToolCallInner(
     let mgOutput: Awaited<ReturnType<typeof runGuardrailsAsync>> | null = null;
     let mgWithheld = false;
     if (mcpGuardrails.active) {
-      mgOutput = await runGuardrailsAsync(mcpGuardrails, "output", scannableMcpText(content, decodeMcpBlobs(content)));
+      mgOutput = await runGuardrailsAsync(mcpGuardrails, "output", scannableMcpText(labelled, decodeMcpBlobs(labelled)));
       if (mgOutput.action === "block") {
         mgWithheld = true;
         resultContent = {
@@ -1920,7 +1932,7 @@ async function executeGovernedToolCallInner(
         toolName,
         detail: {
           phase: "pii",
-          pii: { mode: piiMode, action: "block", phase: "output", inputHits, outputHits },
+          pii: { mode: outPiiMode, action: "block", phase: "output", inputHits, outputHits },
           projectId,
           receiptClass: "decision",
         },
@@ -1933,14 +1945,14 @@ async function executeGovernedToolCallInner(
             ? "output carries encoded content that cannot be scanned for PII — billed and withheld"
             : `output contains PII: ${piiCategoryList(outputHits)} — billed and withheld`,
       });
-    } else if (piiMode === "warn" && anyHits) {
+    } else if (outPiiMode === "warn" && anyHits) {
       await db.insert(auditLog).values({
         userId,
         serverId,
         toolName,
         detail: {
           phase: "pii",
-          pii: { mode: piiMode, action: "warn", inputHits, outputHits },
+          pii: { mode: outPiiMode, action: "warn", inputHits, outputHits },
           projectId,
           receiptClass: "decision",
         },
@@ -1959,7 +1971,7 @@ async function executeGovernedToolCallInner(
       upstream: content,
       delivered: resultContent,
       classification: classifyScannedContent({
-        scanned: Boolean(preparedPii || piiMode) && !blobWithheld,
+        scanned: Boolean(preparedPii || outPiiMode) && !blobWithheld,
         piiHits: outputHits.length,
         piiWithheld: withheld && !blobWithheld,
       }),

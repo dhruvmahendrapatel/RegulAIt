@@ -37,9 +37,26 @@ curl -sS <public-url>/v1/auth/oidc-providers -H "Authorization: Bearer $ADMIN_KE
 
 ## 4. Groups
 
-Entra sends group **object IDs** (GUIDs) in the `groups` claim. Map those IDs to roles, not group names. A user in
-more than 200 groups gets an overage pointer instead of the list, and RegulAIt does not follow it yet
-(PILOT_READINESS G0-3). For the pilot, emit only the groups assigned to the application.
+Entra sends group **object IDs** (GUIDs) in the `groups` claim. Map those IDs to roles, not group names. Set the
+provider's `groupsClaim` to `groups`.
+
+A user in more than 200 groups gets an overage marker instead of the list. RegulAIt then reads the user's security
+groups from Microsoft Graph (`POST /v1.0/me/getMemberObjects`) with the sign-in's own access token. For that:
+
+- the app registration needs the delegated Microsoft Graph permission `User.Read` (present by default). RegulAIt asks
+  for it at sign-in only for an Entra provider with a `groupsClaim`;
+- `graph.microsoft.com` must be on the egress allow-list:
+
+```sh
+curl -sS <public-url>/v1/egress-allow-hosts -H "Authorization: Bearer $ADMIN_KEY" \
+  -H 'content-type: application/json' -d '{"host":"graph.microsoft.com","note":"Entra groups overage"}'
+```
+
+If Graph can't be reached or refuses, the sign-in still succeeds but grants **no group-derived role** (fail closed),
+and the audit log records `oidc-groups-overage-unresolved` with the reason. Directly assigned roles are unaffected.
+At overage only security groups count, so a mapping on a distribution list grants nothing. Only the global cloud
+(`login.microsoftonline.com`) is supported; a national-cloud tenant at overage fails closed. Emitting only the groups
+assigned to the application keeps most users under the limit.
 
 ## 5. Provisioning (SCIM)
 

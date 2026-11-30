@@ -107,8 +107,18 @@ induction over numeric ranges is deferred to a sandboxed engine image with sciki
   (`RULE_STEP_SUGGESTIONS_LIST` with `answerListPage`, sort, cursor or offset, count), with its `status` filter
   defaulting to open suggestions, and `GET /v1/rule-steps/suggestions/export.xlsx` exports through `answerListExport`
   (audited). The export carries summary columns only, never the rule's cells.
-- Not yet done, tracked for slice 3 (PENDING): the scan still answers when it finishes; answering 202 with the scan's
-  audit id, so a proxy timeout cannot cut a completed scan's response, comes with the scheduler entry.
+- Review #862 (third round, lane N-RULES): `POST /v1/rule-steps/scan` claims its slot (409 off, 429 too soon, the
+  admin-only default gate unchanged) and answers 202 with `{ status: "accepted", auditId, ruleId }`; the scan runs
+  after the response as tracked background work (`scheduleBackgroundWork`), so a proxy timeout cannot cut a completed
+  scan's answer. The audit row under `auditId` carries `outcome: "completed"` with the per-step results and shadow
+  counts, or `outcome: "failed"` with the one code `rule_steps_scan_failed` (plus a SQLSTATE, never the message); a
+  failed scan keeps its slot, so the spacing still holds. The console reads that row and the suggestions list. Still
+  open: a scheduler entry calling `runScan`.
+- Review #901 (lane N-RULES): the §8.3 prune pass no longer reports a silent 0 when the trace or suggestion prune
+  fails. Both store prunes run before the audit delete, and the prune's one audit row records `tracesDeleted`,
+  `ruleStepSuggestionsDeleted` and, for a store that failed, `pruneErrors.<store>.code` from the documented set
+  `AUDIT_PRUNE_ERROR_CODES` (`trace_prune_failed`, `rule_step_suggestion_prune_failed`), with a SQLSTATE when the
+  driver gave one and never the error's message.
 - Slice 3, first part (done): `rule_step_suggestions.rule` copies input values out of `trace_spans`, so
   - **retention:** the §8.3 prune pass (`runAuditPruneOnce`, the same floor that prunes traces) deletes every suggestion
     whose scan window `[detected_at − 30 days, detected_at]` starts before the cutoff (`rule-step-retention.ts`), so no
