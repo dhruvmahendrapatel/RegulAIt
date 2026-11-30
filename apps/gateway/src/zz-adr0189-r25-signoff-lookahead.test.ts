@@ -131,7 +131,7 @@ async function externalEffects(instanceId: string) {
   return rows.map((r) => r.ruleId);
 }
 async function refusals(instanceId: string) {
-  return db.select().from(auditLog).where(sql`${auditLog.ruleId} = ${REFUSED_RULE} and ${auditLog.objectId} = ${instanceId}`);
+  return db.select().from(auditLog).where(sql`${auditLog.ruleId} = ${REFUSED_RULE} and ${auditLog.objectId} = ${instanceId}`).orderBy(auditLog.at, auditLog.seq);
 }
 async function instanceRow(instanceId: string) {
   const [i] = await db.select().from(workflowInstances).where(eq(workflowInstances.id, instanceId));

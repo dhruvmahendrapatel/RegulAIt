@@ -263,7 +263,7 @@ describe("on — refused BEFORE any provider work", () => {
 
     // exactly one new deny row, naming the gate
     expect(await auditCount(GATE_RULE)).toBe(before + 1);
-    const rows = await db.select().from(auditLog).where(eq(auditLog.ruleId, GATE_RULE));
+    const rows = await db.select().from(auditLog).where(eq(auditLog.ruleId, GATE_RULE)).orderBy(auditLog.at, auditLog.seq);
     const mine = rows.filter((r) => r.userId === danaId);
     expect(mine.length).toBeGreaterThan(0);
     expect(mine.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);

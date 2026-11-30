@@ -262,7 +262,7 @@ describe("the settings are changed through the audited settings route", () => {
   it("turning the processing limit off is audited", async () => {
     const off = await app.inject({ method: "PUT", url: "/v1/org/settings", headers: AUTH, payload: { privacyOpsEnabled: false } });
     expect(off.statusCode, off.body).toBe(200);
-    const rows = await db.select().from(auditLog).where(eq(auditLog.objectType, "org_settings"));
+    const rows = await db.select().from(auditLog).where(eq(auditLog.objectType, "org_settings")).orderBy(auditLog.at, auditLog.seq);
     const row = rows.filter((r) => JSON.stringify(r.detail ?? {}).includes("privacyOpsEnabled")).at(-1);
     expect(row).toBeDefined();
     expect(JSON.stringify(row!.detail)).toContain("privacyOpsEnabled");

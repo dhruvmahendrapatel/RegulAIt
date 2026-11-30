@@ -515,7 +515,8 @@ describe("a row that decrypts under neither key", () => {
           eq(auditLog.ruleId, REENCRYPTION_RULE_IDS.completed),
           sql`${auditLog.detail}->>'runId' = ${outcome.runId}`,
         ),
-      );
+      )
+      .orderBy(auditLog.at, auditLog.seq);
     const last = audits.at(-1)!;
     expect(last.reason).toContain("completed_with_failures");
     expect(last.reason).toContain(corpse!.id);

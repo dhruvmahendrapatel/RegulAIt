@@ -387,7 +387,7 @@ describe("5b. project required (owner rule, 2026-10-04)", () => {
     expect(by.get(legacyB)!.lastRunAt).toBeNull();
     // ...the other agent's schedule ran in the same pass
     expect(by.get(fineS)!.lastRunAt).not.toBeNull();
-    const audits = await k.db.select().from(auditLog).where(eq(auditLog.ruleId, "builder-agent-schedule-needs-project"));
+    const audits = await k.db.select().from(auditLog).where(eq(auditLog.ruleId, "builder-agent-schedule-needs-project")).orderBy(auditLog.at, auditLog.seq);
     // ONE row for the pass, naming the agent — not one per schedule
     expect(audits.length).toBe(auditsBefore + 1);
     expect((audits.at(-1)!.detail as { agentIds: string[] }).agentIds).toContain(legacy.id);

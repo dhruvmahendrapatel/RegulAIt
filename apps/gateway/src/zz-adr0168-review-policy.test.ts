@@ -235,7 +235,8 @@ describe("review policy: read, write, validation", () => {
     const audits = await db
       .select()
       .from(auditLog)
-      .where(and(eq(auditLog.ruleId, "review-policy-updated"), eq(auditLog.userId, users.admin.id), gte(auditLog.at, started)));
+      .where(and(eq(auditLog.ruleId, "review-policy-updated"), eq(auditLog.userId, users.admin.id), gte(auditLog.at, started)))
+      .orderBy(auditLog.at, auditLog.seq);
     expect(audits.length).toBeGreaterThanOrEqual(2);
     expect((audits.at(-1)!.detail as any).after.tiers.limited).toEqual({ roleIds: ["security"], validityMonths: 3 });
   });
