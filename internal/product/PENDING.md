@@ -160,12 +160,12 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
 - **Lane E31 emits through `decisionlog.Emitter` (ADR-0350 §7).** Command, file and package decisions use emitter
   `command-rules` and the action kinds `command`, `file_read`, `file_write` and `package`. No second audit path.
 
-- **Move modelscan and promptfoo onto engine-runner's shared helpers (ADR-0242 L4.4, #874 review).** garak and spikee
-  are done (lane N-ENG1). modelscan and promptfoo each still carry their own job-directory exchange (`jobDirRunId`,
-  staging to live, the cancel poll, release, reconcile) in `src/exchange.ts`. Replace them with
-  `@regulait/engine-runner`'s `JobExchange`, keeping each engine's done-file schema, job files and switches in its
-  package. The shared `release` also removes the run's results directory, which neither copy does today (decide per
-  engine whether its worker or the runner owns that removal).
+- **modelscan and promptfoo self-tests keep their own report shapes (ADR-0242 L4.4 follow-up).** The four older engines
+  now share engine-runner's `JobExchange` (garak and spikee: lane N-ENG1; modelscan and promptfoo: lane N-ENG2, whose
+  runner also owns removing a run's `results/` directory, so that volume must stay read-write). modelscan and promptfoo
+  also reuse `workerEgressSchema` and `workerSelfTestFresh`. Their self-test reports differ from the shared
+  `workerSelfTestSchema` (no `usageDataEnv` or `runnerCredentialVisible`; promptfoo adds a `credential` block), so
+  moving them is a report and image change, not a refactor. Left as they are; decide if it is worth it.
 
 - **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** Browser-extension uploads and endpoint
   hooks reuse `readEmbeddedLabels` and `decideLabels` unchanged; the model-dispatch path and MCP results are gated today
