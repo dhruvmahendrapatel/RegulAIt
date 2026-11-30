@@ -116,6 +116,287 @@ roadmap: ../product/ROADMAP.md
 ## Where we are (read this paragraph first)
 <!-- fold:state-recap newest-first -->
 
+**2026-11-29 - N-SOD: SoD rules can name a remote (A2A) agent ([ADR-0219](../decisions/0219-a2a-governance.md),
+amendment of 2026-11-29).** A new concrete selector kind, `a2a_agent`, added to the three kind checks by the
+expand-only migration `pending/sod_a2a_agent_selector`. Holdings use the kernel's composition: direct grants plus role
+grants, minus revocations, which remove the role path only. The direct A2A grant, the role A2A grant and a role
+assignment whose bundle carries the agent are all checked. A refused A2A grant answers `escalate: null`, because the
+override path does not cover A2A grants yet (PENDING.md). The admin rule form offers the new side kind.
+
+**2026-11-29 - MCP 2026-07-28, slice 3: `Mcp-Param-*` header validation ([ADR-0311](../decisions/0311-mcp-2026-07-28-conformance.md) decision 4; lane N-MCP).**
+The 2026-07-28 path on `POST /mcp/:serverId` now checks `Mcp-Param-*` headers before the SDK sees the request:
+- a `tools/call` is held to the named tool's stored `x-mcp-header` declarations (the `mcp_tools` row), following the
+  v2 SDK's own scan and comparison, which the SDK runs only for its high-level `McpServer` and does not export;
+- stricter than the SDK: invalid declarations, repeated, undeclared or unexpected headers, unmirrorable arguments,
+  non-ASCII plain values, and any `Mcp-Param-*` header on another method are refused;
+- a refusal is HTTP 400 / `-32020` with `data.cell`, and one `mcp-param-header-refused` deny row naming the header,
+  never a value; nothing is dispatched or connected.
+
+**2026-11-21 - P-01c item 1, slice 4c: ABAC holds queued on model and connector calls ([ADR-0251](../decisions/0251-one-governed-decision-core.md) "Slice 4c", lane L1; no migration).** An ABAC v5 `require_approval` on a model dispatch or connector call now holds it in the approvals queue for the policy's approver, instead of refusing. The consent is its own binding, and its context digest carries the policy version, so a new version makes it stale and no rule's approver can release it. A2A still refuses (403 `approval_required`; it has no approval queue).
+
+- **E53 (ADR-0234 batch 7, ADR-0090 amendment): the `certification-deadline-notify-sweep` job is proven under RLS.** It already ran under `system_task` through `runSchedulerJob` (batch 7a), which reads `users` and reads and appends `audit_log`. A new RLS-scoped test runs the registered job twice on the app role and shows the second run sends and records nothing; a control shows an append-only reason reads no marker, the way de-duplication used to fail. A mutation of the scheduler's reason fails the test. Closes the PENDING item from `2026-11-14-l11-campaign-notices-rls-pending.md`.
+
+**2026-11-21 - ADR-0193 addendum: the content-trust floor on memory and shared-context writes (builder lane E50, OWASP
+ASI06).** On top of the ADR-0347 write path, the floor now gates the shared-context and agent-memory writes, not only
+write tool calls. The causal context is checked as the caller's own run or thread, so a clean foreign context cannot
+be borrowed to dodge it. ADR-0347's scan stays the injection check; this adds no second scanner and no memory-only
+switch. Refused writes store nothing and are audited. The `memory.untrusted_context_write` proof and its probe cover
+all three writes (catalogue version 3). No migration, route or dependency added.
+
+**2026-11-21 - ADR-0239 P8a and P8b: the hand-written approval-rule matchers are removed ([ADR-0239](../decisions/0239-cedar-consolidation-and-relationship-store.md) "As built", lane E48; no migration).** MCP and decision-core (model, connector, A2A) approval rules match only on Cedar. With rules and no engine, the kernel refuses (`approval-rule-engine-error`). `ComposeResourceInput.approvalRuleEvaluator` is required, which closes #1097. The old predicates live on only as the differential tests' oracles.
+
+**2026-11-21 - E47 slice 2: the ADR-0224 processing limit now also covers A2A calls and training-corpus ingest ([ADR-0224](../decisions/0224-privacy-operations-consent-limits.md) addendum 2026-11-21, branch `builder/e47-ropa-a2a-ingest`).** Every governed path (model, connector, MCP, A2A, dataset ingest and append) now reaches `governedProcessingLimit`. Still off as shipped (owner question). No migration, no new route.
+
+**2026-11-21 - lane E46, context graph slice 2: scheduled sync and run edges ([ADR-0365](../decisions/0365-live-synced-context-graph.md), amended).**
+- **Scheduled sync:** `context-graph-sync` (hourly, incremental) and `context-graph-full-sync` (daily, full) run the
+  slice 1 sync over every bound source under `system_task`, one transaction per source. With no source bound they do
+  nothing.
+- **Run edges:** a live `pm_links` run or run-node link of a bound work item becomes an `orchestration_run` node and a
+  `tracks` edge. The full pass removes edges whose link is gone or orphaned.
+- **Access:** a run node carries a new user scope, the run's initiator, so other members of the project never see it
+  or its edge; admins do. Migration `pending/shared_context_graph_runs.sql`, numbered at merge. No new routes or RLS
+  reasons.
+
+**2026-11-24 — lane E19, ADR-0338 slice 1c (connecting a delegated vendor control credential, two people).**
+- **Flow.** An admin starts a sign-in for one named account and names a second administrator
+  (`POST …/control-credential/delegated`, a `settings_relax` step-up bound to source, account, tenant, app, expiry,
+  the row replaced and the approver). The answer is an Entra authorization URL with a PKCE S256 challenge, state,
+  nonce and login hint. The vendor's redirect (`GET /v1/discovery/control-credential/delegated/callback`) redeems the
+  code with the server-side verifier, holds the account's refresh token encrypted on the request and queues an
+  approval. Only the named approver's approval (an `approval_decide` step-up bound to the digest) stores it as a
+  `delegated` `platform_write` row with its expiry; deny destroys it.
+- **Machine.** `VENDOR_CONTROL_DELEGATED_MACHINE` (ADR-0348): awaiting_sign_in → awaiting_approval → connected, or
+  failed, denied, cancelled, expired. Pending migration `vendor_control_delegated_requests` enforces the moves with a
+  guard trigger and CHECKs, one open request per source, RLS and no TRUNCATE. Rows in STATE_MACHINES.md, with one for
+  `vendor_agent_actions` (review of #1120).
+- **Use.** The refresh token is redeemed for `CopilotStudio.AdminActions.Invoke` only; the rotated one replaces it in
+  the same row. A token for another account is refused.
+- **Library.** `@azure/msal-node` 7.1.1, now a direct exact pin, talks only to the tenant's token endpoint through the
+  guarded fetch, with static metadata (no discovery call) and a federated client assertion (no stored client secret).
+- **Review of #1251 applied.** The callback works in a real browser: it is bound to the starting browser by ADR-0167's
+  Lax binding cookie instead of the Strict session cookie. An expired approval cannot be decided, and a scheduled
+  sweep destroys held tokens nobody reads. The account is matched on its object id (guests refused). oauth4webapi
+  validates the ID token's iss, aud, exp and nonce, and the granted scope is checked. The evidence foreign keys no
+  longer cascade.
+- **Review of #1120 applied.** The read credential refuses the control app; execute and settle check the step-up
+  before minting a token.
+
+**E15 — detection suppressions and dry run (2026-11-21, ADR-0333 §5b).** Per-rule, per-group suppressions with an expiry
+(created behind a `settings_relax` step-up bound to their terms; suppressed matches still counted in audit rows), and a
+read-only dry run of the active or a proposed pack over a past window (at most 7 days, 20,000 rows). API only; screens on
+#453. Open: device-side delivery of quarantine (lane E13); E19 to import `killSwitchNarrowingOnly`.
+
+**Sensitivity labels screen (builder lane E13, 2026-11-21; ADR-0363 slice 1 UI).** A new "Sensitivity labels" page under
+Policies & gates (`/admin/sensitivity-labels`) closes the four `/v1/sensitivity-labels` KNOWN_UI_GAPS entries. The labels
+synced from the tenant show as a tree (a child under its parent), each with what happens today; an unmapped label shows the
+fallback it follows. A new mapping opens on block and restricted. Loosening a mapping, a fallback or removing a mapping is
+confirmed first and then step-up'd by the gateway (its own `labelPolicyRelaxes` rule, mirrored in the page model);
+tightening is a plain save. The classifier editor and review (six `/v1/classifiers` routes) follow in the next PR.
+
+**E10 — operator backups to S3 built (ADR-0325 PR 4, ADR-0305 §2, 2026-11-21, lane E10).** Item (2b) of the
+2026-11-15 E10 pending fragment. `backup-target-s3` gains a `kubernetes_job` writer profile (PutObject on the prefix,
+S3-conditioned GenerateDataKey and Decrypt, no List, Get or Delete) and `writer_role_arns`. `byoc-aws/backup.tf`
+composes a versioned SSE-KMS bucket and a Pod Identity role bound to `<installation>-backup`, with `operator_backups`
+on by default. The output `backup_spec` is the `spec.backup.s3` block. The runbook has a new §6.9 acceptance check (upload,
+then download and `pg_restore --list`), the §6.9.1 restore, and an uninstall step. Still open: an automated restore
+rehearsal (ADR-0305), once the rehearsal is un-parked. The rehearsal sweep empties the backup bucket. Plan-only tests only: no AWS step, no
+`terraform apply`. The rehearsal is still parked (D-2026-11-18-09).
+
+**2026-11-21 - MCP 2026-07-28 stateless protocol, slice 2 ([ADR-0311](../decisions/0311-mcp-2026-07-28-conformance.md) decision 4; lane E1, branch `builder/e1-mcp-2026-07-28-s2`, on top of slice 1).**
+The 2026-07-28 path on `POST /mcp/:serverId` now serves the governed non-tool methods:
+- `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list`, `prompts/get` and
+  `completion/complete` call the same governed function as the 2025-era path (`protocolCallForCaller`), so the org
+  switch, entitlements, data scopes, approvals, scans, provenance and audit cannot differ;
+- capabilities are the 2025-era ones of the enabled methods, minus `logging`; `server/discover` still opens no
+  upstream;
+- the SDK re-codes resource-not-found to `-32602` and adds the cache fields; only `tools/list` is sorted;
+- progress is relayed on the request's own response stream; upstream log lines are never relayed on this path;
+- methods the revision removed (`logging/setLevel`, `ping`, `resources/subscribe`, ...) answer `-32601` and are now
+  audited (`mcp-method-unsupported`, `answeredBy: "sdk"`).
+
+**2026-11-20 - ADR-0322 slice 4b: ChatGPT Enterprise and Codex usage for the vendor usage pull (builder lane E7).**
+A new `openai_codex` connector reads ChatGPT Enterprise's Daily Usage endpoint (ChatGPT, Codex and Work usage, per
+user, day and client) through the guarded fetch, checked against the vendor's OpenAPI document 2.5.43. Credit-priced
+usage is recorded at the vendor's USD estimate and marked as an estimate; native USD usage is recorded as reported;
+a row with credits and no estimate is counted in the batch summary, not imported. People resolve by exact email. The
+key's scope cannot be read back, so storing it needs the unverified-scope attestation. Owner decisions 2026-11-20 in
+the ADR; no route, migration or dependency added. The AWS principal mode and Parquet are slice 4c.
+
+**2026-11-20 — lane E19, ADR-0338 slice 1b (vendor control credentials and Copilot Studio quarantine).**
+- **Storage.** A source's control credential is the `platform_write` row of `discovery_credentials`. Pending migration
+  `vendor_agent_control_credentials` adds:
+  - `purpose`, fixed at insert by a guard trigger;
+  - `delegated` mode and `expires_at`, behind an opt-in that is off by default;
+  - a live-unique index on `(source_id, purpose)`;
+  - `vendor_agent_actions.vendor_locator`.
+- **Separation.** The scanner and the read-credential routes load only the read row.
+- **Copilot Studio.** Its adapter now declares quarantine and unquarantine. The new `control` member calls the three
+  documented Power Platform API endpoints through the guarded fetch.
+- **Locator and token.** E17's read path stages each agent's `environmentId`. The token is obtained before any state
+  moves, under its own federation subject.
+- **Routes.** There are three API-only routes: `GET`, `PUT` and `DELETE …/control-credential`.
+
+**2026-11-17 - E42 slice 3: optional remediation of monitored AI SaaS conversations ([ADR-0361](../decisions/0361-sanctioned-ai-saas-compliance-monitoring.md), As built slice 3; migration `pending/ai_saas_remediation.sql`, numbered at merge).**
+- Delete only (ChatGPT Enterprise, Claude Enterprise; no vendor documents a quarantine). Off twice: the org switch and a
+  separate delete-capable key per connector.
+- Request (step-up), then approval in the existing queue by an admin other than the requester with a fresh
+  `approval_decide` step-up, then one execution by the requester through the ADR-0124 kill switch. A timeout is
+  `unknown` and is settled by a read.
+- The lifecycle is declared on lane E29's `defineMachine` (ADR-0348); the slice 1 run lifecycle moved onto it too.
+  Seven routes, API only (#453).
+
+**2026-11-17 - E42 slice 2: ChatGPT Enterprise and Claude Enterprise connectors ([ADR-0361](../decisions/0361-sanctioned-ai-saas-compliance-monitoring.md), As built slice 2; no migration).**
+- ChatGPT Enterprise reads the Compliance Logs Platform's `CONVERSATION_MESSAGE` files: the 307 to a signed URL is
+  re-requested through the guard without our key (the guarded fetch's new opt-in `returnRedirects`, off for every
+  other caller), the listed SHA-256 is checked, and an unlisted storage host is named for the admin to allow-list.
+- Claude Enterprise polls the Compliance API's chats org-wide by `updated_at` and reads each chat's messages,
+  tool-result text included.
+- Neither vendor can probe a key's scopes, so storing one needs an audited `attestReadOnly` (posture stays `unverified`).
+
+**2026-11-17 - E41 slice 1a: endpoint fleet operations ([ADR-0360](../decisions/0360-endpoint-fleet-operations-and-edr.md), lane E41, branch `builder/e41-fleet-ops`).**
+The per-device-group self-update setting (D-2026-11-22-04; off by default; on only with a `settings_relax` step-up recorded on the row),
+staged update rollouts over ADR-0350 device groups (lane E31's, reused; no second group table) with a declared lifecycle
+(ADR-0348 machines in `@regulait/shared`, `whereFrom`-guarded UPDATEs, one open rollout per source, a paged list, a halt threshold bounded 1 to 10 whose loosening is a step-up) and one-line enrolment tokens (one
+device, 15 minutes by default and at most 60, optional ADR-0350 group, secret only hashed). Migration
+`pending/endpoint_fleet_operations.sql`. Eight admin routes are API-only gaps on #453
+(`scripts/known-ui-gaps/adr-0360-e41-endpoint-fleet-operations.json`). The agent updater (slice 1b),
+the signed directive and update results (1c) and EDR (2) follow.
+
+**2026-11-17 - E41 slice 2: EDR integration ([ADR-0360](../decisions/0360-endpoint-fleet-operations-and-edr.md), lane E41, branch `builder/e41-edr`).**
+One vendor-neutral adapter for Defender for Endpoint, Falcon and SentinelOne. Connections are read-only by default,
+credentials sealed, every call through the guarded fetch (new `edr_connection` egress surface). Sync maps EDR devices to
+enrolled devices by the keyed pseudonym and stores the normalised risk and alert counts; a rise to high or critical is
+audited. Webhooks: Falcon HMAC, SentinelOne shared token, MDE none; freshness plus a replay table. Isolation is
+optional (step-up to turn on), two-person (approver never the requester, CHECK), stepped up, with a declared
+lifecycle; release needs `settings_relax`. Migration `pending/endpoint_edr_integration.sql`; eight admin routes on #453.
+
+**2026-11-17 - E41 slice 1b: the agent's one-line enrolment and root self-update ([ADR-0360](../decisions/0360-endpoint-fleet-operations-and-edr.md), lane E41, branch `builder/e41-agent-updater`).**
+`regulait-agent enrol` reads a one-line token from standard input only, never logs or stores it, and keeps a valid
+ticket. `regulait-agent update` (a root system timer on Linux, a LaunchDaemon on macOS) installs only a directive the
+device-policy signer signed for this device and a release the separate release keys signed, newer than the running
+binary; it hashes a root-only staged copy, runs the staged and installed health checks, keeps `.previous` and rolls
+back. Off unless both keyrings are pinned. `golang.org/x/mod` added (semver); go-tuf v2 failed admission.
+
+**2026-11-17 - lane E39 slice 2: CMDB sync, ServiceNow first ([ADR-0358](../decisions/0358-ai-adoption-analytics-and-cmdb-sync.md), migration `pending/cmdb_sync.sql`, numbered at merge).**
+The AI asset inventory (agents, MCP servers, models, endpoints by pseudonym) is pushed to ServiceNow as configuration
+items through the IRE API, behind a vendor-neutral `CmdbAdapter`. Each item carries a stable source key, and a
+per-item ledger skips unchanged assets. Connectors start disabled and export only. The credential is encrypted under
+the data key and rotatable; enabling it and turning on the ownership read-back each need a step-up and a reason.
+Traffic goes through the guarded fetch only, the feature is refused when air-gapped, and every run and change is
+audited. The ownership read-back is recorded, never applied. API-only; the screen is on #453.
+
+**2026-11-17 - lane E37 PR 2: PM write-back ([ADR-0356](../decisions/0356-pm-assigned-work-triggers.md) §2, migration `pending/pm_write_backs.sql`, numbered at merge).**
+A workflow started from Jira or Azure Boards now tells its item, once each and audited: the start, each sign-off
+request, each sign-off outcome, the pull request and the final outcome (then the trigger reads `written_back`). One
+reconcile from stored state, called after the start, the transition hook and both decide paths, plus the
+`pm-write-back-sweep` job as the backstop. The ledger `pm_write_backs` is written before the PM call and released on
+failure. The mapping is the trigger settings' `writeBack` section (comments by default; states and the PR field only
+when an admin names them). Next: PR 3, Rovo and MCP audit events as read-only evidence.
+
+**2026-11-17 - lane E37 PR 3: Atlassian Rovo-agent and MCP audit events as evidence ([ADR-0356](../decisions/0356-pm-assigned-work-triggers.md) §3, migration `pending/pm_audit_events.sql`, numbered at merge).**
+An admin attaches a read-only Atlassian organisation audit feed to a Jira connection (off by default; enabling and the
+key are step-ups). The poll (on demand, and the hourly `pm-audit-ingest-sweep`) reads the events-stream through the
+egress guard and stores matching Rovo/MCP events once each as append-only third-party evidence, one audit row per
+page, without IPs, geolocation or names. It decides nothing and writes nothing to Atlassian. Follow-up: a retention
+sweep for this evidence. Lane E37's three PRs are built.
+
+**2026-11-17 - lane E37 PR 1: work assigned from the PM tool ([ADR-0356](../decisions/0356-pm-assigned-work-triggers.md), migration `pending/pm_work_triggers.sql`, numbered at merge).**
+- **Built:** assigning a Jira or Azure Boards item to the RegulAIt agent user, @mentioning it, or a Jira Automation /
+  Azure DevOps service-hook rule now starts a pillar-2 workflow through the existing signed, replay-checked PM
+  webhook. The person is mapped through an admin's `pm_identity_links` row and must pass their own agent decision;
+  the start is the same `startWorkflowForChange` the instances route uses (extracted from it), so the template
+  assignment decides Intake and forced Plan. Denials are explained on the item. Off by default per connection
+  (`pm_trigger_settings`). The trigger lifecycle is one declared table, enforced by a compare-and-set update and a
+  database trigger.
+- **Next:** PR 2 (write-back of sign-off requests, decisions, approvals, PR links and the outcome, idempotent and
+  audited) and PR 3 (Rovo and MCP audit events, read-only evidence). Six API-only routes are UI gaps on #453.
+
+**2026-11-17 - E36 phase 1: repository agent-config audit ([ADR-0355](../decisions/0355-repository-agent-config-audit.md), builder lane, branch `builder/e36-agent-config-audit`).** agentaudit v0.1.2 (Apache-2.0, Go) is linked into our driver (`engines/agentaudit/driver`) and scans a repository's agent-config bundle in memory, offline, writing rule ids and locations, never values. Snyk agent-scan was rejected (needs its cloud API). `packages/shared/src/agent-config-audit.ts` scores every rule on F × S (below 5 informational), adds twelve RegulAIt rules for what agentaudit does not read (.vscode tool, URL and terminal auto-approval, AGENTS.md, nested CLAUDE.md, command and subagent prompts and Copilot instructions, unpinned MCP packages, plaintext MCP URLs, download-and-run commands, credentials, injection text, hidden Unicode; reusing the admission scanner), and decides the PR check (default `failOn: low`; incomplete or unknown fails). The image builds and passes its offline smoke scan locally; it is not in the manifest, unpublished and cannot be enabled. Phase 2 (engine, repo scans, findings table, route) and phase 3 (the PR check binding) follow. No migration.
+
+**2026-11-17 - lane E34 PR 1: [ADR-0353](../decisions/0353-governed-openapi-mcp-tools-and-pluggable-routing-classifier.md) and the pluggable routing classifier.** An admin may name one registered ADR-0088 scorer claiming the new kind `routing_complexity` (`org_settings.routing_classifier_scorer_id`, null = off, naming one is a `settings_relax` relaxation). Its score in [0, 1] picks the complexity `routeModel` gets on the invoke path and the compat edges, only when routing runs; entitlement, the tier ceiling and the requested model still cap the choice. Any failure falls back to the heuristic with a reason, and each classified dispatch writes one `routing-classified` audit row. Migration `pending/routing_classifier.sql` (numbered at merge). A prompt with any PII hit is never sent to the classifier, whatever the PII mode (security review S3 B1); the guardrail ordering is `triage-low` #1168 and the audit volume #1170. PR 2 (governed MCP tools from OpenAPI) follows.
+
+**2026-11-17 - lane E34 PR 2: governed MCP tools from a customer's OpenAPI document or REST endpoint list ([ADR-0353](../decisions/0353-governed-openapi-mcp-tools-and-pluggable-routing-classifier.md) part 1).** `POST /v1/openapi-tool-sources` creates an `openapi` MCP server (a new transport, off until an admin enables it) and stages every generated operation; nothing is served until an admin approves an operation (a stepped-up compare-and-set on the reviewed digest, which also approves its ADR-0246 pin) and a user is granted the tool. The lifecycle is one declared ADR-0348 machine (`OPENAPI_OPERATION_MACHINE`, in `STATE_MACHINES`): a re-import that changes an approved operation makes it `drifted` and withholds it until re-approved. The server is in-process (SDK `InMemoryTransport`), so admission scanning, definition pinning and the governed call path apply unchanged; each call is validated, built with `mcp-from-openapi` 2.9.1's pure request builder against the admin's base URL and sent through the guarded fetch with the server-held ADR-0204 credential. Migration `pending/openapi_tool_sources.sql` (numbered at merge); five admin routes are known UI gaps on #453.
+
+**E33 slice 3 (2026-11-17) - incremental streaming inspection ([ADR-0352](../decisions/0352-gateway-parity-provider-breadth-semantic-cache-streaming.md)).**
+A new org setting `streamOutputInspection` (`buffer` strict default, unchanged behaviour; `incremental` opt-in,
+audited). Under an output-phase block policy, incremental mode releases a streamed answer piece by piece: a 256-char
+hold-back and 512-char windows scanned by the same PII and guardrail detectors, so no character reaches the client
+before a scan that covered it. The whole-result scan stays authoritative, and a block ends the stream with an explicit
+error event on every surface (native SSE, OpenAI and Anthropic compat), after the usage and audit rows are written.
+Measured: 0.12 ms of PII scanning for a 9.5k-char answer, first byte after about 800 chars instead of the whole
+answer. Migration `pending/stream_output_inspection.sql`, numbered at merge. No new route.
+
+**E33 slice 2 (2026-11-17) - a meaning-based cache tier behind the exact semantic cache ([ADR-0352](../decisions/0352-gateway-parity-provider-breadth-semantic-cache-streaming.md)).**
+Off by default (three new org settings; turning it on needs an enabled `text_embedding` embedder). The partition is
+mandatory: the same user, agent, project, options and serving configuration, with only the input compared by meaning
+(cosine ≥ 0.95 by default). Every hit runs the live gates through the same governed hit path as an exact hit. The
+embedder is the ADR-0247 ONNX sidecar with a new opt-in model (all-MiniLM-L6-v2) and `/embed` route, registered as an
+external scorer; the gateway refuses any embedder that does not resolve to private or loopback addresses. Vectors live
+in the existing Postgres (`semantic_cache_embeddings`, purged with their cache row). Migration
+`pending/semantic_cache_similarity.sql`, numbered at merge. No new route.
+
+**2026-11-17 - lane E32 slice 3: a CIS-style benchmark pack for AI coding-agent endpoints ([ADR-0351](../decisions/0351-evidence-extras-syslog-deployer-register-endpoint-benchmark.md) §3, no migration).** `ai-coding-endpoint-benchmark@1` has 15 numbered recommendations with L1/L2 levels, in our own words (not a CIS Benchmark). Eight run the new `endpoint_benchmark_check` collector, whose closed `endpointCheck` list is: devices reporting in 7 days, hardware agent keys, no auto-approved MCP tools, no inline MCP credentials, no high-risk MCP launchers, every MCP server admitted, no credentials in add-ons, and MCP definitions unchanged. Each check is 1 or 0, and an empty fleet never passes. Four recommendations use existing gateway collectors and three are attested (disk encryption, shell-command policy, versions). The checks are org-scoped only.
+
+**2026-11-17 - lane E32 slice 2: the EU AI Act deployer-obligation register ([ADR-0351](../decisions/0351-evidence-extras-syslog-deployer-register-endpoint-benchmark.md) §2, no migration).** A new pack, `eu-ai-act-deployer@1`, maps Art. 26(1)-(12) plus Art. 4, 27, 49(3), 50(3)/(4), 73 and 86. Five duties are observed (real collectors, with a link to the evidence) and thirteen are attested (who, when, evidence reference, review date). `GET /v1/compliance/deployer-register` is a typed view over the active pack, and `POST .../attest` follows one declared lifecycle table (`open`, `observed`, `attested`, `review_due`). An observed duty cannot be attested, and every attestation needs a review date at most 366 days ahead. Pack attestations now have one write path (`recordPackAttestation`). API only; UI on #453.
+
+**2026-11-17 - E27 slice 2: the fairlearn engine and signed, cross-checked fairness runs ([ADR-0346](../decisions/0346-fairness-evaluation-through-the-gateway.md)).**
+A new `eval` sidecar engine, `fairlearn` (fairlearn 0.15.0, hash-pinned closure, licence gate, offline proof; off
+until its first signed publish), runs a model card's model through the gateway on a model-input dataset. The gateway
+builds the task's input from its encrypted dataset (the runner never sees rows), re-measures the task's predictions
+with `computeFairness` and records the run only when fairlearn agrees; anything else is inconclusive and holds the
+card. Every fairness run, supplied or model, is signed evidence cited on its card, and a card holding it cannot be
+deleted. Pending migrations `fairlearn_engine` and `fairness_evaluation_engine_input`.
+
+**2026-11-17 - E22 follow-up: the sub-process catalogue ([ADR-0341](../decisions/0341-visual-pipeline-builder-over-workflow-templates.md) §9, Camunda gap row 10).**
+Approved, reusable, versioned sub-processes (`workflow_fragments`, append-only `workflow_fragment_versions`) that
+builder drafts call by pinned version (`{type: "call", fragment, version}`). Each version is decided in the Approvals
+Queue (kind `workflow_fragment`) by an administrator other than its proposer. Its state is that approval row, mapped by
+ADR-0348's declared `WORKFLOW_FRAGMENT_VERSION_MACHINE`, and only an approved version is listed (catalogue and template gallery)
+or callable. Validate and publish expand calls into prefixed stages, so every rule and reader sees a plain definition,
+and record the pins (`workflow_template_version_fragments`). Reopening a draft collapses them. Screen:
+`/admin/workflow-templates/sub-processes`. Migration `pending/workflow_template_fragments.sql` (numbered at merge).
+
+C3 / H-APPR (#1007, ADR-0342 addendum) adds a server-side queue priority filter and export column, scoped assignee load and a content-free first-party task-widget API contract, all on ADR-0342's one task priority (`approval_assignments.priority`). The PR's earlier second priority column and its PATCH route were removed with the owner's approval (2026-11-30): priority changes stay on the audited, step-up-gated `PUT /v1/approvals/:approvalId/schedule`. No screen ships; the widget route is a known UI gap for the design builder on #453. Workflow-stage deadline projection awaits E21 (#891).
+
+**C2, signed offline detection content (ADR-0367, 2026-11-17).** An admin can import one pinned, signed injection-rule
+stream and explicitly enable it (default off). Exact-byte Ed25519 verification, strict RE2/schema bounds and a
+transactional version watermark precede rule use. Every import is audited; active corrupt or untrusted content
+blocks. Verified rules join the existing guarded dispatch without replacing built-ins or contacting a publisher.
+Secret/MCP rule kinds are refused by the initial format. The three API-only screen gaps are tracked on #453.
+
+Validation note (2026-11-24): renumbered from ADR-0351, which main had already used, to ADR-0367. The three gaps now live in
+`scripts/known-ui-gaps/adr-0367-c2-detection-feed.json` (main's per-file format), and the route census passes.
+
+Review fixes (2026-11-24, S4 and R2 on #1006):
+
+- Governed calls reuse one verified, compiled snapshot. It is keyed by the row's `xmin`, version, digest, feed id, issue time and keyring fingerprint, and the keyring file is read asynchronously.
+- The signed `issuedAt` is monotonic and refused when post-dated. Status reports the feed's age, and the daily `detection-feed-health-sweep` audits a stale or unverifiable feed.
+- The docs and the ADR now state that an unverifiable enabled feed blocks every call in every mode, and give the safe key-rotation order.
+- The ADR-0176 comparison now covers tuf-js, DSSE/Sigstore, jose and minisign, and writes down the §4 exception.
+- Settings refusals are audited.
+
+**C1, CI gateway build handoff (ADR-0368, 2026-11-29).** A new small `gateway-build` job compiles the gateway and its
+workspace dependencies once per run (the shards' former `pnpm --filter "@regulait/gateway..." build`) and hands its
+dist outputs to the eight gateway shards and the web-only reader runner as a same-run artifact. Each runner checks
+the exact artifact ID, archive digest, run, attempt, source commit, lockfile and runtime before restoring it. There is
+no shard compiler or cache fallback. The shard, exact-once coverage, uniqueness and required aggregate gates stay in
+place, and the aggregate now also requires the producer. This removes about 1,090 s of repeated shard compilation a
+run, at the cost of one producer job's setup on the critical path. The PR body carries the measured runs.
+
+**2026-11-16 - E22 slice 2: the pipeline builder's canvas editing UI ([ADR-0341](../decisions/0341-visual-pipeline-builder-over-workflow-templates.md), builder lane E22).**
+`/admin/workflow-templates/:templateId/builder` (linked from each Workflow templates row) edits a template's draft on
+a lazy `@xyflow/react` canvas (drag to reorder, drop from the palette, keyboard moves), in an Outline view (the
+keyboard, screen-reader and phone path) and in a property sheet with an Advanced JSON editor, with undo and redo,
+server validation after each edit and compare-and-set saves. New size-limit entries for the editor and for the graph
+libraries the two canvases share; the all-JS ceiling raise is an open owner question.
+
+**2026-11-16 - E22 slice 3: the pipeline builder's diff, version history and publish flow ([ADR-0341](../decisions/0341-visual-pipeline-builder-over-workflow-templates.md), builder lane E22).**
+The editor gains "Review and publish": the diff against the live template (stage summary, the relaxations named in
+words, every RFC 6902 operation), relaxations accepted only by ticking the box and giving a reason, and a publish the
+gateway binds to a step-up the dialog now words as a publish. A Versions tab lists every version with its origin,
+publisher, time and hash, compares one with live, and starts a new draft from it; a stale draft can be discarded and
+reopened in one step.
+
 **2026-11-25 - E21 slice 3: instance pinning, canary and governed migration, rebuilt on ADR-0341's version store ([ADR-0340](../decisions/0340-workflow-process-reliability.md) addendum 2026-11-25, migration `pending/workflow_template_canary_pinning.sql` numbered at merge; supersedes #894).** Every new instance is pinned to the `workflow_template_versions` row that served it (a template with no version records its live definition as one at start). A builder publish with `canaryPercent` (1 to 50, bound into the step-up) serves that share of NEW instances the new version and the rest the one it replaced, sticky per instance id; while it is open no publish lands (builder or governance apply), and it ends once, promoted or rolled back (the stable definition published again, origin `canary_rollback`). A running single-template instance moves to another version only by a migration another admin approves in the approvals queue (kind `workflow_migration`), re-planned under the instance lock or recorded stale. The draft's `config_versions` artifact type was dropped (one version store, ADR-0200). API-only: one KNOWN_UI_GAPS file on #453.
 
 **2026-11-17 - E42 slice 1: monitoring sanctioned AI SaaS through vendor compliance APIs ([ADR-0361](../decisions/0361-sanctioned-ai-saas-compliance-monitoring.md), migration `pending/ai_saas_monitoring.sql`, numbered at merge).**
@@ -6835,6 +7116,16 @@ review S-08).**
   are refused at the same cost as a missing hash.
 - **S-10, same PR:** `runDueReportSchedules` takes an explicit `isAdmin` (no `?? true` default). The three `sql.raw`
   uuid arrays in compliance-packs, copilot and reporting are now bound parameters.
+
+**ADR-0360 (builder lane E41, 2026-11-17, Proposed): endpoint fleet operations and EDR.** Self-update is off by default
+and a per-device-group relaxation (step-up, audited; D-2026-11-22-04); a rollout's halt threshold is bounded 1 to 10, loosening a step-up; updates are verified against a pinned release keyring with the agent's existing Ed25519
+envelope (go-tuf v2 failed admission on unmaintained transitive modules; minio/selfupdate and fynelabs/selfupdate are
+unmaintained; creativeprojects/go-selfupdate is forge-bound), staged by device group,
+refuse a downgrade and roll back on a failed health check; the device acts only on a directive signed by the
+device-policy signer. One-line enrolment is a single-use, at-most-60-minute, source-scoped token read from standard
+input. EDR (Defender, Falcon, SentinelOne) is read-only by default; isolation is optional, approved and stepped up.
+
+**2026-11-29 - lane N-LABELS: customer sensitivity labels on MCP results ([ADR-0363](../decisions/0363-classification-interop-and-ai-app-risk.md) amendment 6-10, no migration).** `apps/gateway/src/mcp-labels.ts` reads every file payload an MCP result carries (`blob` on resource contents, `data` on image and audio blocks; bytes sniffed, not the declared type) with `readEmbeddedLabels`, decides it with `decideLabels` and the org's label policy, and runs first on `tools/call`, on every protocol method result and on relayed notifications, before the PII and guardrail output scans and before anything is released. `block` withholds (bill-and-withhold on `tools/call`), `redact` swaps the payload for a marker, a label's compliance profile raises the output PII mode. Strict defaults unchanged: unmapped, encrypted and unreadable payloads block; a policy that cannot be loaded withholds. Test: `zz-adr0363-mcp-result-labels.test.ts`.
 
 <!-- fold:state-decisions -->
 
