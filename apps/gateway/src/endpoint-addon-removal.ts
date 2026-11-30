@@ -14,8 +14,8 @@
  *   - the org switch `discovery_settings.endpoint_addon_removal_enabled` is off; turning it on is a `settings_relax`
  *     step-up through `PUT /v1/discovery/settings` (discovery-routes.ts). While it is off no removal is created and no
  *     directive is delivered, pending ones included;
- *   - directives are signed by the shared ADR-0334 device-policy key (owner decision B4; ADR-0331 addendum), and only
- *     when one is configured: with no key the directive route answers `503 directive_signer_unavailable` and serves
+ *   - directives are signed by the shared ADR-0334 device-policy key (owner decision B4; ADR-0331 addendum), created
+ *     on the switch's first enable when the operator configured none (slice 4), and only when one exists: with no key the directive route answers `503 directive_signer_unavailable` and serves
  *     nothing. An agent applies a directive only under a key its admin pinned (`devicePolicyKeys`, ADR-0330 §8), and
  *     the signature carries its own domain (`DIRECTIVE_SIGNATURE_DOMAIN`), so it can never pass as a policy.
  *
@@ -78,6 +78,8 @@ import { mcpIdentityInput, mcpServerSchema } from "./endpoint-mcp-config.js";
 import { filterParams, parseListPage, runListPage, sendListError, type ListReader, type ListSpec } from "./list-contract.js";
 import { loadExecutionMode } from "./execution-posture.js";
 import { resolveDirectiveSigner, type DirectiveSigner } from "./directive-signer.js";
+import { devicePolicySignerPreflight, DEVICE_POLICY_KEY_FILE_ENV, ensureDevicePolicySigner } from "./device-policy-signer.js";
+import { INSTALL_SECRETS_DIR_ENV } from "./receipt-signing-key.js";
 import { ExternalEffectBlockedError, runExternalWrite } from "./external-effects.js";
 import { whereFrom } from "./state-transition.js";
 import { idempotentReplay, readIdempotencyKey, requestDigestOf, withIdempotencyKey } from "./request-idempotency.js";
@@ -110,6 +112,34 @@ const KEY_ID_SHAPE = /^[a-z0-9][a-z0-9-]{2,63}$/;
 const SERVER_NAME_SHAPE = "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$";
 
 export type { DirectiveSigner } from "./directive-signer.js";
+
+/**
+ * ADR-0331 addendum (slice 4): turning the removal switch on makes sure a directive can be signed, as turning browser
+ * governance on does (ADR-0334). Without a key the switch would be on while every directive is `503`.
+ *
+ * Two steps, so a key is only made by an admin whose step-up was accepted, and an unusable configuration is refused
+ * before the step-up is spent:
+ *  1. `addonRemovalSignerPreflight` (before the step-up): a configured key, or an install secrets directory to make one
+ *     in; otherwise the refusal below.
+ *  2. `ensureAddonRemovalSigner` (after the step-up, before the switch is written): reuses the configured key or creates
+ *     the install-generated one. The caller audits the result: the key id, where it comes from and whether this enable
+ *     created it. Only those public facts ever leave this function, never key material.
+ */
+export const ADDON_REMOVAL_SIGNER_UNAVAILABLE = {
+  error: "policy_signer_unavailable",
+  detail: `removing MCP servers needs a device policy signing key, and none is configured or can be created (set ${DEVICE_POLICY_KEY_FILE_ENV}, or ${INSTALL_SECRETS_DIR_ENV} for an install-generated key)`,
+} as const;
+
+export type AddonRemovalSignerFacts = { keyId: string; source: "operator_managed" | "install_generated"; created: boolean };
+
+export async function addonRemovalSignerPreflight(env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+  return (await devicePolicySignerPreflight(env)).state !== "unavailable";
+}
+
+export async function ensureAddonRemovalSigner(env: NodeJS.ProcessEnv = process.env): Promise<AddonRemovalSignerFacts | null> {
+  const key = await ensureDevicePolicySigner(env);
+  return key.state === "ok" ? { keyId: key.signer.active.keyId, source: key.signer.source, created: key.created } : null;
+}
 
 type OutcomeKind = keyof typeof ENDPOINT_DIRECTIVE_OUTCOME_CODES;
 const OUTCOMES = Object.keys(ENDPOINT_DIRECTIVE_OUTCOME_CODES) as OutcomeKind[];

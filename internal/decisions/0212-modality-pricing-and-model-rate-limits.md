@@ -74,8 +74,10 @@ they belong with.
 - A dispatch with images or audio is attributed at the prices an admin set, and the dashboard and chargeback show the
   split. Without modality data, or without modality prices, every figure is what it was.
 - Admins can bound how often a subject calls one model, at the same point that enforces governance and attributes cost.
-- **Disclosed limit.** As with the tool-path limits, the count is read before the dispatch and the usage row written
-  after it, so concurrent dispatches by one user can overrun a limit by the number in flight.
+- **Disclosed limit (closed 2026-11-29 by ADR-0251 P-01b).** As with the tool-path limits, the count was read before
+  the dispatch and the usage row written after it, so concurrent dispatches by one user could overrun a limit by the
+  number in flight. An allowed dispatch now takes a slot under a lock (ADR-0251, "P-01b: hard windows for model rate
+  limits").
 - **Disclosed limit.** Anthropic and the OpenAI Responses API report no modality split today, so their rows carry none
   and appear under "no split" on the dashboard.
 

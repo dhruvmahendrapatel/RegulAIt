@@ -8,7 +8,7 @@
  * number is the v8 UUID of the snapshot id (amendment 5).
  *
  * ADR-0176 §4 exception (amendment 1, R12 §1): `@cyclonedx/cyclonedx-library`
- * 10.3.0's model lacks `modelCard`, `data`, `declarations`, `compositions` and
+ * 10.5.1's model (as 10.3.0's) lacks `modelCard`, `data`, `declarations`, `compositions` and
  * service `data`/`endpoints`/`trustZone`, and its serializer silently drops
  * them, so this module writes CycloneDX JSON directly and every output is
  * validated against the official schema the library ships

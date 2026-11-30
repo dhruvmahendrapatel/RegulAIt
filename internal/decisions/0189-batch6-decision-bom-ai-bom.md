@@ -2304,3 +2304,38 @@ Verified on main, no change in this batch: `validateCycloneDx(doc, "1.6")` refus
 not `"1.6"` (the official schemas type the field as any string, so a 1.7 document could pass the 1.6 schema). Added in
 commit `c9a2fb8` with its test.
 
+
+## As built — 2026-11-29: `@cyclonedx/cyclonedx-library` 10.3.0 → 10.5.1, and what changes in the evidence
+
+The bump changes one value in newly written AI BOM bodies and nothing in the evidence format. The B4.9 G12 worked
+example above is kept as written: it records what `buildAiBom` wrote on its day, and its stated lengths and SHA-256
+values stay true.
+
+What was compared (the 10.3.0 and 10.5.1 npm tarballs, and `buildAiBom` on the worked example's inputs under each):
+
+- **`res/` is byte-identical.** `diff -r` of the two `res/` trees finds no difference, so the CycloneDX 1.7 and 1.6
+  schemas, the `spdx`, `jsf-0.82` and `cryptography-defs` sub-schemas, and the SPDX licence list behind
+  `isSpdxLicenceId` (3.29.0) are unchanged. Validation and the SPDX licence mapping behave as before.
+- **The renderings are byte-identical.** The A01 CycloneDX 1.7 rendering is the worked example's bytes (849 bytes,
+  SHA-256 `6d6c7a76…b2c2`), and the SPDX 3.0.1 entry is unchanged.
+- **One token changes in the native body.** Each CycloneDX rendering's `validator` is read from the installed library
+  (`cycloneDxValidatorId`), so it now reads `ajv 8.20.0 ajv-formats 3.0.1 cyclonedx-library 10.5.1
+  bom-1.7.SNAPSHOT.schema.json`. This is the field doing its job: it records which validator checked the rendering.
+  The contract types it as a free string (1 to 256 characters), the verifier does not compare it with the installed
+  version, and `v` stays `regulait.ai-bom.v1`. No format version is needed.
+- **The other differences are the drift already recorded in the test:** the empty `spdxFields` (B9) and ADR-0190 I8
+  execution lists, which postdate the example.
+- **The library code that changed is code we do not run:** its optional-feature loading, its JSON and XML serializers
+  and its own validators. We use only `res/` and, in one test, `Models`.
+
+Consequences:
+
+- Existing AI BOM rows and `bom_renderings` rows keep `cyclonedx-library 10.3.0` and are never rewritten. They verify as
+  before, since the verifier checks hashes and signatures, not the validator text. Rows written after the bump carry
+  `10.5.1`. A new snapshot of unchanged records differs from the previous one only in that token.
+- `b4-verifier.test.ts` maps the installed version back to the example's `10.3.0` in each CycloneDX `validator` before
+  comparing. It first requires the installed version to be present, so any other difference still fails.
+- `ai-bom.test.ts` now pins the SHA-256 of the five schema files the validator reads. A later bump that changes a
+  schema fails there and gets this same review before its evidence changes.
+- ADR-0176 §4 re-check for 10.5.1: the library's `Component` still has no `modelCard` or `data`, and `Bom` has no
+  `declarations` or `compositions` (the runtime re-check test passes), so the exception stands.

@@ -186,7 +186,8 @@ the entry-bundled `admin.module.css`.
       steward check.
   - **SoD is inert for A2A for now.** An SoD rule side cannot name a remote agent yet: its selector kinds are `agent`,
     `connector`, `mcp_tool` and `mcp_server`. So an A2A mint confers no capability that a rule can match. When a selector
-    kind for remote agents is added, only `mintFootprint` changes. Recorded as a follow-up fragment.
+    kind for remote agents is added, only `mintFootprint` changes. Recorded as a follow-up fragment. *(Superseded by
+    the amendment of 2026-11-29 below.)*
   - **Assigning a role.** `rolesHoldingGrants` now counts `a2a_agent_role_grants`. Assigning a role that holds only
     remote-agent grants, or mapping a group to it, needs the step-up like any other granting role.
   - **Revocations.**
@@ -196,3 +197,37 @@ the entry-bundled `admin.module.css`.
       (ADR-0102): it is listed in the `prose-scrub` registry and its test.
   - **Lists.** The role-grant and revocation lists answer through the ADR-0226 list contract (`answerListPage`), and
     each has an `export.xlsx` (`answerListExport`). Both are known UI gaps on #453.
+
+## Amendment 2026-11-29: SoD rules can name a remote agent (lane N-SOD)
+
+The follow-up from the PR #810 review is built, so SoD is no longer inert for A2A.
+
+- **A new selector kind, `a2a_agent`.** It is added to `SOD_CAPABILITY_KINDS` and to the three kind checks
+  (`sod_rules_a_kind_check`, `sod_rules_b_kind_check`, `sod_rule_sides_kind_check`) in the migration
+  `pending/sod_a2a_agent_selector`. The migration only widens the checks: every existing row still passes, and nothing
+  is backfilled.
+- **The side is concrete only.** It names one `a2a_agents.id`, which must exist when the rule is created. No pattern
+  dimension, tool name or mode applies to it, and the existing concrete and pattern checks already refuse those
+  columns for this kind.
+- **The rule names the agent, not a skill.** A grant on the whole agent and a grant on one skill both hold the side.
+  This is the stricter reading: a rule pairing remote agent X with capability Y is met by anyone who can call X at all.
+- **Holdings follow the kernel's composition** (`a2aGrantsFor`). `holdersOfSelector` counts:
+  - direct `a2a_agent_grants`;
+  - role-derived `a2a_agent_role_grants` for roles the person holds, unless an `a2a_agent_revocations` row covers that
+    person on the agent.
+  - As ADR-0019 requires, a revocation never removes a direct grant.
+- **Every path that grants a side is checked.** `mintFootprint` gives the mint kinds `a2a` and `role_a2a` the
+  `a2a_agent` capability. A role grant checks every current assignee, as the native role grants do. A role assignment's
+  bundle now includes the role's remote-agent grants. Violators, the rules list and the refusal wording all come from
+  the same functions, and the refusal names the side as "remote agent '<name>'".
+- **Refused A2A grants cannot be overridden yet.** `SOD_MINT_KINDS` and the override executor do not cover A2A grants.
+  So a refused A2A grant answers with `escalate: null` and says plainly that no override is available. The admin can
+  change or disable the rule, or remove the conflicting holding first. A native grant refused by the same rule still
+  escalates as before. Adding A2A grants to the override path is a follow-up (PENDING.md).
+- **Access recommendations.** A `sod-violation` finding on a rule with an `a2a_agent` side still names the violator and
+  their holdings, but it lists no grant rows that could be revoked for that side. Its revoke actions cover only the
+  native grant kinds. This is a follow-up (PENDING.md).
+- **Admin UI.** The SoD rule form offers "remote agent (A2A)" as a side kind, with a concrete picker fed by
+  `GET /v1/a2a/agents`.
+- **Tests.** The suite `sod-a2a-selector.test.ts` covers authoring refusals, each mint path with a control,
+  revocation semantics, a skill-scoped holding, the non-overridable refusal and read-time violators.

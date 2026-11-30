@@ -16,7 +16,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createDb, eq, runMigrations, usageEvents, type Db } from "@regulait/db";
+import { createDb, desc, eq, runMigrations, usageEvents, type Db } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
 import { relaxDataPostureForTest, setOrgSettingsForTest } from "./testing/strict-data-posture.js";
@@ -138,6 +138,35 @@ describe("ADR-0352 stream inspection: incremental", () => {
     expect(events.some((e) => e.event === "result")).toBe(false);
     // bill-and-withhold: the call ran and its spend is recorded
     expect(await usage()).toBe(before + 1);
+  });
+
+  it("N-STREAM: a blocked window aborts the upstream call, and the usage row records the truncation", async () => {
+    const lastRow = async () =>
+      (
+        await db
+          .select({ outputTokens: usageEvents.outputTokens, detail: usageEvents.detail })
+          .from(usageEvents)
+          .where(eq(usageEvents.userId, userId))
+          .orderBy(desc(usageEvents.at))
+          .limit(1)
+      )[0]!;
+    // the same answer without a finding: the whole of it is generated and billed
+    await streamInvoke("<<emit-long>>");
+    const full = await lastRow();
+    expect((full.detail as { streamTruncated?: unknown }).streamTruncated).toBeUndefined();
+
+    // the finding is about 600 characters in; the provider call is aborted at the block
+    const { res, events } = await streamInvoke("<<emit-long-ssn-early>>");
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toContain(SSN);
+    expect(events.at(-1)!.data).toMatchObject({ error: "pii_blocked" });
+    const cut = await lastRow();
+    const marker = (cut.detail as { streamTruncated?: { reason: string; by: string; outputChars: number; usageBasis: string } }).streamTruncated;
+    expect(marker).toMatchObject({ reason: "consumer_abort", by: "stream_inspection_pii", usageBasis: "provider_reported_at_abort" });
+    // tokens stopped being generated (and so billed) at the cut: far fewer than the full answer's
+    expect(marker!.outputChars).toBeLessThan(1500);
+    expect(cut.outputTokens).toBeGreaterThan(0);
+    expect(cut.outputTokens).toBeLessThan((full.outputTokens ?? 0) * 0.6);
   });
 
   it("the OpenAI-compatible stream ends with its own error chunk and [DONE]", async () => {

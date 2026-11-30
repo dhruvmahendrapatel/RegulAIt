@@ -67,8 +67,13 @@ import { userNameSql } from "./delegations-list.js";
 import { sql as sqlL, type SQL as SQLL } from "@regulait/db";
 import {
   AGENT_LIFECYCLE_STATUSES,
+  SOD_CAPABILITY_KINDS,
   SOD_MINT_KINDS,
   SOD_PATTERN_DIMENSIONS,
+  a2aAgentGrants,
+  a2aAgentRevocations,
+  a2aAgentRoleGrants,
+  a2aAgents,
   agentGrants,
   agents,
   and,
@@ -391,6 +396,30 @@ async function holdersOfSelector(db: Db, sel: SodSelector): Promise<Map<string, 
     return holders;
   }
 
+  if (sel.kind === "a2a_agent") {
+    // ADR-0219 amendment (2026-11-29): a remote agent is held through a direct `a2a_agent_grants` row or a role's
+    // `a2a_agent_role_grants` row, for the whole agent or one skill (any skill holds the side: the rule names the
+    // agent). An `a2a_agent_revocations` row removes the role-derived path only, never a direct grant (ADR-0019, the
+    // same composition the kernel's A2A entitlement uses). Concrete only: no pattern dimension names a remote agent.
+    const agentId = sel.objectId!;
+    const [direct, roleGrants, assignments, revs, roleRows] = await Promise.all([
+      db.select({ userId: a2aAgentGrants.userId }).from(a2aAgentGrants).where(eq(a2aAgentGrants.agentId, agentId)),
+      db.select({ roleId: a2aAgentRoleGrants.roleId }).from(a2aAgentRoleGrants).where(eq(a2aAgentRoleGrants.agentId, agentId)),
+      db.select({ roleId: roleAssignments.roleId, userId: roleAssignments.userId }).from(roleAssignments),
+      db.select({ userId: a2aAgentRevocations.userId }).from(a2aAgentRevocations).where(eq(a2aAgentRevocations.agentId, agentId)),
+      db.select({ id: roles.id, name: roles.name }).from(roles),
+    ]);
+    const roleName = new Map(roleRows.map((r) => [r.id, r.name]));
+    const revoked = new Set(revs.map((r) => r.userId));
+    const grantingRoles = new Set(roleGrants.map((g) => g.roleId));
+    for (const a of assignments) {
+      if (!grantingRoles.has(a.roleId) || revoked.has(a.userId) || holders.has(a.userId)) continue;
+      holders.set(a.userId, describe(`role '${roleName.get(a.roleId) ?? a.roleId}' (remote agent grant)`));
+    }
+    for (const g of direct) holders.set(g.userId, describe("a direct remote agent grant"));
+    return holders;
+  }
+
   // mcp_tool / mcp_server — direct grants survive MCP revocations (role-only
   // by design); a 'full' revocation suppresses the role-derived path. No
   // pattern dimensions exist for MCP kinds, so the side is always concrete.
@@ -460,9 +489,8 @@ export type SodMint =
   | { kind: "role_tool"; roleId: string; serverId: string; toolName: string }
   | { kind: "role_server"; roleId: string; serverId: string }
   | { kind: "role_assignment"; userId: string; roleId: string }
-  // ADR-0219 follow-up (PR #810 review): remote-agent (A2A) grants go through the same gate. A rule side cannot name a
-  // remote agent yet (`selectorSchema.kind` is the four native kinds), so these confer no matching capability today;
-  // the routes still call `refuseSodMint` so an `a2a_agent` selector kind needs only `mintFootprint` to change.
+  // ADR-0219 follow-up (PR #810 review): remote-agent (A2A) grants go through the same gate. Since the ADR-0219
+  // amendment of 2026-11-29 they confer the `a2a_agent` capability, so a rule side naming the remote agent matches.
   | { kind: "a2a"; userId: string; agentId: string }
   | { kind: "role_a2a"; roleId: string; agentId: string };
 
@@ -519,12 +547,18 @@ async function mintFootprint(
       return { capabilities: [capability], userIds };
     }
     case "a2a":
-      return { capabilities: [], userIds: [mint.userId] };
-    case "role_a2a":
-      return { capabilities: [], userIds: [] };
+      return { capabilities: [cap("a2a_agent", mint.agentId)], userIds: [mint.userId] };
+    case "role_a2a": {
+      // the same as the other role grants: every current assignee comes to hold the remote agent
+      const assignees = await db
+        .select({ userId: roleAssignments.userId })
+        .from(roleAssignments)
+        .where(eq(roleAssignments.roleId, mint.roleId));
+      return { capabilities: [cap("a2a_agent", mint.agentId)], userIds: [...new Set(assignees.map((a) => a.userId))] };
+    }
     case "role_assignment": {
-      // assigning a role confers its WHOLE bundle on the assignee
-      const [agentsB, connectorsB, toolsB, serversB] = await Promise.all([
+      // assigning a role confers its WHOLE bundle on the assignee, remote-agent grants included
+      const [agentsB, connectorsB, toolsB, serversB, a2aB] = await Promise.all([
         db.select({ agentId: roleAgentGrants.agentId }).from(roleAgentGrants).where(eq(roleAgentGrants.roleId, mint.roleId)),
         db
           .select({ connectorId: roleConnectorGrants.connectorId, mode: roleConnectorGrants.mode })
@@ -535,6 +569,7 @@ async function mintFootprint(
           .from(roleToolGrants)
           .where(eq(roleToolGrants.roleId, mint.roleId)),
         db.select({ serverId: roleServerGrants.serverId }).from(roleServerGrants).where(eq(roleServerGrants.roleId, mint.roleId)),
+        db.select({ agentId: a2aAgentRoleGrants.agentId }).from(a2aAgentRoleGrants).where(eq(a2aAgentRoleGrants.roleId, mint.roleId)),
       ]);
       return {
         capabilities: [
@@ -542,6 +577,7 @@ async function mintFootprint(
           ...connectorsB.map((g) => cap("connector", g.connectorId, null, g.mode)),
           ...toolsB.map((g) => cap("mcp_tool", g.serverId, g.toolName)),
           ...serversB.map((g) => cap("mcp_server", g.serverId)),
+          ...a2aB.map((g) => cap("a2a_agent", g.agentId)),
         ],
         userIds: [mint.userId],
       };
@@ -663,6 +699,10 @@ async function describeSelector(db: Db, sel: SodSelector): Promise<string> {
     const [c] = await db.select({ name: connectors.name }).from(connectors).where(eq(connectors.id, sel.objectId!));
     return `connector '${c?.name ?? sel.objectId}'${sel.mode ? ` (${sel.mode})` : ""}`;
   }
+  if (sel.kind === "a2a_agent") {
+    const [a] = await db.select({ name: a2aAgents.name }).from(a2aAgents).where(eq(a2aAgents.id, sel.objectId!));
+    return `remote agent '${a?.name ?? sel.objectId}'`;
+  }
   const [s] = await db.select({ name: mcpServers.name }).from(mcpServers).where(eq(mcpServers.id, sel.objectId!));
   return sel.kind === "mcp_tool"
     ? `MCP tool '${s?.name ?? sel.objectId} · ${sel.toolName}'`
@@ -684,10 +724,15 @@ export interface SodRefusalBody extends Record<string, unknown> {
      * N-way refusal names them all) */
     existingSides: Array<{ side: string; via: string }>;
   };
-  escalate: string;
+  /** the override route, or null when this mint kind has no override path (a remote-agent grant: ADR-0219 amendment
+   * of 2026-11-29 — `SOD_MINT_KINDS` and the override executor do not cover A2A mints yet) */
+  escalate: string | null;
 }
 
-async function buildRefusalBody(db: Db, conflict: SodConflict): Promise<SodRefusalBody> {
+/** mint kinds an approved override can execute (`SOD_MINT_KINDS`); the A2A mints are gated but not overridable yet */
+const isOverridableMint = (kind: SodMint["kind"]): boolean => (SOD_MINT_KINDS as readonly string[]).includes(kind);
+
+async function buildRefusalBody(db: Db, conflict: SodConflict, overridable = true): Promise<SodRefusalBody> {
   const [[u], existingSide, existingSides] = await Promise.all([
     db.select({ displayName: users.displayName, email: users.email }).from(users).where(eq(users.id, conflict.userId)),
     describeSelector(db, conflict.otherSide),
@@ -712,8 +757,10 @@ async function buildRefusalBody(db: Db, conflict: SodConflict): Promise<SodRefus
     detail:
       `SoD rule '${conflict.rule.name}' refuses this: ${userLabel} already holds ${holdsProse}` +
       `, and the rule declares ${togetherProse} ` +
-      `(${conflict.rule.reason}). Nothing was granted. Escalate through the approvals queue ` +
-      `to mint it anyway with the rule recorded as overridden.`,
+      `(${conflict.rule.reason}). Nothing was granted. ` +
+      (overridable
+        ? `Escalate through the approvals queue to mint it anyway with the rule recorded as overridden.`
+        : `A remote-agent grant cannot be overridden yet: change or disable the rule, or remove the existing holding first.`),
     conflict: {
       userId: conflict.userId,
       userLabel,
@@ -721,7 +768,7 @@ async function buildRefusalBody(db: Db, conflict: SodConflict): Promise<SodRefus
       existingSide,
       existingSides,
     },
-    escalate: "POST /v1/sod/overrides",
+    escalate: overridable ? "POST /v1/sod/overrides" : null,
   };
 }
 
@@ -737,7 +784,7 @@ export async function refuseSodMint(
 ): Promise<SodRefusalBody | null> {
   const conflict = await checkSodMint(db, mint);
   if (!conflict) return null;
-  const body = await buildRefusalBody(db, conflict);
+  const body = await buildRefusalBody(db, conflict, isOverridableMint(mint.kind));
   await db.insert(auditLog).values({
     userId: actorUserId ?? conflict.userId,
     objectType: "sod_rule",
@@ -1254,7 +1301,7 @@ export async function applySodOverrideDecision(
 // ---------------------------------------------------------------------------
 
 const selectorSchema = z.object({
-  kind: z.enum(["agent", "connector", "mcp_tool", "mcp_server"]),
+  kind: z.enum(SOD_CAPABILITY_KINDS),
   // optional since B2c: a PATTERN side names no object. resolveSelector
   // refuses by name when neither (or both) of objectId/pattern is given.
   objectId: z.string().uuid().optional().nullable(),
@@ -1379,7 +1426,9 @@ async function resolveSelector(
       ? (await db.select({ id: agents.id }).from(agents).where(eq(agents.id, input.objectId))).length > 0
       : input.kind === "connector"
         ? (await db.select({ id: connectors.id }).from(connectors).where(eq(connectors.id, input.objectId))).length > 0
-        : (await db.select({ id: mcpServers.id }).from(mcpServers).where(eq(mcpServers.id, input.objectId))).length > 0;
+        : input.kind === "a2a_agent"
+          ? (await db.select({ id: a2aAgents.id }).from(a2aAgents).where(eq(a2aAgents.id, input.objectId))).length > 0
+          : (await db.select({ id: mcpServers.id }).from(mcpServers).where(eq(mcpServers.id, input.objectId))).length > 0;
   if (!exists) return refuse(400, { error: "invalid_reference", field: `${side}.objectId` });
   return {
     sel: {
