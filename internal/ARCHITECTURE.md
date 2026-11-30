@@ -138,10 +138,9 @@ over the kernel's `composeResourceDecision`); the MCP tool path keeps `governedE
 | Data-scope rules | `data_scope_rules` | n/a | grant `allowedObjects` | n/a |
 | Attribution mandate, on by default | `requireMcpAttribution` | `requireProjectAttribution` (compat), `dispatchAttributionRequired` (native) | `connector_attribution_required` | `a2a_attribution_required` |
 
-Connector, A2A and model rate-limit windows are hard: an allowed call takes a slot (`resource_rate_reservations`,
-`model_rate_reservations`) under a per-subject advisory lock, in the same transaction as the recount (ADR-0251). The
-MCP tool path's `rate_limits` windows are still counted when the call is decided, so they are soft under concurrency
-(bounded by the calls in flight for one subject); hard windows there are the ADR-0251 P-01b follow-up.
+Every governed rate-limit window is hard (ADR-0251): an allowed call is counted under a per-subject advisory lock, in
+the same transaction as the row that counts it. Connector, A2A and model calls take a slot (`resource_rate_reservations`,
+`model_rate_reservations`); an MCP call's decision row, written before the tool runs, is its own slot (`rateRecheck`).
 
 The sequence below is the **MCP tool** path. The others reach the same budget gate and audit chain from their own
 route-level decision.
