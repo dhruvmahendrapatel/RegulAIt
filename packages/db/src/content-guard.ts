@@ -259,6 +259,10 @@ export const CONTENT_GUARD_EXCLUSIONS: Readonly<Record<string, ContentGuardExclu
   "scim_groups.display_name": "ingested",
   "trace_scores.name": "ingested",
   "users.display_name": "ingested",
+  // SCIM profile text from the IdP (ADR-0037 amendment, G0-2), the same source as display_name
+  "users.given_name": "ingested",
+  "users.family_name": "ingested",
+  "users.job_title": "ingested",
   "builder_tool_steps.display_name": "machine",
   "builder_tool_steps.name": "machine",
   "copilot_proposals.title": "machine",
