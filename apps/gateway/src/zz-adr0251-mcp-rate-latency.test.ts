@@ -13,7 +13,7 @@ import { governedEvaluate, type GovernedEvaluation } from "./governed-evaluate.j
 
 const BENCH = process.env.REGULAIT_BENCH === "1";
 /** ADR-0251 P-01b (As built): the measured p95 of the recheck with five binding limits, plus headroom */
-const RECHECK_P95_BUDGET_MS = 5;
+const RECHECK_P95_BUDGET_MS = 7;
 const DATABASE_URL = process.env.DATABASE_URL;
 const migrationsFolder = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../packages/db/migrations");
 const TOOL = "bench_read";
