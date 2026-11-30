@@ -5,3 +5,5 @@ A stdio server's stored manifest now keeps `outputSchema`, `title` and every ann
   `mcp_tool_definition`), only for tools admission and definition pinning let through;
 - the stored manifest serves it whole, while the row's name, description, input schema and stored kind
   (`readOnlyHint`) still win; a row synced before the column serves its columns until its next sync.
+- admission now reads every field of a tool definition (`mcp-admission/4`: `title`, `outputSchema`, annotations,
+  `_meta` and any unknown key), so a directive hidden outside the description holds the server under `enforce`.

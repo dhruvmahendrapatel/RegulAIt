@@ -149,7 +149,9 @@ export type McpAdmissionState = (typeof MCP_ADMISSION_STATES)[number];
 // current provider token formats (Anthropic, OpenAI project/service-account,
 // GitHub fine-grained, Stripe, Google API, GitLab), and the manifest digest
 // moved from FNV-1a 64 to SHA-256.
-export const MCP_ADMISSION_SCANNER_VERSION = "mcp-admission/3";
+// `/4` (ADR-0311, lane N-MCP): the scanned surface is every field of a tool definition, not only its name,
+// description and input schema: `title`, `outputSchema`, `annotations`, `_meta` and any other key a server sends.
+export const MCP_ADMISSION_SCANNER_VERSION = "mcp-admission/4";
 
 // ---------------------------------------------------------------------------
 // Findings
@@ -345,7 +347,7 @@ function schemaDescriptionUnits(schema: unknown, prefix: string, depth = 0): Sca
   return out;
 }
 
-/** Every string of one tool that a model can read, with a stable location. */
+/** Every string of one tool that a model can read, with a stable location: the whole definition, every field. */
 export function scanUnitsForTool(tool: ScannableTool): ScanUnit[] {
   const units: ScanUnit[] = [{ where: "name", text: tool.name ?? "" }];
   if (typeof tool.description === "string" && tool.description) {
@@ -366,16 +368,47 @@ export function scanUnitsForTool(tool: ScannableTool): ScanUnit[] {
     // the exact property rather than "somewhere in the schema"
     units.push(...schemaDescriptionUnits(tool.inputSchema, "inputSchema"));
   }
+  // ADR-0311 (secure by default): EVERY other field of the definition is model-readable too, because a client hands
+  // the model the whole tool: `title`, `outputSchema` (with its nested descriptions, enums and defaults), every
+  // annotation (`annotations.title` included), `_meta`, and any key a later revision adds. A field this scanner does
+  // not know is scanned, not skipped, so a new field cannot become an unscanned channel by default.
+  for (const key of Object.keys(tool).sort().slice(0, 100)) {
+    if (DEDICATED_UNITS.has(key)) continue;
+    const value = tool[key];
+    if (value === undefined || value === null) continue;
+    const where = key.slice(0, 64);
+    if (typeof value === "string") {
+      units.push({ where, text: value });
+      continue;
+    }
+    let serialized = "";
+    try {
+      serialized = JSON.stringify(value) ?? "";
+    } catch {
+      serialized = "";
+    }
+    if (serialized) units.push({ where, text: serialized });
+    // nested `description` / `title` strings again, individually, so a finding names the exact place
+    units.push(...schemaDescriptionUnits(value, where));
+  }
   return units.filter((u) => u.text.length > 0);
 }
+
+/** the fields `scanUnitsForTool` reads through their own units above; every other key is scanned generically */
+const DEDICATED_UNITS = new Set(["name", "description", "inputSchema"]);
 
 // ---------------------------------------------------------------------------
 // The digest — the drift key
 // ---------------------------------------------------------------------------
 
 /**
- * The canonical text of the manifest's SCANNED SURFACE: for every tool, its
- * name, description and canonicalized input schema, sorted by name. Nothing
+ * The canonical text of the manifest's DIGESTED SURFACE: for every tool, its
+ * name, description and canonicalized input schema, sorted by name. Since
+ * `mcp-admission/4` the scan reads every field of a tool (title, outputSchema,
+ * annotations, _meta, ...), but the digest keeps this narrower form, so a
+ * clearance is not lost to churn in a field like `annotations`; a later change
+ * to any served field is held by ADR-0246 definition pinning, and every sync
+ * re-scans the whole definition. Nothing
  * else — `annotations.readOnlyHint` changing is a governance-relevant fact the
  * kind column already tracks, but it is not a re-scan trigger, and letting an
  * irrelevant field churn the digest would re-hold cleared servers for no

@@ -184,8 +184,16 @@ It found the following:
    rebuilt from the `mcp_tools` columns with only `readOnlyHint`, so `outputSchema`, `title` and the other annotations
    were lost on both protocol paths, and a client could not validate a tool's structured result.
    - `mcp_tools.definition` (pending migration `mcp_tool_definition`, nullable jsonb) keeps the tool as the server
-     served it, written by the same manifest-sync upsert as the other columns, so only a definition admission scanned
-     and definition pinning let through is kept. It is a verbatim external payload (the ADR-0200 exception).
+     served it, written by the same manifest-sync upsert as the other columns, so only a tool admission and
+     definition pinning let through is kept. It is a verbatim external payload (the ADR-0200 exception).
+   - Admission reads the whole definition (review of #1359). `scanUnitsForTool` (`packages/shared`, scanner version
+     `mcp-admission/4`) used to read only the name, the description and the input schema, while a client hands the
+     model every field. It now also scans `title`, `outputSchema` (serialized, and each nested `description` and
+     `title` on its own), every annotation, `_meta`, and any other key a server sends: an unknown field is scanned,
+     not skipped. This closes the gap on the live HTTP/SSE path too, which already returned upstream tools whole.
+     The manifest digest keeps its name, description and input-schema form, so a clearance is not lost to churn in a
+     field like `annotations`; a later change to any served field is held by ADR-0246 definition pinning, and every
+     sync re-scans the whole definition.
    - The stored manifest serves that definition whole, but the row's columns win where governance reads them: the
      name, the description and the input schema are the row's, and `readOnlyHint` is the stored kind (which an SAP
      business server forces to `write`), so the kernel and `toolKind` still read the same value.

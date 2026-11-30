@@ -213,9 +213,10 @@ const proxyQuery = z.object({
 });
 
 /**
- * ADR-0311: the tool definition kept on its `mcp_tools` row (a JSON copy of what the server served, which admission
- * scanned before the row was stored). A definition that does not survive JSON is not kept: the stored manifest then
- * falls back to the columns.
+ * ADR-0311: the tool definition kept on its `mcp_tools` row, a JSON copy of what the server served. Admission
+ * (`scanUnitsForTool`, `mcp-admission/4`) reads every field of it, not only the name, description and input schema,
+ * before the row is stored, and only a tool admission and definition pinning let through is stored. A definition
+ * that does not survive JSON is not kept: the stored manifest then falls back to the columns.
  */
 export function storedToolDefinition(tool: Tool): Record<string, unknown> | null {
   try {
