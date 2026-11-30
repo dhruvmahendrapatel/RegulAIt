@@ -160,12 +160,12 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
 - **Lane E31 emits through `decisionlog.Emitter` (ADR-0350 §7).** Command, file and package decisions use emitter
   `command-rules` and the action kinds `command`, `file_read`, `file_write` and `package`. No second audit path.
 
-- **Move modelscan and promptfoo onto engine-runner's shared helpers (ADR-0242 L4.4, #874 review).** garak and spikee
-  are done (lane N-ENG1). modelscan and promptfoo each still carry their own job-directory exchange (`jobDirRunId`,
-  staging to live, the cancel poll, release, reconcile) in `src/exchange.ts`. Replace them with
-  `@regulait/engine-runner`'s `JobExchange`, keeping each engine's done-file schema, job files and switches in its
-  package. The shared `release` also removes the run's results directory, which neither copy does today (decide per
-  engine whether its worker or the runner owns that removal).
+- **modelscan and promptfoo self-tests keep their own report shapes (ADR-0242 L4.4 follow-up).** The four older engines
+  now share engine-runner's `JobExchange` (garak and spikee: lane N-ENG1; modelscan and promptfoo: lane N-ENG2, whose
+  runner also owns removing a run's `results/` directory, so that volume must stay read-write). modelscan and promptfoo
+  also reuse `workerEgressSchema` and `workerSelfTestFresh`. Their self-test reports differ from the shared
+  `workerSelfTestSchema` (no `usageDataEnv` or `runnerCredentialVisible`; promptfoo adds a `credential` block), so
+  moving them is a report and image change, not a refactor. Left as they are; decide if it is worth it.
 
 - **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** Browser-extension uploads and endpoint
   hooks reuse `readEmbeddedLabels` and `decideLabels` unchanged; the model-dispatch path and MCP results are gated today
@@ -207,8 +207,8 @@ settings screens (#453).
 
 - **E39 adoption analytics follow-ups (ADR-0358).** (a) The screen for the six `/v1/adoption/*` routes (#453). (b) Once
   ADR-0322's seat connectors (Copilot seats, Cursor members) land, their pulled lines feed `/v1/adoption/seats` with no
-  code change; confirm with a fixture. (c) `imported_cost_lines` and `cost_import_batches` are not under row-level
-  security yet (tracked by ADR-0322's follow-up).
+  code change; confirm with a fixture. (c) Done: `imported_cost_lines` and `cost_import_batches` are under row-level
+  security (ADR-0234 amendment "the cost import tables").
 
 - **Enforce the effective policy at call time (ADR-0357 §4, lane E38 follow-up).** `effectivePolicyAt(db, level, id)`
   (`apps/gateway/src/governance-policy.ts`) gives the effective org → business unit → project → use case policy, but no
@@ -335,7 +335,7 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
 roles. Later: publishing an `ai-use-case-intake` template through the decision-regression gate (refused by the builder
 today); owner questions on a second approver for publish, non-admin draft editing and a dedicated step-up kind.
 
-**E21 — compensation follow-ups (ADR-0340, 2026-11-16).** (1) A compensation undoes only the current round's records: an earlier round's branch or pull request (moved to `effects:history` by a re-open) is not closed or deleted; decide whether a cancel should also close earlier rounds' unmerged pull requests. (2) The template editor (`WorkflowTemplatesPage`) does not offer `compensates`, `delete_branch` or `close_pr` yet (screens are tracked on #453); templates are authored through the API. (3) The PM-tool mirror (pillar 8) shows a compensating instance by its status only (`awaiting_execution`), not as "compensating".
+**E21 — compensation follow-ups (ADR-0340, 2026-11-16).** (1) A compensation undoes only the current round's records: an earlier round's branch or pull request (moved to `effects:history` by a re-open) is not closed or deleted; decide whether a cancel should also close earlier rounds' unmerged pull requests. (2) The template editor (`WorkflowTemplatesPage`) does not offer `compensates`, `delete_branch` or `close_pr` yet (screens are tracked on #453); templates are authored through the API. (3) Done (ADR-0356 amendment of 2026-11-30): a PM-triggered item is told "compensating" once, through the declared `PM_ITEM_MIRROR_MACHINE`.
 
 - **Agent risk score follow-ups (ADR-0339, lane E20).**
   - Once the vendor registry import (PR #855) merges, its import route marks the new agent `imported` (today the agents
@@ -364,14 +364,13 @@ today); owner questions on a second approver for publish, non-admin draft editin
   - source and licence verification for open-weight models (E006.2).
 
 **ADR-0234 PM batch follow-ups (lane L6, #828 code re-review, 2026-11-15).** The PM tables are under forced
-row-level security (`rls_pm_tables`). One follow-up remains open; the `pmSyncRoute` scope is done (ADR-0234
-amendment of 2026-11-29: each handler steps only its PM statements).
+row-level security (`rls_pm_tables`). Both follow-ups are closed.
 
-- **The `reencrypt` CLI** (`data-key-reencrypt.ts`) walks the `pm_connections.*_ciphertext` columns with no RLS
-  scope. Like the existing `users.totp_secret_ciphertext` case, this is safe only on a superuser or owner login. On
-  a non-superuser login it would silently skip the PM secrets.
-  - Fix: run its pass under the `migration` reason (or a dedicated key-rotation reason).
-  - Fix: make it fail loudly when a table it must rewrite reads as empty.
+- ~~**The `reencrypt` CLI** walks the PM secret columns with no RLS scope.~~ **CLOSED 2026-11-29 (lane N-REENC,
+  ADR-0063 amendment).** Every walk transaction runs under the `migration` reason. The walk refuses (exit 1) when an
+  RLS-protected table it must rewrite reads as empty while the statistics say it holds rows, and again after the
+  batches if rows remain that it never saw. Its audit rows record the reason, the login and any refusal.
+- ~~**`pmSyncRoute` scope.**~~ **CLOSED 2026-11-29 (ADR-0234 amendment):** each handler steps only its PM statements.
 
 **S3 follow-ups (ADR-0324, 2026-11-15, lane E9).** (1) The operator (ADR-0304) verifies `keyring.json` (roots,
 threshold, revocations) instead of trusting every `.pub` in the directory (`apply-update-bundle.sh` already calls
@@ -386,10 +385,8 @@ relying on it. (4) Owner: run the ceremony (runbook parts 2-5) and publish the r
   CUR 2.0 Bedrock spend and OpenAI Codex analytics (slice 4); Google Vertex/Gemini billing export if time allows;
   Claude Code per-user attribution (needs an attribution-only design: its API-billed cost is already in the cost
   report); moving Anthropic to the Analytics API once it leaves beta; the settings screen (#453); live-tenant tests with
-  the owner's test keys (lane E11). From the #861 review: row-level security on
-  `imported_cost_lines` and `cost_import_batches` (the ADR-0069 import surface; the four vendor-usage tables are under
-  RLS already); a per-vendor rate limit with in-run backoff on 429 (today a 429 fails the run and the next pass resumes
-  from `pulled_through`); the §5 vendor-against-metered variance report.
+  the owner's test keys (lane E11). From the #861 review: a per-vendor rate limit with in-run backoff on 429 (today a
+  429 fails the run and the next pass resumes from `pulled_through`); the §5 vendor-against-metered variance report.
 
 **G5 — cloud coding agents as governed workers (ADR-0320, 2026-11-15, lane E5).** (1) Slice 2: tables
 (`cloud_worker_providers`, `cloud_worker_grants`, `cloud_worker_credentials`, `cloud_worker_dispatches`), the
@@ -530,9 +527,8 @@ activates (a golden-expected change, so its own reviewed PR).
 **P19 follow-ups from Lane L3, first PR ([ADR-0230 amendment](../decisions/0230-sap-business-agents-over-mcp.md)).**
 Open: identity release, subject-token
 retention and confirm-by-fresh-step-up (need slice A0); the screen for the three `system-class` routes (#453); a create
-and edit path for `rate_limits.write_only` in the rule API (today only the SAP seeding writes it); a tool-kind
-dimension for the policy-replay counter, so a simulated write-only limit counts writes only (it over-counts today). The screen for the four `sap*` org settings (owner decision 2026-11-15; API only today, #453), and a screen for the read allow-list (API only).
-Built by lane N-SAP (ADR-0230 amendment of 2026-11-29, the `sap_business_read_tools` migration): the cross-check of an SAP `replayed: true` result against the stored key's claim before it is charged 0 (code review #882); the admin-confirmed read allow-list per SAP business server, bound to the confirmed definition (review #798); and the hint on an unmarked server whose name, URL or tools look like SAP business tools (security review #798).
+and edit path for `rate_limits.write_only` in the rule API (today only the SAP seeding writes it). The screen for the four `sap*` org settings (owner decision 2026-11-15; API only today, #453), and a screen for the read allow-list (API only).
+Built by lane N-SAP (ADR-0230 amendment of 2026-11-29, the `sap_business_read_tools` migration): the cross-check of an SAP `replayed: true` result against the stored key's claim before it is charged 0 (code review #882); the admin-confirmed read allow-list per SAP business server, bound to the confirmed definition (review #798); and the hint on an unmarked server whose name, URL or tools look like SAP business tools (security review #798). Also built (ADR-0230 amendment of 2026-11-30): the tool-kind dimension of the policy-replay counter, so a simulated write-only limit counts writes only.
 
 **P22 and the Helm row: Kubernetes self-install (lane L12, 2026-11-14).** Built ([ADR-0304](../decisions/0304-kubernetes-operator-and-helm-chart.md)).
 `deploy/operator/` is a controller-runtime operator. Its `RegulaitInstallation` CRD rolls out only a version whose signed

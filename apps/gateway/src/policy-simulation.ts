@@ -126,6 +126,7 @@ import {
 import { assembleAbacRequest, loadActiveAbacPolicies } from "./abac.js";
 import { loadComplianceProfileCanaryDivergence } from "./config-versions.js";
 import { governedEvaluate, type ReplayCountQuery } from "./governed-evaluate.js";
+import { writeOnlyCountsSql } from "./sap-tool-kind.js";
 import { settingTransitions } from "./setting-transitions.js";
 import { databaseNow } from "./db-clock.js";
 
@@ -453,7 +454,7 @@ export async function loadAuditLookbackHorizon(db: Db): Promise<Date | null> {
 async function batchedAllowCounts(
   db: Db,
   auditLogIds: readonly string[],
-  spec: { serverId: string | null; toolName: string | null; windowSeconds: number },
+  spec: { serverId: string | null; toolName: string | null; windowSeconds: number; writeOnly?: boolean },
   bounds: { deadline?: RunDeadline; chunkSize?: number | undefined } = {},
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
@@ -475,6 +476,7 @@ async function batchedAllowCounts(
           AND (a.detail ->> ${AUDIT_ADVISORY_KEY}) IS DISTINCT FROM 'true'
           ${spec.serverId ? sql`AND a.server_id = ${spec.serverId}` : sql`AND a.server_id IS NOT NULL`}
           ${spec.toolName ? sql`AND a.tool_name = ${spec.toolName}` : sql``}
+          ${spec.writeOnly ? sql`AND ${writeOnlyCountsSql(sql`a.server_id`, sql`a.tool_name`)}` : sql``}
       ) AS n
       FROM audit_log r
       WHERE r.id = ANY(${`{${chunk.join(",")}}`}::uuid[])
@@ -710,6 +712,8 @@ export async function runRuleSimulation(
         serverId: string | null;
         toolName: string | null;
         windowSeconds: number;
+        /** ADR-0230 A2: a write-only limit's count is its own shape (write calls only) */
+        writeOnly: boolean;
         /** the highest ceiling any decision that matters compares this count with */
         ceiling: number;
       };
@@ -802,7 +806,7 @@ export async function runRuleSimulation(
                 asOf: row.at,
                 lookbackHorizon,
                 countAllowed: async (q: ReplayCountQuery) => {
-                  const key = `${q.serverId ?? "*"}|${q.toolName ?? "*"}|${q.windowSeconds}`;
+                  const key = `${q.serverId ?? "*"}|${q.toolName ?? "*"}|${q.windowSeconds}|${q.writeOnly ? "w" : "a"}`;
                   const ceiling = ceilingFor(q);
                   let shape = shapes.get(key);
                   if (!shape) {
@@ -811,6 +815,7 @@ export async function runRuleSimulation(
                       serverId: q.serverId,
                       toolName: q.toolName,
                       windowSeconds: q.windowSeconds,
+                      writeOnly: q.writeOnly,
                       ceiling,
                     };
                     shapes.set(key, shape);

@@ -51,11 +51,19 @@ export const RLS_SYSTEM_REASONS = [
   "audit_chain",
   /** chain verification, anchoring and export jobs: audit_log (read) */
   "audit_verify",
-  /** expiry, SLA and routing sweeps that act on every approval: approvals (all), users (read, batch 7a) */
+  /**
+   * expiry, SLA and routing sweeps that act on every approval: approvals (all), users (read, batch 7a). Also the decide
+   * step, whose post-commit governance monitor re-run reads every imported cost line and batch (cost import tables,
+   * read only)
+   */
   "approval_maintenance",
   /** entered only by the SET clause of the 0272 helper functions: users (read) */
   "rls_membership",
-  /** a later migration that touches rows of an RLS table: every slice-1 table */
+  /**
+   * a later migration that touches rows of an RLS table: every slice-1 table. Also the data-key re-encryption CLI
+   * (ADR-0063 amendment, `data-key-reencrypt.ts`), which sets it transaction-locally on its own login around every
+   * batch, count and audit row, because it is a data step over the RLS tables that hold ciphertext.
+   */
   "migration",
   /**
    * batch 2 (0313): entered only by the audit chain writer, for the INSERT of a row that names a user other than
@@ -64,7 +72,8 @@ export const RLS_SYSTEM_REASONS = [
   "audit_subject",
   /**
    * batch 7a: server-side work with no principal and no request (scheduler jobs, boot tasks, the audit anchor and
-   * backup-verify timers, background work): users (read), approvals (all), audit_log (read and append). Never users
+   * backup-verify timers, background work): users (read), approvals (all), audit_log (read and append), the cost
+   * import tables (all: the reconciliation, the vendor-usage pull sweep, the spend pass). Never users
    * writes or auth_mfa_pending, and never entered from a request path (#809 review: a request with a non-user
    * credential runs under `credential_request`).
    */
