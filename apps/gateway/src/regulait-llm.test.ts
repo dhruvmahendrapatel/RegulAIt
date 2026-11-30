@@ -189,7 +189,7 @@ async function setOrg(values: Record<string, unknown>) {
 }
 
 async function audits(ruleId: string) {
-  return db.select().from(auditLog).where(eq(auditLog.ruleId, ruleId));
+  return db.select().from(auditLog).where(eq(auditLog.ruleId, ruleId)).orderBy(auditLog.at, auditLog.seq);
 }
 
 beforeAll(async () => {
@@ -685,7 +685,8 @@ describe("training is not a side channel", () => {
     const denied = await db
       .select()
       .from(auditLog)
-      .where(and(eq(auditLog.objectType, "training_job"), eq(auditLog.userId, rikaId)));
+      .where(and(eq(auditLog.objectType, "training_job"), eq(auditLog.userId, rikaId)))
+      .orderBy(auditLog.at, auditLog.seq);
     expect(denied.length).toBeGreaterThan(0);
     expect(denied.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
     expect(denied.at(-1)!.reason).toMatch(/requires entitlement to that model/);
@@ -1240,7 +1241,8 @@ describe("registering an artifact makes it a governed, dispatchable model", () =
     const rows = await db
       .select()
       .from(usageEvents)
-      .where(and(eq(usageEvents.objectType, "agent"), eq(usageEvents.agentId, servedAgentId)));
+      .where(and(eq(usageEvents.objectType, "agent"), eq(usageEvents.agentId, servedAgentId)))
+      .orderBy(usageEvents.at);
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.at(-1)!.provider).toBe("regulait_llm");
   });

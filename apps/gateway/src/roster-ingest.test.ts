@@ -359,7 +359,7 @@ describe("the ADR-0042 gate on the one retained non-identity column", () => {
     // nothing was written
     const [ben] = await db.select({ costCenter: users.costCenter }).from(users).where(eq(users.id, benId));
     expect(ben!.costCenter).toBeNull();
-    const refused = await db.select().from(auditLog).where(eq(auditLog.ruleId, COST_IMPORT_RULE_IDS.rosterRefused));
+    const refused = await db.select().from(auditLog).where(eq(auditLog.ruleId, COST_IMPORT_RULE_IDS.rosterRefused)).orderBy(auditLog.at, auditLog.seq);
     expect(refused.length).toBeGreaterThan(0);
     expect(refused.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
   });

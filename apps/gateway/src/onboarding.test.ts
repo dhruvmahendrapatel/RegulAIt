@@ -115,10 +115,10 @@ const post = (url: string, payload: unknown, headers = ADMIN) =>
 const get = (url: string, headers = ADMIN) => app.inject({ method: "GET", url, headers });
 
 async function auditRows(ruleId: string) {
-  return db.select().from(auditLog).where(eq(auditLog.ruleId, ruleId));
+  return db.select().from(auditLog).where(eq(auditLog.ruleId, ruleId)).orderBy(auditLog.at, auditLog.seq);
 }
 async function importRows() {
-  return db.select().from(onboardingImports);
+  return db.select().from(onboardingImports).orderBy(onboardingImports.createdAt);
 }
 async function userByEmail(email: string) {
   const [row] = await db.select().from(users).where(eq(users.email, email));

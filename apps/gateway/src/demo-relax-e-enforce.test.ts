@@ -215,7 +215,7 @@ describe("beat E: the audited demo-data relaxation", () => {
     const before = await db.select({ seq: auditLog.seq }).from(auditLog).where(eq(auditLog.ruleId, DEMO_E_RELAX_AUDIT_RULE_ID));
     const r = await applyDemoERelaxation(call, { headers: AUTH });
     expect(r.status, r.lines.join("\n")).toBe("relaxed");
-    const rows = await db.select().from(auditLog).where(eq(auditLog.ruleId, DEMO_E_RELAX_AUDIT_RULE_ID));
+    const rows = await db.select().from(auditLog).where(eq(auditLog.ruleId, DEMO_E_RELAX_AUDIT_RULE_ID)).orderBy(auditLog.at, auditLog.seq);
     expect(rows).toHaveLength(before.length + 1);
     const row = rows.at(-1)!;
     expect(row.effect).toBe(AUDIT_EFFECT.allow);
