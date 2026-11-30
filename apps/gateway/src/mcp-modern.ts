@@ -25,6 +25,10 @@
  * log messages are never relayed here: 2026-07-28 forbids `notifications/message` unless the request set a
  * per-request log level, which this gateway does not offer.
  *
+ * `Mcp-Param-*` headers (slice 3, `mcp-param-headers.ts`) are checked before the SDK sees the request: a
+ * `tools/call` is held to the named tool's stored `x-mcp-header` declarations, any other method may carry none, and a
+ * refusal is `-32020` (HTTP 400) with an `mcp-param-header-refused` audit row, so no governed call runs.
+ *
  * Refusals: an unknown method answers `-32601` with an audit row (`mcp-method-unsupported`); a method the SDK
  * answers `-32601` itself because the revision removed it (`logging/setLevel`, `ping`, `resources/subscribe`, ...)
  * gets the same audit row after the fact; `subscriptions/listen`, which the SDK would serve itself from an
@@ -47,9 +51,10 @@ import {
   type ServerCapabilities as ModernServerCapabilities,
   type Tool as ModernTool,
 } from "@modelcontextprotocol/server";
-import { auditLog, type Db } from "@regulait/db";
+import { and, auditLog, eq, mcpTools, type Db } from "@regulait/db";
 import { MCP_PROTOCOL_METHODS, MCP_PROTOCOL_REFUSED_METHODS } from "@regulait/shared";
 import { recordDecision } from "./metrics.js";
+import { checkParamHeaders, paramHeadersOf, type ParamHeaderRejection } from "./mcp-param-headers.js";
 
 /** the revision this module serves; the SDK's own list decides what it accepts */
 export const MCP_MODERN_REVISION = "2026-07-28";
@@ -159,6 +164,58 @@ async function auditMethodNotServed(ctx: ModernMcpContext, method: string, answe
   return reason;
 }
 
+/** the SDK's `HeaderMismatch` code (2026-07-28); the SDK does not export the constant */
+export const MCP_HEADER_MISMATCH_CODE = -32020;
+export const MCP_PARAM_HEADER_RULE_ID = "mcp-param-header-refused";
+
+/**
+ * The `Mcp-Param-*` check for one 2026-07-28 request (ADR-0311 slice 3). A `tools/call` is held to the named tool's
+ * stored definition (the `mcp_tools` row the 2025-era path and the governed call read), so no upstream is contacted.
+ */
+async function paramHeaderRefusal(req: FastifyRequest, ctx: ModernMcpContext): Promise<ParamHeaderRejection | undefined> {
+  const body = req.body as { method?: unknown; params?: { name?: unknown; arguments?: unknown } } | undefined;
+  const method = body && typeof body === "object" ? body.method : undefined;
+  const headers = paramHeadersOf(req.raw.rawHeaders);
+  let inputSchema: unknown;
+  let args: unknown;
+  if (method === "tools/call") {
+    const name = body?.params?.name;
+    args = body?.params?.arguments;
+    if (typeof name === "string") {
+      const [row] = await ctx.db
+        .select({ inputSchema: mcpTools.inputSchema })
+        .from(mcpTools)
+        .where(and(eq(mcpTools.serverId, ctx.serverId), eq(mcpTools.name, name)))
+        .limit(1);
+      inputSchema = row?.inputSchema;
+    }
+  }
+  return checkParamHeaders({ method, inputSchema, args, headers });
+}
+
+/** one deny row for a refused `Mcp-Param-*` header: the rule and the header name, never a value */
+async function auditParamHeaderRefusal(ctx: ModernMcpContext, method: unknown, toolName: unknown, rejection: ParamHeaderRejection): Promise<void> {
+  await ctx.db.insert(auditLog).values({
+    userId: ctx.userId,
+    serverId: ctx.serverId,
+    ...(method === "tools/call" && typeof toolName === "string" ? { toolName: toolName.slice(0, 200) } : {}),
+    detail: {
+      receiptClass: "decision",
+      phase: "protocol",
+      method: typeof method === "string" ? methodLabel(method) : null,
+      projectId: ctx.projectId,
+      protocolRevision: MCP_MODERN_REVISION,
+      cell: rejection.cell,
+      ...(rejection.header !== undefined ? { header: rejection.header } : {}),
+    },
+    effect: "deny",
+    ruleId: MCP_PARAM_HEADER_RULE_ID,
+    ruleChain: [],
+    reason: rejection.message,
+  });
+  recordDecision({ surface: "mcp_protocol", effect: "deny" });
+}
+
 /** which of our handlers ran for this exchange: none = the SDK answered by itself */
 interface ExchangeState {
   handled: boolean;
@@ -225,6 +282,23 @@ export async function serveModernMcp(req: FastifyRequest, reply: FastifyReply, c
     ctx.closeUpstream();
     const id = typeof body.id === "string" || typeof body.id === "number" ? body.id : null;
     return reply.status(200).send({ jsonrpc: "2.0", id, error: { code: ProtocolErrorCode.MethodNotFound, message: `Method not found: ${reason}` } });
+  }
+  // ADR-0311 slice 3: `Mcp-Param-*` headers, strict and default-deny, before anything is dispatched
+  const paramRejection = await paramHeaderRefusal(req, ctx);
+  if (paramRejection) {
+    const params = (body as { params?: { name?: unknown } } | undefined)?.params;
+    await auditParamHeaderRefusal(ctx, body?.method, params?.name, paramRejection);
+    ctx.closeUpstream();
+    const id = body && (typeof body.id === "string" || typeof body.id === "number") ? body.id : null;
+    return reply.status(400).send({
+      jsonrpc: "2.0",
+      id,
+      error: {
+        code: MCP_HEADER_MISMATCH_CODE,
+        message: `Bad Request: ${paramRejection.message}`,
+        data: { cell: paramRejection.cell, ...(paramRejection.header !== undefined ? { header: paramRejection.header } : {}) },
+      },
+    });
   }
   const abort = new AbortController();
   reply.raw.on("close", () => abort.abort());

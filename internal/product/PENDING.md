@@ -49,7 +49,6 @@ and reports timing and snags in a PR. Item (2b), operator backups to S3, needs n
   - resources, prompts, completions and logging on the new path (the 2025-era path keeps the ADR-0185 G3 surface);
   - subscriptions (`subscriptions/listen` is refused and audited today);
   - `InputRequiredResult`;
-  - `Mcp-Param-*` header validation (the SDK checks it only for its high-level `McpServer`);
   - the upstream client side: speak 2026-07-28 to upstreams that offer it, fall back to 2025-11-25 (d);
   - the governance of MCP Apps `ui://` resources, default-deny (e);
   - dropping 2024-11-05 and 2024-10-07 once telemetry shows no clients use them (f).
