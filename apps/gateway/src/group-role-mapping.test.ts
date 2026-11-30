@@ -104,6 +104,8 @@ interface CodeRecord {
   /** undefined = OMIT the claim entirely (the fail-safe case) */
   groups?: unknown;
   claimName: string;
+  /** further id_token claims (the ADR-0038 overage marker) */
+  extra?: Record<string, unknown>;
 }
 const idp = {
   server: null as Server | null,
@@ -176,6 +178,7 @@ async function startIdp(): Promise<void> {
             // the WHOLE point of the fail-safe test: `undefined` means the key
             // is absent from the id_token, not present-and-empty.
             ...(rec.groups === undefined ? {} : { [rec.claimName]: rec.groups }),
+            ...(rec.extra ?? {}),
           }),
         });
       });
@@ -195,6 +198,7 @@ const oidcLogin = async (
   email: string,
   claimName: string,
   groups: unknown,
+  extra?: Record<string, unknown>,
 ) => {
   const start = await app.inject({ method: "GET", url: `/auth/oidc/${providerId}/start?returnTo=/app` });
   expect(start.statusCode).toBe(302);
@@ -206,6 +210,7 @@ const oidcLogin = async (
     email,
     groups,
     claimName,
+    ...(extra ? { extra } : {}),
   });
   // ADR-0167 (AUTHZ-04): the callback completes only in the browser that
   // started the login, so carry /start's binding cookie like a browser would
@@ -809,6 +814,55 @@ describe("ADR-0038 — OIDC login, and the missing-claim fail-safe end to end", 
     expect(res.statusCode, res.body).toBe(302);
     expect(await holdsRole(u, roleId, "group")).toHaveLength(0); // deprovisioned
     expect(await evaluate(u, "read_ledger")).toBe("deny");
+  });
+
+  // ADR-0038 amendment (groups overage): Entra leaves `groups` out past 200 and sends a marker instead. The marker
+  // is not "no signal". This IdP is not an Entra tenant, so there is no documented source to resolve it from, and
+  // the login fails closed: no group-derived role, an audited reason, direct roles untouched.
+  const OVERAGE = {
+    _claim_names: { groups: "src1" },
+    _claim_sources: { src1: { endpoint: "https://graph.windows.net/t/users/u/getMemberObjects" } },
+  };
+
+  it("an unresolvable groups OVERAGE fails closed: group-derived roles go, direct roles stay", async () => {
+    const email = uniq("oidc.overage");
+    const u = await mkUser(email);
+    const roleId = await mkRoleGrantingTool("grm-oidc-over-" + randomBytes(3).toString("hex"), "read_ledger");
+    const directRole = await mkRoleGrantingTool("grm-oidc-over-direct-" + randomBytes(3).toString("hex"), "read_ledger");
+    const g = grp("OIDC-Overage");
+    await mkMapping("oidc", g, roleId);
+    await oidcLogin(providerId, email, CLAIM, [g]);
+    expect(await holdsRole(u, roleId, "group")).toHaveLength(1);
+    const direct = await app.inject({ method: "POST", headers: AUTH, url: `/v1/users/${u}/roles`, payload: { roleId: directRole } });
+    expect(direct.statusCode, direct.body).toBe(201);
+
+    const res = await oidcLogin(providerId, email, CLAIM, undefined, OVERAGE);
+    expect(res.statusCode, res.body).toBe(302); // the sign-in itself still succeeds
+    expect(await holdsRole(u, roleId, "group")).toHaveLength(0);
+    expect(await holdsRole(u, directRole, "direct")).toHaveLength(1);
+
+    const [refusal] = await db
+      .select().from(auditLog)
+      .where(and(eq(auditLog.ruleId, "oidc-groups-overage-unresolved"), eq(auditLog.objectId, u)))
+      .orderBy(desc(auditLog.at)).limit(1);
+    expect(refusal?.effect).toBe("deny");
+    expect(refusal?.detail).toMatchObject({ signal: "claim_sources", reason: "issuer_not_supported" });
+    const [rec] = await db
+      .select().from(auditLog)
+      .where(and(eq(auditLog.objectType, "group_role_mapping"), eq(auditLog.objectId, u)))
+      .orderBy(desc(auditLog.at)).limit(1);
+    expect(rec?.detail).toMatchObject({ groupsOverage: "claim_sources", overageResolved: false, overageReason: "issuer_not_supported" });
+  });
+
+  it("a PRESENT groups claim beside an overage marker is authoritative (the marker is ignored)", async () => {
+    const email = uniq("oidc.overage.claim");
+    const u = await mkUser(email);
+    const roleId = await mkRoleGrantingTool("grm-oidc-over-claim-" + randomBytes(3).toString("hex"), "read_ledger");
+    const g = grp("OIDC-Overage-Claim");
+    await mkMapping("oidc", g, roleId);
+    const res = await oidcLogin(providerId, email, CLAIM, [g], OVERAGE);
+    expect(res.statusCode, res.body).toBe(302);
+    expect(await holdsRole(u, roleId, "group")).toHaveLength(1);
   });
 
   it("a provider with NO groupsClaim configured never reconciles at all", async () => {

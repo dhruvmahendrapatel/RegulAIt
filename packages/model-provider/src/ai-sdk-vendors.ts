@@ -456,7 +456,7 @@ export class AiSdkVendorProvider implements ModelProvider {
       ...(toolChoice ? { toolChoice } : {}),
       ...(responseFormat ? { responseFormat } : {}),
       // AER-021: one deadline for the whole dispatch, every hop and body read
-      abortSignal: AbortSignal.timeout(modelDispatchTimeout()),
+      abortSignal: req.signal ? AbortSignal.any([req.signal, AbortSignal.timeout(modelDispatchTimeout())]) : AbortSignal.timeout(modelDispatchTimeout()),
     };
 
     const useStream = req.onText !== undefined || maxTokens > STREAM_THRESHOLD_TOKENS;
@@ -466,15 +466,17 @@ export class AiSdkVendorProvider implements ModelProvider {
     let usage: LanguageModelV4Usage | undefined;
     let responseId: string | null;
     let servedModel: string | null;
+    let truncated = false;
 
     if (useStream) {
-      const s = await collectStream(model, options, req.onText, this.kind);
+      const s = await collectStream(model, options, req.onText, this.kind, req.signal);
       text = s.text;
       calls = toolCallsOf(s.content);
       finish = s.finishUnified;
       usage = s.usage;
       responseId = s.responseId;
       servedModel = servedModelOf(this.kind, s.rawChunks);
+      truncated = s.truncated === true;
     } else {
       let result: Awaited<ReturnType<LanguageModelV4["doGenerate"]>>;
       try {
@@ -491,6 +493,18 @@ export class AiSdkVendorProvider implements ModelProvider {
     }
 
     const refusal = mapStop(finish) === "refusal";
+    if (truncated) {
+      // ADR-0352: no tool calls (partial arguments are not a call); usage only if the finish part arrived
+      return {
+        outputText: text,
+        stopReason: "other",
+        refusal: false,
+        truncated: { reason: "consumer_abort" },
+        usage: usageOf(usage),
+        providerMessageId: responseId,
+        servedModel,
+      };
+    }
     return {
       // a refusal's content must never be surfaced as an answer
       outputText: refusal ? "" : text,

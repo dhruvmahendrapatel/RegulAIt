@@ -140,6 +140,53 @@ describe("ADR-0352 incremental stream release", () => {
     expect(out.join("")).toBe(first.slice(0, first.length - STREAM_HOLD_BACK_CHARS));
   });
 
+  it("N-STREAM: a blocked window halts the upstream exactly once, and a clean stream never does", async () => {
+    const halts: string[] = [];
+    const r = new IncrementalStreamReleaser(() => {}, piiScan, undefined, undefined, undefined, undefined, (why) => halts.push(why));
+    for (let i = 0; i < 3000; i += 40) {
+      r.push(i === 1200 ? "the id is 123-45-6789 here and then some more text to pad it out " : "x".repeat(40));
+      await new Promise((res) => setImmediate(res));
+    }
+    await r.settle();
+    expect(r.violation).toBe("pii");
+    expect(halts).toEqual(["violation"]);
+
+    const clean: string[] = [];
+    const ok = new IncrementalStreamReleaser(() => {}, piiScan, undefined, undefined, undefined, undefined, (why) => clean.push(why));
+    for (let i = 0; i < 2000; i += 40) {
+      ok.push("y".repeat(40));
+      await new Promise((res) => setImmediate(res));
+    }
+    await ok.settle();
+    expect(clean).toEqual([]);
+  });
+
+  it("N-STREAM: a scanner failure halts the upstream too (fail closed stops the billing)", async () => {
+    const halts: string[] = [];
+    const boom: WindowScan = async () => {
+      throw new Error("detector down");
+    };
+    const r = new IncrementalStreamReleaser(() => {}, boom, undefined, undefined, undefined, undefined, (why) => halts.push(why));
+    for (let i = 0; i < 1500; i += 40) {
+      r.push("z".repeat(40));
+      await new Promise((res) => setImmediate(res));
+    }
+    await expect(r.settle()).rejects.toThrow("detector down");
+    expect(halts).toEqual(["scan_failure"]);
+  });
+
+  it("N-STREAM: an abort callback that throws cannot break the fail-closed state", async () => {
+    const r = new IncrementalStreamReleaser(() => {}, piiScan, undefined, undefined, undefined, undefined, () => {
+      throw new Error("abort failed");
+    });
+    for (let i = 0; i < 2000; i += 40) {
+      r.push(i === 800 ? "the id is 123-45-6789 here and then some more text to pad it out " : "x".repeat(40));
+      await new Promise((res) => setImmediate(res));
+    }
+    await r.settle();
+    expect(r.violation).toBe("pii");
+  });
+
   it("the scan deadline sits above the longest trained-detector timeout", () => {
     expect(STREAM_SCAN_TIMEOUT_MS).toBeGreaterThan(TRAINED_TIMEOUT_MAX_MS);
   });

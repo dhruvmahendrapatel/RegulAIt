@@ -11,6 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   and,
@@ -34,7 +35,8 @@ import { buildApp } from "./app.js";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
 import { grantStepUpForTest, sessionRequest, stepUpRequest } from "./testing/step-up-grant.js";
 import type { StepUpCheckArgs } from "./step-up.js";
-import { RULE_STEP_AUDIT_RULE_IDS, SCAN_MAX_RUNS } from "./rule-steps.js";
+import { RULE_STEP_AUDIT_RULE_IDS, RULE_STEP_SCAN_FAILED, SCAN_MAX_RUNS, runScan } from "./rule-steps.js";
+import { backgroundWorkInFlight, drainBackgroundWork } from "./background-work.js";
 import { pruneRuleStepSuggestions } from "./rule-step-retention.js";
 import { induceStepRule, type StepRun } from "@regulait/optimizer-kernel";
 import { induceStepRuleOffThread } from "@regulait/optimizer-kernel/offload";
@@ -66,6 +68,16 @@ const SOURCES = ["email", "portal", "phone"] as const;
 const queueFor = (sev: string, src: string) => (sev === "critical" || (sev === "high" && src === "phone") ? "on-call" : sev === "low" ? "backlog" : "triage");
 
 const auditRows = (ruleId: string) => db.select().from(auditLog).where(eq(auditLog.ruleId, ruleId)).orderBy(desc(auditLog.at));
+/** review #862: the scan answers 202 with its audit id and runs after the response; wait for it and read its row */
+const scanAndWait = async () => {
+  const r = await app.inject({ method: "POST", url: "/v1/rule-steps/scan", headers: KEY });
+  expect(r.statusCode, r.body).toBe(202);
+  const { auditId } = r.json() as { auditId: string };
+  await drainBackgroundWork(db);
+  const [row] = await db.select().from(auditLog).where(eq(auditLog.id, auditId));
+  expect(row, "the scan's audit row").toBeDefined();
+  return { response: r, audit: row!, detail: row!.detail as Record<string, unknown> & { outcome: string } };
+};
 
 beforeAll(async () => {
   db = createDb(DATABASE_URL);
@@ -153,13 +165,13 @@ describe("ADR-0327 rule-like AI step detection", () => {
   });
 
   it("finds the rule-like step, ignores the free-text step and skips unusable runs", async () => {
-    const r = await app.inject({ method: "POST", url: "/v1/rule-steps/scan", headers: KEY });
-    expect(r.statusCode, r.body).toBe(200);
-    const mine = r.json().steps.filter((s: { agentId: string }) => s.agentId === agentId);
+    const { response, audit, detail } = await scanAndWait();
+    expect(response.json()).toMatchObject({ status: "accepted", ruleId: RULE_STEP_AUDIT_RULE_IDS.scan });
+    expect(audit).toMatchObject({ ruleId: RULE_STEP_AUDIT_RULE_IDS.scan, effect: "allow" });
+    expect(detail).toMatchObject({ scope: "rule_steps", outcome: "completed" });
+    const mine = (detail.steps as Array<{ agentId: string; stepName: string }>).filter((s) => s.agentId === agentId);
     expect(mine.find((s: { stepName: string }) => s.stepName === TRIAGE)).toMatchObject({ outcome: "rule_like" });
     expect(mine.find((s: { stepName: string }) => s.stepName === SUMMARY)).toMatchObject({ outcome: "not_rule_like", reason: "too_many_output_classes" });
-    const [audit] = await auditRows(RULE_STEP_AUDIT_RULE_IDS.scan);
-    expect(audit?.detail).toMatchObject({ scope: "rule_steps" });
 
     const list = await app.inject({ method: "GET", url: "/v1/rule-steps/suggestions", headers: KEY });
     const s = list.json().items.find((x: { agentId: string }) => x.agentId === agentId);
@@ -170,6 +182,37 @@ describe("ADR-0327 rule-like AI step detection", () => {
     // 302 runs at $0.01 over 30 days; 300 of 302 structured, all covered
     expect(s.savings.windowCostUsd).toBeCloseTo(3.02, 6);
     expect(s.savings.projectedMonthlySavingsUsd).toBeCloseTo(3.0, 6);
+  });
+
+  it("answers 202 before the scan has run (review #862)", async () => {
+    await db.update(ruleStepSettings).set({ lastScanAt: sql`now() - interval '1 hour'` });
+    const r = await app.inject({ method: "POST", url: "/v1/rule-steps/scan", headers: KEY });
+    expect(r.statusCode, r.body).toBe(202);
+    const { auditId } = r.json() as { auditId: string };
+    expect(auditId).toMatch(/^[0-9a-f-]{36}$/);
+    // the response returned while the scan was still in flight: its row does not exist yet
+    expect(backgroundWorkInFlight(db)).toBeGreaterThan(0);
+    await drainBackgroundWork(db);
+    const [row] = await db.select().from(auditLog).where(eq(auditLog.id, auditId));
+    expect(row?.detail).toMatchObject({ scope: "rule_steps", outcome: "completed" });
+  });
+
+  it("a scan that fails records a content-free failure row under its audit id", async () => {
+    const auditId = randomUUID();
+    const leak = "span text that must never reach the audit row";
+    // a handle whose reads fail, writes go through: the failure row is what the console finds
+    const failing = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "select") return () => { throw new Error(leak); };
+        const v = Reflect.get(target, prop, receiver) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    }) as Db;
+    const settings = { enabled: true, minRuns: 200, minAgreement: 0.99, minCoverage: 0.8, minCellSupport: 5, lastScanAt: null };
+    await expect(runScan(failing, settings as never, adminId, auditId)).rejects.toThrow(leak);
+    const [row] = await db.select().from(auditLog).where(eq(auditLog.id, auditId));
+    expect(row).toMatchObject({ ruleId: RULE_STEP_AUDIT_RULE_IDS.scan, detail: { scope: "rule_steps", outcome: "failed", error: RULE_STEP_SCAN_FAILED } });
+    expect(JSON.stringify(row)).not.toContain(leak);
   });
 
   it("spaces scans by the database clock", async () => {
@@ -202,7 +245,7 @@ describe("ADR-0327 rule-like AI step detection", () => {
     expect(audit?.detail).toMatchObject({ suggestionId: row!.id });
     // move the spacing window back and scan again: the suggestion refreshes but stays dismissed
     await db.update(ruleStepSettings).set({ lastScanAt: sql`now() - interval '1 hour'` });
-    expect((await app.inject({ method: "POST", url: "/v1/rule-steps/scan", headers: KEY })).statusCode).toBe(200);
+    expect((await scanAndWait()).detail.outcome).toBe("completed");
     const [after] = await db.select().from(ruleStepSuggestions).where(inArray(ruleStepSuggestions.id, [row!.id]));
     expect(after?.status).toBe("dismissed");
     const dismissed = await app.inject({ method: "GET", url: "/v1/rule-steps/suggestions?status=dismissed", headers: KEY });
@@ -292,9 +335,9 @@ describe("ADR-0327 shadow mode (slice 3b)", () => {
   });
   const rescan = async () => {
     await db.update(ruleStepSettings).set({ lastScanAt: sql`now() - interval '1 hour'` });
-    const r = await app.inject({ method: "POST", url: "/v1/rule-steps/scan", headers: KEY });
-    expect(r.statusCode, r.body).toBe(200);
-    return r.json() as { shadows: Array<{ suggestionId: string; runs: number; covered: number; agreed: number }> };
+    const { detail } = await scanAndWait();
+    expect(detail.outcome).toBe("completed");
+    return detail as unknown as { shadows: Array<{ suggestionId: string; runs: number; covered: number; agreed: number }> };
   };
   const latest = async () => {
     const r = await app.inject({ method: "GET", url: "/v1/rule-steps/suggestions?status=shadow", headers: KEY });

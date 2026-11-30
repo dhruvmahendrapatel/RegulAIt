@@ -225,6 +225,13 @@ export default function AppShell(props: { children: ReactNode }) {
       userBtnRef.current?.focus();
       return;
     }
+    // Tab (or Shift+Tab) out closes the menu here, and focus moves on as the browser moves it. The blur handler
+    // below cannot do this alone: when nothing tabbable follows (the page body is still loading), focus leaves the
+    // document, relatedTarget is null and the menu would stay drawn over the page.
+    if (e.key === "Tab") {
+      setMenuOpen(false);
+      return;
+    }
     const items = menuItems();
     const at = items.indexOf(document.activeElement as HTMLElement);
     const next =

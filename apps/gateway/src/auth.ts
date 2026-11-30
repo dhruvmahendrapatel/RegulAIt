@@ -85,6 +85,7 @@ import { deviceLabel } from "./device-label.js";
 import { checkEgress, createGuardedFetch, type EgressDenied } from "./egress-guard.js";
 import { loadEgressAllowList } from "./custom-providers.js";
 import { normalizeAssertedGroups, reconcileGroupRoles } from "./group-roles.js";
+import { detectGroupsOverage, oidcLoginScope, resolveGroupsOverage } from "./oidc-groups-overage.js";
 import { hashToken } from "./token-hash.js";
 import { isVirtualKeyToken, resolveVirtualKey, touchVirtualKey } from "./virtual-keys.js";
 import { resolveEngineCredential } from "./engine-runner-auth.js";
@@ -2254,7 +2255,9 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db, opts: AuthRoute
     });
     const authUrl = oidc.buildAuthorizationUrl(config, {
       redirect_uri: redirectUri,
-      scope: "openid email profile",
+      // ADR-0038 amendment: an Entra provider that maps groups also asks for User.Read, so a groups overage can
+      // be resolved from Microsoft Graph (oidc-groups-overage.ts); every other provider is unchanged
+      scope: oidcLoginScope(provider),
       state,
       nonce,
       code_challenge: codeChallenge,
@@ -2445,6 +2448,8 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db, opts: AuthRoute
     currentUrl.search = qs;
 
     let claims: oidc.IDToken;
+    // held only for a groups-overage lookup below; never stored, logged or audited
+    let accessToken: string | undefined;
     try {
       const tokens = await oidc.authorizationCodeGrant(config, currentUrl, {
         pkceCodeVerifier: login.codeVerifier,
@@ -2455,6 +2460,7 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db, opts: AuthRoute
       const c = tokens.claims();
       if (!c) throw new Error("no id_token claims");
       claims = c;
+      accessToken = typeof tokens.access_token === "string" && tokens.access_token.length > 0 ? tokens.access_token : undefined;
     } catch (err) {
       await auditAuth(db, null, null, "oidc-login-failed", "deny",
         `OIDC token exchange/validation failed for provider '${provider.name}'`,
@@ -2609,15 +2615,35 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db, opts: AuthRoute
     // roles. `normalizeAssertedGroups` returns null for the first case and an
     // array for the second, so the distinction is a type at the boundary rather
     // than a convention.
+    //
+    // ADR-0038 amendment (groups OVERAGE): an absent claim beside an overage marker (`_claim_names` /
+    // `hasgroups`) is NOT "no signal": the IdP asserted membership too large to list. It is resolved from the
+    // documented source (Microsoft Graph, through the guarded fetch); when that fails for any reason the user is
+    // reconciled to ZERO group-derived roles (fail closed) and the reason is audited.
     if (provider.groupsClaim) {
-      const asserted = normalizeAssertedGroups(
-        (claims as Record<string, unknown>)[provider.groupsClaim],
-      );
+      const raw = claims as Record<string, unknown>;
+      let asserted = normalizeAssertedGroups(raw[provider.groupsClaim]);
+      let overage: Record<string, unknown> = {};
+      const signal = asserted === null ? detectGroupsOverage(raw, provider.groupsClaim) : null;
+      if (signal) {
+        const resolved = await resolveGroupsOverage(raw, accessToken, { allowList: await loadEgressAllowList(db) });
+        if (resolved.ok) {
+          asserted = normalizeAssertedGroups(resolved.groups) ?? [];
+          overage = { groupsOverage: signal, overageResolved: true, overageSource: "microsoft-graph" };
+        } else {
+          asserted = [];
+          overage = { groupsOverage: signal, overageResolved: false, overageReason: resolved.reason };
+          await auditAuth(db, null, user.id, "oidc-groups-overage-unresolved", "deny",
+            `OIDC provider '${provider.name}' signalled a groups overage for '${email}' that could not be resolved ` +
+              `(${resolved.reason}: ${resolved.detail}); no group-derived role is granted for this sign-in`,
+            { phase: "oidc-callback", provider: provider.name, providerId: provider.id, sub: subject, signal, reason: resolved.reason });
+        }
+      }
       await reconcileGroupRoles(db, user.id, "oidc", asserted, {
         kind: "oidc-login",
         actor: `oidc provider '${provider.name}'`,
         actorUserId: user.id,
-        detail: { providerId: provider.id, provider: provider.name, groupsClaim: provider.groupsClaim, sub: claims.sub },
+        detail: { providerId: provider.id, provider: provider.name, groupsClaim: provider.groupsClaim, sub: claims.sub, ...overage },
       });
     }
 

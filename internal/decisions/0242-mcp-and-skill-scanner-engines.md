@@ -439,8 +439,11 @@ set by the image and validated, fail closed).
   rename to live, the cancel file, release, reconcile) and the worker self-test's generic part (the report file, its
   maximum age, the runner credential's locations, the common report schema, the isolation failures) live in
   `@regulait/engine-runner` (`src/job-exchange.ts`, `src/worker-selftest.ts`); the admission scan keeps only its done
-  file, task errors, offline switch and remote-analyzer check. garak, spikee, modelscan and promptfoo still carry their
-  own copies and move onto these helpers next (PENDING).
+  file, task errors, offline switch and remote-analyzer check. garak and spikee now use them too (lane N-ENG1: their
+  `ExchangeGarakExecutor`/`ExchangeSpikeeExecutor` wrap `JobExchange`, their `selftest.ts` the shared self-test; each
+  keeps its job and done-file schemas, collect logic and usage-data switches). The runner's `release` now also removes
+  the run's results after they are read; the worker's sweep of results whose job is gone stays as a backstop.
+  modelscan and promptfoo still carry their own copies and move over next (PENDING).
 
 ### L4.5 Publish (§6.3, 2026-11-17)
 

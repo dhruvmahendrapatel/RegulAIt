@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import {
   and,
   approvals,
@@ -401,10 +401,13 @@ async function mirrorApprovalDecisionInScope(
   }
 }
 
-/** wrap a non-admin route's handler in the pm_sync principal step (ADR-0234 PM batch) */
-function pmSyncRoute<R>(path: string, handler: (req: FastifyRequest, reply: FastifyReply) => Promise<R>) {
-  return (req: FastifyRequest, reply: FastifyReply): Promise<R> => asPmSync(path, () => handler(req, reply));
-}
+/**
+ * ADR-0234 PM follow-up: the pm_sync principal step for the PM-table statements of a non-admin route, one statement at
+ * a time. The route's other statements (its run or instance, decisions, users, audit_log, the egress guard) run as the
+ * plain request principal, so row-level security, not only the route's own predicate, still bounds them, and no
+ * `pm_connections` row is visible outside the statements that read one.
+ */
+const pmStatements = (path: string) => <T>(statement: () => T): T => asPmSync(path, statement);
 
 /** ADR-0356: what the webhook route hands a verified, recorded delivery to for its trigger signals (pm-triggers.ts's
  * handlePmTriggers, injected by app.ts so this file does not import it: no import cycle) */
@@ -775,7 +778,8 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
 
   // §2/§3: link every task-graph node to a real work item in the customer's
   // tool. Idempotent — already-linked nodes are skipped, not duplicated.
-  app.post("/v1/runs/:runId/pm-sync", pmSyncRoute("pm.route.run-sync", async (req, reply) => {
+  app.post("/v1/runs/:runId/pm-sync", async (req, reply) => {
+    const pm = pmStatements("pm.route.run-sync");
     const { runId } = runIdParam.parse(req.params);
     const body = pmSyncSchema.parse(req.body);
     const [run] = await db.select().from(orchestrationRuns).where(eq(orchestrationRuns.id, runId));
@@ -785,10 +789,9 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
     }
     if (!req.authCtx.userId) return reply.status(403).send({ error: "bootstrap_cannot_sync" });
     if (!opts.dataKey) return reply.status(503).send({ error: "pm_connections_require_data_key" });
-    const [conn] = await db
-      .select()
-      .from(pmConnections)
-      .where(eq(pmConnections.name, body.connectionName));
+    const [conn] = await pm(() =>
+      db.select().from(pmConnections).where(eq(pmConnections.name, body.connectionName)),
+    );
     if (!conn) return reply.status(404).send({ error: "unknown_connection" });
 
     const graph = run.graph as TaskGraph;
@@ -823,10 +826,12 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
     // in place with a write against the same id (upsert-capable providers —
     // the mock — recreate it, so restart drift heals instead of festering).
     // Unrepairable → orphanedAt set, skipped by all future mirrors, reported.
-    const allLinks = await db
-      .select()
-      .from(pmLinks)
-      .where(and(inArray(pmLinks.objectType, ["run", "run_node"]), eq(pmLinks.objectId, runId)));
+    const allLinks = await pm(() =>
+      db
+        .select()
+        .from(pmLinks)
+        .where(and(inArray(pmLinks.objectType, ["run", "run_node"]), eq(pmLinks.objectId, runId))),
+    );
     const titleFor = (link: (typeof allLinks)[number]) =>
       link.objectType === "run"
         ? `run: ${graph.run}`
@@ -850,7 +855,7 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
           link.externalId,
           resolveTaskFields(mapping, { title: titleFor(link) }),
         );
-        await db.update(pmLinks).set({ lastSyncedAt: new Date() }).where(eq(pmLinks.id, link.id));
+        await pm(() => db.update(pmLinks).set({ lastSyncedAt: new Date() }).where(eq(pmLinks.id, link.id)));
         repaired.push({ nodeId: link.nodeId, externalId: link.externalId });
         await db.insert(auditLog).values({
           userId: req.authCtx.userId,
@@ -864,7 +869,7 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
         });
       } catch (repairErr) {
         if (!(repairErr instanceof PmProviderError)) throw repairErr;
-        await db.update(pmLinks).set({ orphanedAt: new Date() }).where(eq(pmLinks.id, link.id));
+        await pm(() => db.update(pmLinks).set({ orphanedAt: new Date() }).where(eq(pmLinks.id, link.id)));
         orphaned.push({ nodeId: link.nodeId, externalId: link.externalId, error: providerErrorText(repairErr) });
         await db.insert(auditLog).values({
           userId: req.authCtx.userId,
@@ -892,15 +897,17 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
         mapping.task.workItemType,
         resolveTaskFields(mapping, { title: `run: ${graph.run}` }),
       );
-      await db.insert(pmLinks).values({
-        connectionId: conn.id,
-        objectType: "run",
-        objectId: runId,
-        nodeId: null,
-        externalId: ref.id,
-        externalUrl: ref.url,
-        lastSyncedAt: new Date(),
-      });
+      await pm(() =>
+        db.insert(pmLinks).values({
+          connectionId: conn.id,
+          objectType: "run",
+          objectId: runId,
+          nodeId: null,
+          externalId: ref.id,
+          externalUrl: ref.url,
+          lastSyncedAt: new Date(),
+        }),
+      );
     }
 
     const created: Array<{ nodeId: string; externalId: string; externalUrl: string }> = [];
@@ -921,15 +928,17 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
             : {}),
         }),
       );
-      await db.insert(pmLinks).values({
-        connectionId: conn.id,
-        objectType: "run_node",
-        objectId: runId,
-        nodeId: node.id,
-        externalId: ref.id,
-        externalUrl: ref.url,
-        lastSyncedAt: new Date(),
-      });
+      await pm(() =>
+        db.insert(pmLinks).values({
+          connectionId: conn.id,
+          objectType: "run_node",
+          objectId: runId,
+          nodeId: node.id,
+          externalId: ref.id,
+          externalUrl: ref.url,
+          lastSyncedAt: new Date(),
+        }),
+      );
       await db.insert(auditLog).values({
         userId: req.authCtx.userId,
         objectType: "pm_work_item",
@@ -949,11 +958,12 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
       orphaned,
       skipped: [...linked].filter((n): n is string => n !== null),
     });
-  }));
+  });
 
   // §5: link a workflow instance to ONE work item so its sign-offs are
   // visible in the customer's tool without opening RegulAIt.
-  app.post("/v1/workflows/instances/:instanceId/pm-sync", pmSyncRoute("pm.route.instance-sync", async (req, reply) => {
+  app.post("/v1/workflows/instances/:instanceId/pm-sync", async (req, reply) => {
+    const pm = pmStatements("pm.route.instance-sync");
     const { instanceId } = z.object({ instanceId: z.string().uuid() }).parse(req.params);
     const body = pmSyncSchema.parse(req.body);
     const [instance] = await db
@@ -966,10 +976,9 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
     }
     if (!req.authCtx.userId) return reply.status(403).send({ error: "bootstrap_cannot_sync" });
     if (!opts.dataKey) return reply.status(503).send({ error: "pm_connections_require_data_key" });
-    const [conn] = await db
-      .select()
-      .from(pmConnections)
-      .where(eq(pmConnections.name, body.connectionName));
+    const [conn] = await pm(() =>
+      db.select().from(pmConnections).where(eq(pmConnections.name, body.connectionName)),
+    );
     if (!conn) return reply.status(404).send({ error: "unknown_connection" });
 
     const def = instance.definition as WorkflowDefinition;
@@ -1005,18 +1014,20 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
     // VERIFIED, not assumed — alive → verified, missing → repaired in place
     // (upsert), unrepairable → orphaned and skipped by future mirrors.
     // ADR-0107 (F01): connection-blind; see `mirrorNodeStatus`. Oldest wins.
-    const [existing] = await db
-      .select()
-      .from(pmLinks)
-      .where(
-        and(
-          eq(pmLinks.objectType, "workflow_instance"),
-          eq(pmLinks.objectId, instanceId),
-          isNull(pmLinks.nodeId),
-        ),
-      )
-      .orderBy(asc(pmLinks.createdAt), asc(pmLinks.id))
-      .limit(1);
+    const [existing] = await pm(() =>
+      db
+        .select()
+        .from(pmLinks)
+        .where(
+          and(
+            eq(pmLinks.objectType, "workflow_instance"),
+            eq(pmLinks.objectId, instanceId),
+            isNull(pmLinks.nodeId),
+          ),
+        )
+        .orderBy(asc(pmLinks.createdAt), asc(pmLinks.id))
+        .limit(1),
+    );
     if (existing) {
       const base = { created: false, externalId: existing.externalId, externalUrl: existing.externalUrl };
       if (existing.orphanedAt) {
@@ -1034,7 +1045,7 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
           existing.externalId,
           resolveTaskFields(mapping, { title }),
         );
-        await db.update(pmLinks).set({ lastSyncedAt: new Date() }).where(eq(pmLinks.id, existing.id));
+        await pm(() => db.update(pmLinks).set({ lastSyncedAt: new Date() }).where(eq(pmLinks.id, existing.id)));
         await db.insert(auditLog).values({
           userId: req.authCtx.userId,
           objectType: "pm_work_item",
@@ -1048,7 +1059,7 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
         return reply.status(200).send({ ...base, repaired: true });
       } catch (repairErr) {
         if (!(repairErr instanceof PmProviderError)) throw repairErr;
-        await db.update(pmLinks).set({ orphanedAt: new Date() }).where(eq(pmLinks.id, existing.id));
+        await pm(() => db.update(pmLinks).set({ orphanedAt: new Date() }).where(eq(pmLinks.id, existing.id)));
         await db.insert(auditLog).values({
           userId: req.authCtx.userId,
           objectType: "pm_work_item",
@@ -1068,15 +1079,17 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
       mapping.task.workItemType,
       resolveTaskFields(mapping, { title }),
     );
-    await db.insert(pmLinks).values({
-      connectionId: conn.id,
-      objectType: "workflow_instance",
-      objectId: instanceId,
-      nodeId: null,
-      externalId: ref.id,
-      externalUrl: ref.url,
-      lastSyncedAt: new Date(),
-    });
+    await pm(() =>
+      db.insert(pmLinks).values({
+        connectionId: conn.id,
+        objectType: "workflow_instance",
+        objectId: instanceId,
+        nodeId: null,
+        externalId: ref.id,
+        externalUrl: ref.url,
+        lastSyncedAt: new Date(),
+      }),
+    );
     await db.insert(auditLog).values({
       userId: req.authCtx.userId,
       objectType: "pm_work_item",
@@ -1090,7 +1103,7 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
     return reply
       .status(201)
       .send({ created: true, externalId: ref.id, externalUrl: ref.url });
-  }));
+  });
 
   // ADR-0010 inbound processing for ONE normalized event — unchanged
   // semantics: every event lands in the append-only pm_sync_events log;
@@ -1435,7 +1448,8 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
   // §4: first-class decision records. Recorded locally ALWAYS; mirrored to
   // the PM tool as a linked work item of the mapped Decision-like type, or a
   // tagged comment on the parent item when no type is mapped — never dropped.
-  app.post("/v1/decisions", pmSyncRoute("pm.route.decision-create", async (req, reply) => {
+  app.post("/v1/decisions", async (req, reply) => {
+    const pm = pmStatements("pm.route.decision-create");
     const body = createDecisionSchema.parse(req.body);
     const userId = req.authCtx.userId;
     if (!userId) return reply.status(403).send({ error: "bootstrap_cannot_decide" });
@@ -1490,24 +1504,25 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
     // §4 mirror — best-effort, surfaced, never blocking the local record.
     let pmMirror: { ok: boolean; action?: string; externalId?: string; error?: string } | null = null;
     // ADR-0107 (F01): connection-blind; see `mirrorNodeStatus`. Oldest wins.
-    const [parentLink] = await db
-      .select()
-      .from(pmLinks)
-      .where(
-        and(
-          eq(pmLinks.objectType, body.objectType === "run" ? "run" : "workflow_instance"),
-          eq(pmLinks.objectId, body.objectId),
-          isNull(pmLinks.nodeId),
-          isNull(pmLinks.orphanedAt),
-        ),
-      )
-      .orderBy(asc(pmLinks.createdAt), asc(pmLinks.id))
-      .limit(1);
-    if (parentLink && opts.dataKey) {
-      const [conn] = await db
+    const [parentLink] = await pm(() =>
+      db
         .select()
-        .from(pmConnections)
-        .where(eq(pmConnections.id, parentLink.connectionId));
+        .from(pmLinks)
+        .where(
+          and(
+            eq(pmLinks.objectType, body.objectType === "run" ? "run" : "workflow_instance"),
+            eq(pmLinks.objectId, body.objectId),
+            isNull(pmLinks.nodeId),
+            isNull(pmLinks.orphanedAt),
+          ),
+        )
+        .orderBy(asc(pmLinks.createdAt), asc(pmLinks.id))
+        .limit(1),
+    );
+    if (parentLink && opts.dataKey) {
+      const [conn] = await pm(() =>
+        db.select().from(pmConnections).where(eq(pmConnections.id, parentLink.connectionId)),
+      );
       if (conn) {
         try {
           const provider = await providerFor(db, conn, opts.dataKey, {
@@ -1523,15 +1538,17 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
           });
           if (action.kind === "work_item") {
             const ref = await provider.createWorkItem(conn.project, action.type, action.fields);
-            await db.insert(pmLinks).values({
-              connectionId: conn.id,
-              objectType: "decision",
-              objectId: row!.id,
-              nodeId: null,
-              externalId: ref.id,
-              externalUrl: ref.url,
-              lastSyncedAt: new Date(),
-            });
+            await pm(() =>
+              db.insert(pmLinks).values({
+                connectionId: conn.id,
+                objectType: "decision",
+                objectId: row!.id,
+                nodeId: null,
+                externalId: ref.id,
+                externalUrl: ref.url,
+                lastSyncedAt: new Date(),
+              }),
+            );
             // §6 traceability: the parent item points at the decision record
             await provider.addComment(
               conn.project,
@@ -1564,9 +1581,10 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
       }
     }
     return reply.status(201).send({ ...row, ...(pmMirror ? { pmMirror } : {}) });
-  }));
+  });
 
-  app.get("/v1/decisions", pmSyncRoute("pm.route.decision-list", async (req, reply) => {
+  app.get("/v1/decisions", async (req, reply) => {
+    const pm = pmStatements("pm.route.decision-list");
     const q = z
       .object({ objectType: z.enum(["run", "workflow_instance"]), objectId: z.string().uuid() })
       .parse(req.query);
@@ -1610,18 +1628,20 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
             .where(inArray(users.id, makerIds))
         : [],
       rows.length
-        ? db
-            .select()
-            .from(pmLinks)
-            .where(
-              and(
-                eq(pmLinks.objectType, "decision"),
-                inArray(
-                  pmLinks.objectId,
-                  rows.map((r) => r.id),
+        ? pm(() =>
+            db
+              .select()
+              .from(pmLinks)
+              .where(
+                and(
+                  eq(pmLinks.objectType, "decision"),
+                  inArray(
+                    pmLinks.objectId,
+                    rows.map((r) => r.id),
+                  ),
                 ),
               ),
-            )
+          )
         : [],
     ]);
     const nameOf = new Map(makerRows.map((u) => [u.id, u.displayName || u.email]));
@@ -1638,7 +1658,7 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
         };
       }),
     };
-  }));
+  });
 
   // §3 read-through: RegulAIt stores only the linkage. live=true resolves the
   // PM-authoritative fields (priority/description/…) from the tool right now —
@@ -1647,7 +1667,8 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
   // item) or instanceId (the workflow instance's single item). Each link
   // carries its connection's NAME so a caller can drive the matching
   // pm-sync endpoint without the admin-only connections list.
-  app.get("/v1/pm/links", pmSyncRoute("pm.route.links", async (req, reply) => {
+  app.get("/v1/pm/links", async (req, reply) => {
+    const pm = pmStatements("pm.route.links");
     const q = z
       .object({
         runId: z.string().uuid().optional(),
@@ -1671,10 +1692,13 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
         return reply.status(404).send({ error: "unavailable" });
       }
       runState = run.state as RunState;
-      rawLinks = await db
-        .select()
-        .from(pmLinks)
-        .where(and(inArray(pmLinks.objectType, ["run", "run_node"]), eq(pmLinks.objectId, q.runId)));
+      const runId = q.runId;
+      rawLinks = await pm(() =>
+        db
+          .select()
+          .from(pmLinks)
+          .where(and(inArray(pmLinks.objectType, ["run", "run_node"]), eq(pmLinks.objectId, runId))),
+      );
     } else {
       const [instance] = await db
         .select()
@@ -1688,16 +1712,16 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
       ) {
         return reply.status(404).send({ error: "unavailable" });
       }
-      rawLinks = await db
-        .select()
-        .from(pmLinks)
-        .where(
-          and(eq(pmLinks.objectType, "workflow_instance"), eq(pmLinks.objectId, q.instanceId!)),
-        );
+      rawLinks = await pm(() =>
+        db
+          .select()
+          .from(pmLinks)
+          .where(and(eq(pmLinks.objectType, "workflow_instance"), eq(pmLinks.objectId, q.instanceId!))),
+      );
     }
     const connIds = [...new Set(rawLinks.map((l) => l.connectionId))];
     const connRows = connIds.length
-      ? await db.select().from(pmConnections).where(inArray(pmConnections.id, connIds))
+      ? await pm(() => db.select().from(pmConnections).where(inArray(pmConnections.id, connIds)))
       : [];
     const connById = new Map(connRows.map((c) => [c.id, c]));
     // ADR-0010: drift annotation (run nodes only — status ownership is
@@ -1738,7 +1762,7 @@ export function registerPmRoutes(app: FastifyInstance, db: Db, opts: { dataKey?:
       }),
     );
     return { links: live };
-  }));
+  });
 }
 
 // ===========================================================================

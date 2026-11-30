@@ -250,4 +250,46 @@ A detector that judges the whole text (a classifier score, or a finding longer t
 end after earlier pieces were released. The client then receives the explicit error event and must discard what it
 showed; the spend is billed and the decision audited. This is why `buffer` stays the default. Redaction (ADR-0137's
 `redact` mode) is still not enabled: on a block the stream stops; it is not rewritten in flight. The provider call is
-not cancelled on a window block (its tokens are billed, as with any bill-and-withhold).
+cancelled on a window block from the N-STREAM amendment below; before it, the call ran to the end and its tokens were billed.
+
+## Amendment — N-STREAM: a block aborts the upstream provider call (2026-11-29)
+
+### What changed
+
+- **One cancel handle, end to end.** `ModelDispatchRequest.signal` is an `AbortSignal`. The dispatch core creates one
+  `AbortController` per incremental stream and passes its signal to the provider. `IncrementalStreamReleaser` takes an
+  `onHalt` callback and calls it once, the moment a window blocks (`violation`) or a window scan fails or times out
+  (`scan_failure`). The callback throws nothing into the scan chain, and the fail-closed state is set before it runs.
+- **Every streaming adapter honours it.** Anthropic (`messages.stream` with `{ signal }`), OpenAI chat and Responses
+  (`create(..., { signal })`), the shared AI SDK collector used by Bedrock, Vertex, Mistral, Cohere and Qwen, Google, and
+  the mock. The signal reaches the HTTP request, so the upstream body is cancelled and the provider stops generating.
+  The AI SDK paths compose it with the existing dispatch deadline (`AbortSignal.any`), so the AER-021 timeout still holds.
+- **Truncation is a result, not an error.** An adapter whose caller aborted returns what arrived with
+  `truncated: { reason: "consumer_abort" }`. Tool calls and thinking are dropped (partial arguments are not a call).
+  An abort that the caller did not request is still a dispatch failure, as before. Non-streaming calls cannot be cut
+  mid-flight and are unchanged.
+- **Cost attribution records the cut, and never invents a figure.** `usage` is only what the provider had reported at
+  the abort: Anthropic's `message_start` input count and running output count, OpenAI and Gemini only if a usage chunk
+  had arrived (else zero). The usage row is priced from those measured counts as usual, and its `detail` carries
+  `streamTruncated: { reason, by, outputChars, usageBasis: "provider_reported_at_abort" }` (`by` is
+  `stream_inspection_pii`, `stream_inspection_guardrail` or `stream_inspection_scan_failure`), so a reader knows the
+  figure is a lower bound. No migration: `detail` is the existing jsonb.
+- **The client sees no difference.** The stream still ends with the explicit error event of slice 3; the held-back tail
+  is never released, and the final authoritative scan and audit rows are unchanged.
+
+### Measured
+
+`zz-adr0352-stream-inspection.test.ts`, mock provider: an answer with the test SSN about 600 characters in is cut at
+the block, recording under 1,500 of its roughly 3,100 characters and under 60% of the output tokens of the same answer
+left to finish.
+
+### Residual, stated plainly
+
+- Providers that report usage only in their final event (OpenAI chat, Responses, Gemini) report zero on an abort, so
+  the recorded spend there is below what the provider bills for the tokens already generated. It is a lower bound, marked
+  as such, and not estimated (an estimate would be an invented figure). Anthropic reports input tokens up front, so its
+  row is closer.
+- The cut happens after the window scan answers, so a few more deltas can arrive between the block and the socket
+  closing; none is released.
+- Open source first: `AbortController`/`AbortSignal.any` are platform APIs and each vendor SDK already accepts a signal,
+  so no dependency or hand-written transport was added.

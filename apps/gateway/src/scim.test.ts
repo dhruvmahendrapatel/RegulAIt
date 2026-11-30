@@ -688,6 +688,8 @@ describe("G0-2 — Entra's default mapping: name.givenName, name.familyName and 
   it("the default PATCH WITHOUT the flag (one path per op, capitalised verbs) is applied", async () => {
     const email = uniq("entra.noflag");
     const { id } = await provision(email);
+    // Entra's sample value, made unique per run: users.scim_external_id is a unique key
+    const externalId = `Eqpj-${randomBytes(4).toString("hex")}`;
     const res = await scimPatch(`/scim/v2/Users/${id}`, {
       schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
       Operations: [
@@ -696,13 +698,13 @@ describe("G0-2 — Entra's default mapping: name.givenName, name.familyName and 
         { op: "Replace", path: "name.givenName", value: "Gtfd" },
         { op: "Replace", path: "name.familyName", value: "Pkqf" },
         { op: "Add", path: "title", value: "Engineer" },
-        { op: "Replace", path: "externalId", value: "Eqpj" },
+        { op: "Replace", path: "externalId", value: externalId },
       ],
     });
     expect(res.statusCode, res.body).toBe(200);
     const row = await dbRow(id);
     expect([row.displayName, row.givenName, row.familyName, row.jobTitle, row.scimExternalId])
-      .toEqual(["Pvlo", "Gtfd", "Pkqf", "Engineer", "Eqpj"]);
+      .toEqual(["Pvlo", "Gtfd", "Pkqf", "Engineer", externalId]);
     // one update, one audit row naming every changed column
     const audits = await auditRows("scim-user-updated", id);
     expect(audits).toHaveLength(1);

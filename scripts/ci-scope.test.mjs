@@ -267,6 +267,7 @@ describe("the workflows wire the scope fail-closed", () => {
     const rule = jobs["build-and-test"].steps.at(-1).run;
     expect(rule).toContain('.scope.result == "success"');
     expect(rule).toContain('(."build-and-test-base" | ok($o.base))');
+    expect(rule).toContain('(."gateway-build" | ok($o.code))'); // ADR-0368: the shards' one build
     expect(rule).toContain('(."gateway-tests" | ok($o.code))');
     expect(rule).toContain('(."gateway-coverage" | ok($o.gateway))');
     expect(jobs["build-and-test-base"].if).toBe("needs.scope.outputs.base == 'true'");
@@ -288,7 +289,8 @@ describe("the workflows wire the scope fail-closed", () => {
   it("the aggregates refuse a scope output that is neither 'true' nor 'false', so an empty one never allows a skip", () => {
     const parts = (gateway, coverage) => JSON.stringify({
       scope: { result: "success", outputs: { code: "true", base: "true", gateway } },
-      "build-and-test-base": { result: "success" }, "gateway-tests": { result: "success" }, "gateway-coverage": { result: coverage },
+      "build-and-test-base": { result: "success" }, "gateway-build": { result: "success" }, "gateway-tests": { result: "success" },
+      "gateway-coverage": { result: coverage },
     });
     const rule = workflow("ci.yml").jobs["build-and-test"].steps.at(-1).run;
     const filter = /jq -e '([\s\S]*?)' > \/dev\/null/.exec(rule)[1];

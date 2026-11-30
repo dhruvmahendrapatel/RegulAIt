@@ -46,7 +46,7 @@ import a from "../admin.module.css";
 import v from "../../views.module.css";
 import { api as stepUpApi, withStepUp } from "../../../stepup/stepUp";
 
-type CapKind = "agent" | "connector" | "mcp_tool" | "mcp_server";
+type CapKind = "agent" | "connector" | "mcp_tool" | "mcp_server" | "a2a_agent";
 type MintKind = "agent" | "connector" | "tool" | "server";
 
 interface Selector {
@@ -93,6 +93,8 @@ const KIND_LABELS: Record<CapKind, string> = {
   connector: "connector",
   mcp_tool: "MCP tool",
   mcp_server: "MCP server",
+  // ADR-0219 amendment (2026-11-29): a remote agent reached over A2A; any grant on it (whole agent or one skill) holds it
+  a2a_agent: "remote agent (A2A)",
 };
 
 const statusTone = (s: OverrideRow["status"]): Tone =>
@@ -157,6 +159,7 @@ const PATTERN_TYPES: Record<CapKind, Array<{ value: SelectorType; label: string 
   ],
   mcp_tool: [{ value: "concrete", label: "concrete object" }],
   mcp_server: [{ value: "concrete", label: "concrete object" }],
+  a2a_agent: [{ value: "concrete", label: "concrete object" }],
 };
 const PATTERN_VALUES: Record<Exclude<SelectorType, "concrete">, string[]> = {
   lifecycle_status: ["active", "deprecated", "retired"],
@@ -173,10 +176,17 @@ function SelectorFields(props: {
   agents: Opt[];
   connectors: Opt[];
   servers: Opt[];
+  remoteAgents: Opt[];
 }) {
   const { state } = props;
   const objectOpts =
-    state.kind === "agent" ? props.agents : state.kind === "connector" ? props.connectors : props.servers;
+    state.kind === "agent"
+      ? props.agents
+      : state.kind === "connector"
+        ? props.connectors
+        : state.kind === "a2a_agent"
+          ? props.remoteAgents
+          : props.servers;
   return (
     <>
       <Field label={`Side ${props.side} kind`}>
@@ -259,6 +269,11 @@ export default function SodRulesPage() {
   const agentsQ = useAgents();
   const connectorsQ = useConnectors();
   const serversQ = useServers();
+  // the remote agents an a2a_agent side can name (the same list the A2A admin page reads)
+  const remoteAgentsQ = useQuery({
+    queryKey: ["admin", "a2a-agents"],
+    queryFn: () => api.get<{ enabled: boolean; agents: Array<{ id: string; name: string }> }>("/v1/a2a/agents"),
+  });
 
   const rules = useQuery({
     queryKey: ["admin", "sod", "rules"],
@@ -298,6 +313,7 @@ export default function SodRulesPage() {
   const aOpts = agentOpts(agentsQ.data?.agents);
   const cOpts = connectorOpts(connectorsQ.data?.connectors);
   const sOpts = serverOpts(serversQ.data?.servers);
+  const rOpts: Opt[] = (remoteAgentsQ.data?.agents ?? []).map((r) => ({ v: r.id, l: r.name }));
 
   const sidePayload = (s: SideState) =>
     s.selectorType === "concrete"
@@ -331,7 +347,7 @@ export default function SodRulesPage() {
     <>
       <PageHeader
         title="SoD rules"
-        info={<p>Toxic capability combinations — sets of 2..8 gateway capabilities (agents, connectors, MCP tools/servers — concrete objects or enumerable patterns by agent lifecycle status, provider kind, or connector mode) no single identity may hold together in full. Enforced where grants are minted: a grant, role grant or role assignment that would complete the whole set is refused by name; any subset short of it is allowed. Creating a rule never revokes anybody — existing violators are listed here and resolved through certification campaigns or revocation. A refused mint can be escalated to the one approvals queue for an arm's-length override.</p>}
+        info={<p>Toxic capability combinations — sets of 2..8 gateway capabilities (agents, connectors, MCP tools/servers, remote A2A agents — concrete objects or enumerable patterns by agent lifecycle status, provider kind, or connector mode) no single identity may hold together in full. Enforced where grants are minted: a grant, role grant or role assignment that would complete the whole set is refused by name; any subset short of it is allowed. Creating a rule never revokes anybody — existing violators are listed here and resolved through certification campaigns or revocation. A refused mint can be escalated to the one approvals queue for an arm's-length override.</p>}
       />
       <div className={v.stack}>
         {/* ---------------- create ---------------- */}
@@ -380,6 +396,7 @@ export default function SodRulesPage() {
                   agents={aOpts}
                   connectors={cOpts}
                   servers={sOpts}
+                  remoteAgents={rOpts}
                 />
               </div>
             ))}

@@ -204,10 +204,24 @@ export interface ModelDispatchRequest {
    * block's signature when the provider emits it. Only fires on adapters that
    * implement `thinking`. */
   onThinking?: (delta: { thinking?: string; signature?: string }) => void;
+  /** ADR-0352 (N-STREAM): the caller's cancel handle. When it aborts, a STREAMING dispatch stops reading, the
+   * upstream HTTP request is cancelled (so the provider stops generating and billing), and the adapter returns what
+   * it had with `truncated` set instead of throwing. Non-streaming calls cannot be cut mid-flight; the signal still
+   * cancels the request, which then rejects as an ordinary dispatch failure. */
+  signal?: AbortSignal;
+}
+
+/** ADR-0352 (N-STREAM): why a result is shorter than the provider would have produced. */
+export interface ModelDispatchTruncation {
+  reason: "consumer_abort";
 }
 
 export interface ModelDispatchResult {
   outputText: string;
+  /** set when the caller's `signal` cut the stream: `outputText` is only what arrived, tool calls and thinking are
+   * dropped (partial arguments are not a call), and `usage` is only what the provider had reported by then, so the
+   * spend is a lower bound, never an estimate. */
+  truncated?: ModelDispatchTruncation;
   /** normalized: end_turn | max_tokens | refusal | tool_use | other. tool_use
    * means the model paused to call the tools in `toolCalls`. */
   stopReason: "end_turn" | "max_tokens" | "refusal" | "tool_use" | "other";
@@ -368,10 +382,17 @@ export class AnthropicProvider implements ModelProvider {
       req.onThinking !== undefined ||
       params.max_tokens > STREAM_THRESHOLD_TOKENS;
     let msg: Anthropic.Message;
+    let snapshot: (() => Anthropic.Message | undefined) | undefined;
+    let streamedText = "";
     try {
       if (useStream) {
-        const stream = this.client.messages.stream(params);
-        if (req.onText) stream.on("text", (delta) => req.onText!(delta));
+        // the signal reaches the SDK's own fetch, so an abort closes the upstream socket
+        const stream = this.client.messages.stream(params, req.signal ? { signal: req.signal } : undefined);
+        snapshot = () => stream.currentMessage;
+        stream.on("text", (delta) => {
+          streamedText += delta;
+          req.onText?.(delta);
+        });
         if (req.onThinking) {
           stream.on("thinking", (delta) => req.onThinking!({ thinking: delta }));
           stream.on("signature", (signature) => req.onThinking!({ signature }));
@@ -381,6 +402,23 @@ export class AnthropicProvider implements ModelProvider {
         msg = await this.client.messages.create(params);
       }
     } catch (err) {
+      if (req.signal?.aborted && snapshot) {
+        const snap = snapshot();
+        return {
+          outputText: streamedText,
+          stopReason: "other",
+          refusal: false,
+          truncated: { reason: "consumer_abort" },
+          // only what message_start / the last delta reported; never estimated
+          usage: {
+            inputTokens: snap?.usage.input_tokens ?? 0,
+            outputTokens: snap?.usage.output_tokens ?? 0,
+            ...cacheUsage(snap?.usage.cache_read_input_tokens, snap?.usage.cache_creation_input_tokens),
+          },
+          providerMessageId: snap?.id ?? null,
+          servedModel: reportedModel(snap?.model),
+        };
+      }
       if (err instanceof Anthropic.APIError) {
         throw new ModelProviderError(
           `anthropic dispatch failed: ${err.message}`,
@@ -698,7 +736,7 @@ async function dispatchChatCompletions(
           ...formatParam,
           stream: true,
           stream_options: { include_usage: true },
-        });
+        }, req.signal ? { signal: req.signal } : undefined);
         let text = "";
         let refusalText = "";
         let finishReason: string | null = null;
@@ -708,6 +746,8 @@ async function dispatchChatCompletions(
         let usageSource: unknown;
         // tool_calls arrive fragmented across deltas, keyed by index
         const toolAcc = new Map<number, { id: string; name: string; args: string }>();
+        let truncated: boolean;
+        try {
         for await (const chunk of stream) {
           id = id ?? chunk.id ?? null;
           servedModel = servedModel ?? reportedModel(chunk.model);
@@ -734,6 +774,23 @@ async function dispatchChatCompletions(
               ...openAiChatModality(chunk.usage),
             };
           }
+        }
+        } catch (err) {
+          // ADR-0352: the caller cut the stream; the SDK closed the socket. Anything else is a real failure.
+          if (!req.signal?.aborted) throw err;
+        }
+        // the SDK's iterator ends QUIETLY on an abort, so the signal, not an exception, is the truth
+        truncated = req.signal?.aborted === true && finishReason === null;
+        if (truncated) {
+          return {
+            outputText: text,
+            stopReason: "other",
+            refusal: false,
+            truncated: { reason: "consumer_abort" },
+            usage,
+            providerMessageId: id,
+            servedModel,
+          };
         }
         const refusal = mapOpenAiStop(finishReason) === "refusal" || refusalText.length > 0;
         const toolCalls = [...toolAcc.values()].map((t) => ({
@@ -999,11 +1056,17 @@ async function dispatchResponses(
   };
   try {
     if (req.onText !== undefined || maxTokens > STREAM_THRESHOLD_TOKENS) {
-      const stream = await client.responses.create({ ...params, stream: true });
+      const stream = await client.responses.create({ ...params, stream: true }, req.signal ? { signal: req.signal } : undefined);
       let final: OpenAI.Responses.Response | null = null;
+      let streamedText = "";
+      let responseId: string | null = null;
+      try {
       for await (const event of stream) {
         if (event.type === "response.output_text.delta") {
+          streamedText += event.delta;
           req.onText?.(event.delta);
+        } else if (event.type === "response.created") {
+          responseId = event.response.id ?? null;
         } else if (
           event.type === "response.completed" ||
           event.type === "response.incomplete" ||
@@ -1013,6 +1076,22 @@ async function dispatchResponses(
           // normalizing that keeps streaming and non-streaming byte-identical
           final = event.response;
         }
+      }
+      } catch (err) {
+        // ADR-0352: the caller cut the stream; the SDK closed the socket. Anything else is a real failure.
+        if (!req.signal?.aborted) throw err;
+      }
+      // the SDK's iterator ends QUIETLY on an abort, so the signal, not an exception, is the truth
+      if (req.signal?.aborted && !final) {
+        return {
+          outputText: streamedText,
+          stopReason: "other",
+          refusal: false,
+          truncated: { reason: "consumer_abort" },
+          usage: { inputTokens: 0, outputTokens: 0 },
+          providerMessageId: responseId,
+          servedModel: null,
+        };
       }
       if (!final) {
         throw new ModelProviderError(
@@ -1975,20 +2054,36 @@ export class MockModelProvider implements ModelProvider {
     // ADR-0352 slice 3 affordance: a LONG streamed answer, for incremental output inspection.
     // `<<emit-long>>` streams about 3,000 characters of clean prose; `<<emit-long-ssn>>` streams the
     // same and then the invalid test SSN near the end. Never real PII.
-    if (lastUser.includes("<<emit-long>>") || lastUser.includes("<<emit-long-ssn>>")) {
+    // `<<emit-long-ssn-early>>` puts the test SSN about 600 characters in, so a block leaves most of the answer
+    // ungenerated: the case that shows an aborted upstream call saving tokens (ADR-0352, N-STREAM).
+    if (lastUser.includes("<<emit-long>>") || lastUser.includes("<<emit-long-ssn>>") || lastUser.includes("<<emit-long-ssn-early>>")) {
       const filler = Array.from({ length: 60 }, (_, i) => `Sentence ${i + 1} of a long, harmless answer. `).join("");
-      const outputText = lastUser.includes("<<emit-long-ssn>>")
-        ? `${filler}The flagged identifier is 123-45-6789. ${filler.slice(0, 200)}`
-        : filler;
+      const outputText = lastUser.includes("<<emit-long-ssn-early>>")
+        ? `${filler.slice(0, 600)}The flagged identifier is 123-45-6789. ${filler}`
+        : lastUser.includes("<<emit-long-ssn>>")
+          ? `${filler}The flagged identifier is 123-45-6789. ${filler.slice(0, 200)}`
+          : filler;
+      // ADR-0352 (N-STREAM): like a real provider, yield between pieces so a consumer's async scan can run, stop
+      // generating the moment the caller's signal aborts, and report only what was generated by then.
+      let sent = outputText;
       if (req.onText) {
         const chunkSize = 40;
-        for (let i = 0; i < outputText.length; i += chunkSize) req.onText(outputText.slice(i, i + chunkSize));
+        sent = "";
+        for (let i = 0; i < outputText.length; i += chunkSize) {
+          if (req.signal?.aborted) break;
+          const piece = outputText.slice(i, i + chunkSize);
+          sent += piece;
+          req.onText(piece);
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
       }
+      const cut = req.signal?.aborted === true && sent.length < outputText.length;
       return {
-        outputText,
-        stopReason: "end_turn",
+        outputText: sent,
+        stopReason: cut ? "other" : "end_turn",
         refusal: false,
-        usage: { inputTokens: mockTokens(historyText), outputTokens: mockTokens(outputText) },
+        ...(cut ? { truncated: { reason: "consumer_abort" as const } } : {}),
+        usage: { inputTokens: mockTokens(historyText), outputTokens: mockTokens(sent) },
         providerMessageId: `mock-msg-${seq}`,
       };
     }
