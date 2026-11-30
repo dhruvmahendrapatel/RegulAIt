@@ -186,7 +186,7 @@ describe("ADR-0251 slice 4: ABAC v5 on the governed core", () => {
         base: allow,
         canQueue: true,
       });
-      expect(read.effect).toBe("allow");
+      expect(read.effect).toBe(AUDIT_EFFECT.allow);
     } finally {
       await dropPolicy(id);
     }
