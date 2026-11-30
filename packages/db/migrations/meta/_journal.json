@@ -2318,6 +2318,237 @@
       "when": 1785346000000,
       "tag": "0411_ai_saas_monitoring",
       "breakpoints": true
+    },
+    {
+      "idx": 412,
+      "version": "7",
+      "when": 1785347000000,
+      "tag": "0412_agent_detection_suppressions",
+      "breakpoints": true
+    },
+    {
+      "idx": 413,
+      "version": "7",
+      "when": 1785348000000,
+      "tag": "0413_ai_saas_remediation",
+      "breakpoints": true
+    },
+    {
+      "idx": 414,
+      "version": "7",
+      "when": 1785349000000,
+      "tag": "0414_cmdb_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 415,
+      "version": "7",
+      "when": 1785350000000,
+      "tag": "0415_content_extract_engine",
+      "breakpoints": true
+    },
+    {
+      "idx": 416,
+      "version": "7",
+      "when": 1785351000000,
+      "tag": "0416_content_inspection_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 417,
+      "version": "7",
+      "when": 1785352000000,
+      "tag": "0417_detection_feed",
+      "breakpoints": true
+    },
+    {
+      "idx": 418,
+      "version": "7",
+      "when": 1785353000000,
+      "tag": "0418_endpoint_credential_fingerprints",
+      "breakpoints": true
+    },
+    {
+      "idx": 419,
+      "version": "7",
+      "when": 1785354000000,
+      "tag": "0419_endpoint_edr_integration",
+      "breakpoints": true
+    },
+    {
+      "idx": 420,
+      "version": "7",
+      "when": 1785355000000,
+      "tag": "0420_endpoint_fleet_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 421,
+      "version": "7",
+      "when": 1785356000000,
+      "tag": "0421_endpoint_update_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 422,
+      "version": "7",
+      "when": 1785357000000,
+      "tag": "0422_fairlearn_engine",
+      "breakpoints": true
+    },
+    {
+      "idx": 423,
+      "version": "7",
+      "when": 1785358000000,
+      "tag": "0423_fairness_evaluation_engine_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 424,
+      "version": "7",
+      "when": 1785359000000,
+      "tag": "0424_fairness_gate_risk_tiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 425,
+      "version": "7",
+      "when": 1785360000000,
+      "tag": "0425_model_rate_reservations",
+      "breakpoints": true
+    },
+    {
+      "idx": 426,
+      "version": "7",
+      "when": 1785361000000,
+      "tag": "0426_openapi_tool_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 427,
+      "version": "7",
+      "when": 1785362000000,
+      "tag": "0427_pm_audit_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 428,
+      "version": "7",
+      "when": 1785363000000,
+      "tag": "0428_pm_work_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 429,
+      "version": "7",
+      "when": 1785364000000,
+      "tag": "0429_pm_write_backs",
+      "breakpoints": true
+    },
+    {
+      "idx": 430,
+      "version": "7",
+      "when": 1785365000000,
+      "tag": "0430_pm_write_backs_compensating",
+      "breakpoints": true
+    },
+    {
+      "idx": 431,
+      "version": "7",
+      "when": 1785366000000,
+      "tag": "0431_rls_cost_import_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 432,
+      "version": "7",
+      "when": 1785367000000,
+      "tag": "0432_routing_classifier",
+      "breakpoints": true
+    },
+    {
+      "idx": 433,
+      "version": "7",
+      "when": 1785368000000,
+      "tag": "0433_sap_business_read_tools",
+      "breakpoints": true
+    },
+    {
+      "idx": 434,
+      "version": "7",
+      "when": 1785369000000,
+      "tag": "0434_semantic_cache_similarity",
+      "breakpoints": true
+    },
+    {
+      "idx": 435,
+      "version": "7",
+      "when": 1785370000000,
+      "tag": "0435_shared_context_graph_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 436,
+      "version": "7",
+      "when": 1785371000000,
+      "tag": "0436_sod_a2a_agent_selector",
+      "breakpoints": true
+    },
+    {
+      "idx": 437,
+      "version": "7",
+      "when": 1785372000000,
+      "tag": "0437_stream_output_inspection",
+      "breakpoints": true
+    },
+    {
+      "idx": 438,
+      "version": "7",
+      "when": 1785373000000,
+      "tag": "0438_vendor_agent_control_credentials",
+      "breakpoints": true
+    },
+    {
+      "idx": 439,
+      "version": "7",
+      "when": 1785374000000,
+      "tag": "0439_vendor_control_delegated_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 440,
+      "version": "7",
+      "when": 1785375000000,
+      "tag": "0440_workflow_instance_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 441,
+      "version": "7",
+      "when": 1785376000000,
+      "tag": "0441_workflow_schedules",
+      "breakpoints": true
+    },
+    {
+      "idx": 442,
+      "version": "7",
+      "when": 1785377000000,
+      "tag": "0442_workflow_start_conflict",
+      "breakpoints": true
+    },
+    {
+      "idx": 443,
+      "version": "7",
+      "when": 1785378000000,
+      "tag": "0443_workflow_template_canary_pinning",
+      "breakpoints": true
+    },
+    {
+      "idx": 444,
+      "version": "7",
+      "when": 1785379000000,
+      "tag": "0444_workflow_template_fragments",
+      "breakpoints": true
     }
   ]
 }
