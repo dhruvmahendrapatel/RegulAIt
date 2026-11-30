@@ -1,4 +1,4 @@
-<!-- fold: state -->
+<!-- fold: state-recap -->
 
 **E15 — detection suppressions and dry run (2026-11-21, ADR-0333 §5b).** Per-rule, per-group suppressions with an expiry
 (created behind a `settings_relax` step-up bound to their terms; suppressed matches still counted in audit rows), and a
