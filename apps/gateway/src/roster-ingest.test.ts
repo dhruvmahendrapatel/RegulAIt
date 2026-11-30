@@ -15,8 +15,9 @@
  *     LOUDLY — every involved row named, both emails, no alias written. Same
  *     for one person given two cost centres. An email naming no RegulAIt user
  *     is refused per-row; a roster never invents a person.
- *  3. A SILENT DRY RUN. `dry_run` writes nothing — asserted against the
- *     tables, not the response.
+ *  3. A SILENT DRY RUN. `dry_run` changes no alias, cost centre or cost line —
+ *     asserted against the tables, not the response — and records only its
+ *     own planned audit row (CXR-CST-008: the copy says exactly that).
  *  4. A PII HOLE, IN EITHER DIRECTION. The identity columns (account, email)
  *     are join keys and exempt BY CONSTRUCTION — a roster full of emails scans
  *     `clean`. The one retained non-identity field (cost centre) goes through
@@ -42,6 +43,7 @@ import {
   users,
   vendorAccountAliases,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { COST_IMPORT_RULE_IDS } from "./cost-import.js";
 
@@ -199,7 +201,7 @@ describe("POST /v1/cost-imports/roster (dry_run)", () => {
 
     const planned = await db.select().from(auditLog).where(eq(auditLog.ruleId, COST_IMPORT_RULE_IDS.rosterPlanned));
     expect(planned.length).toBe(1);
-    expect(planned[0]!.reason).toMatch(/Nothing was written/);
+    expect(planned[0]!.reason).toMatch(/No alias or cost centre was changed; this audit row is the only record\./);
   });
 });
 
@@ -359,7 +361,7 @@ describe("the ADR-0042 gate on the one retained non-identity column", () => {
     expect(ben!.costCenter).toBeNull();
     const refused = await db.select().from(auditLog).where(eq(auditLog.ruleId, COST_IMPORT_RULE_IDS.rosterRefused));
     expect(refused.length).toBeGreaterThan(0);
-    expect(refused.at(-1)!.effect).toBe("deny");
+    expect(refused.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("the SAME roster passes when the PII is only in the identity columns — the exemption is real", async () => {

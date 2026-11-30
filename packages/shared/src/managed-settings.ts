@@ -201,6 +201,18 @@ export const MANAGED_VENDOR_CONFIG_PATHS: Readonly<Record<ManagedSettingsVendor,
   cursor: [".cursor/mcp.json"],
 };
 
+/**
+ * Project-scoped MCP config files: they live in a repository, not under the home directory, so a home-relative
+ * `config_path` row can never match them (N-CATALOG, #1332 review). The endpoint pack cannot read them; only the repo
+ * scanner can. A vendor that relies on one is at best `partial`, never `collected`.
+ */
+export const MANAGED_VENDOR_REPO_SCOPED_PATHS: Readonly<Record<ManagedSettingsVendor, readonly string[]>> = {
+  "claude-code": [".mcp.json"],
+  "github-copilot": [".vscode/mcp.json"],
+  "openai-codex": [],
+  cursor: [],
+};
+
 /** The managed vendor whose MCP config this collection-root-relative path is, or null (drift does not apply). */
 export function managedVendorOfConfigPath(configPath: string): ManagedSettingsVendor | null {
   const p = configPath.replace(/\\/g, "/");
@@ -237,15 +249,24 @@ export type ManagedVendorCoverageStatus = "collected" | "partial" | "not_collect
  */
 export function managedVendorCoverage(
   enabledConfigPaths: readonly string[],
-): Array<{ vendor: ManagedSettingsVendor; status: ManagedVendorCoverageStatus; collectedPaths: string[]; missingPaths: string[] }> {
+): Array<{
+  vendor: ManagedSettingsVendor;
+  status: ManagedVendorCoverageStatus;
+  collectedPaths: string[];
+  missingPaths: string[];
+  /** project-scoped files the endpoint pack cannot read (repo scanner only); they cap the status at `partial` */
+  repoScopedPaths: string[];
+}> {
   const values = enabledConfigPaths.map((v) => v.replace(/\\/g, "/"));
   return MANAGED_SETTINGS_VENDORS.map((vendor) => {
     const collectedPaths: string[] = [];
     const missingPaths: string[] = [];
-    for (const s of MANAGED_VENDOR_CONFIG_PATHS[vendor]) {
+    const repoScopedPaths = [...MANAGED_VENDOR_REPO_SCOPED_PATHS[vendor]];
+    for (const s of MANAGED_VENDOR_CONFIG_PATHS[vendor].filter((x) => !repoScopedPaths.includes(x))) {
       (values.some((v) => v === s || v.endsWith(`/${s}`)) ? collectedPaths : missingPaths).push(s);
     }
-    const status: ManagedVendorCoverageStatus = missingPaths.length === 0 ? "collected" : collectedPaths.length === 0 ? "not_collected" : "partial";
-    return { vendor, status, collectedPaths, missingPaths };
+    const status: ManagedVendorCoverageStatus =
+      missingPaths.length === 0 ? (repoScopedPaths.length === 0 ? "collected" : "partial") : collectedPaths.length === 0 ? "not_collected" : "partial";
+    return { vendor, status, collectedPaths, missingPaths, repoScopedPaths };
   });
 }

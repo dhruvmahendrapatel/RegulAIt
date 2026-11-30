@@ -83,6 +83,7 @@ import {
   workflowTemplates,
   type Db,
   type TraceSpanRow,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildSpanTree, flattenSpanTree, buildOtlpPayload, otlpSpanId, otlpTraceId } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -493,7 +494,7 @@ describe("a governance DENY is a PRESENT span with its reason", () => {
     expect(policy!.auditLogId).toBeTruthy();
     const [audited] = await db.select().from(auditLog).where(eq(auditLog.id, policy!.auditLogId!));
     expect(audited).toBeTruthy();
-    expect(audited!.effect).toBe("deny");
+    expect(audited!.effect).toBe(AUDIT_EFFECT.deny);
     expect(policy!.statusReason).toBe(audited!.reason);
 
     // AND NOTHING WAS BILLED. A refusal that produced a ledger row is a
@@ -719,7 +720,7 @@ describe("reading a trace is default-deny", () => {
       .from(auditLog)
       .where(and(eq(auditLog.userId, borisId), eq(auditLog.ruleId, "trace-read")));
     expect(refusals.length).toBeGreaterThan(0);
-    expect(refusals[0]!.effect).toBe("deny");
+    expect(refusals[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("refuses — rather than silently narrowing — a non-admin listing somebody else's traces", async () => {

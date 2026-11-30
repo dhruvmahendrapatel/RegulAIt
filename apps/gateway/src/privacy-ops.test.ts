@@ -19,6 +19,7 @@ import {
   sql,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -120,7 +121,7 @@ describe("the processing limit at dispatch", () => {
     const rows = await db.select().from(auditLog).where(and(eq(auditLog.userId, userId), eq(auditLog.ruleId, PRIVACY_RULE_IDS.dispatchRefused)));
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) {
-      expect(r.effect).toBe("deny");
+      expect(r.effect).toBe(AUDIT_EFFECT.deny);
       expect(JSON.stringify(r.detail) + r.reason).not.toContain(SUBJECT.toLowerCase().split("@")[0]);
     }
   });

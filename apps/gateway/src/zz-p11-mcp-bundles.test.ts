@@ -38,6 +38,7 @@ import {
   teamMembers,
   teams,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { BUNDLE_DANGEROUS_RULE_ID, visibleTools, type ToolRef } from "@regulait/policy-kernel";
 import { loadEntitlements } from "./entitlements.js";
@@ -168,7 +169,7 @@ describe("MCP bundles: the org setting", () => {
     const r = await mkBundle("p11-off", [item(READ)]);
     expect(r.statusCode, r.body).toBe(409);
     expect(r.json()).toMatchObject({ error: "mcp_bundles_disabled" });
-    expect((await lastAudit(MCP_BUNDLE_RULE_IDS.disabled))?.effect).toBe("deny");
+    expect((await lastAudit(MCP_BUNDLE_RULE_IDS.disabled))?.effect).toBe(AUDIT_EFFECT.deny);
     expect((await req("GET", "/v1/mcp-bundles")).json().enabled).toBe(false);
   });
 
@@ -200,7 +201,7 @@ describe("MCP bundles: admin CRUD", () => {
     expect(r.statusCode, r.body).toBe(201);
     bundleId = r.json().id;
     expect(r.json()).toMatchObject({ currentVersion: 1 });
-    expect((await lastAudit(MCP_BUNDLE_RULE_IDS.created, bundleId))?.effect).toBe("allow");
+    expect((await lastAudit(MCP_BUNDLE_RULE_IDS.created, bundleId))?.effect).toBe(AUDIT_EFFECT.allow);
     const got = (await req("GET", `/v1/mcp-bundles/${bundleId}`)).json();
     expect(got.items.map((i: { toolName: string }) => i.toolName).sort()).toEqual([READ.name, WRITE.name].sort());
     expect((await mkBundle("p11-kit", [])).statusCode).toBe(409);
@@ -209,7 +210,7 @@ describe("MCP bundles: admin CRUD", () => {
 
 describe("MCP bundles: enforcement is bounded by each person's own entitlement", () => {
   it("before any grant the bundle gives nobody anything", async () => {
-    expect((await decide(direct, READ)).effect).toBe("deny");
+    expect((await decide(direct, READ)).effect).toBe(AUDIT_EFFECT.deny);
     expect(await visible(direct)).toEqual([]);
   });
 
@@ -217,14 +218,14 @@ describe("MCP bundles: enforcement is bounded by each person's own entitlement",
     const g = await req("POST", `/v1/mcp-bundles/${bundleId}/grants`, { userId: direct, maxTier: "write" });
     expect(g.statusCode, g.body).toBe(201);
     directGrantId = g.json().id;
-    expect((await lastAudit(MCP_BUNDLE_RULE_IDS.granted, bundleId))?.effect).toBe("allow");
+    expect((await lastAudit(MCP_BUNDLE_RULE_IDS.granted, bundleId))?.effect).toBe(AUDIT_EFFECT.allow);
     const d = await decide(direct, READ);
-    expect(d.effect).toBe("allow");
+    expect(d.effect).toBe(AUDIT_EFFECT.allow);
     expect(d.ruleChain.some((t) => t.rule === "bundle-tool-allow-list" && t.outcome === "allow")).toBe(true);
-    expect((await decide(direct, WRITE)).effect).toBe("allow");
-    expect((await decide(direct, OUTSIDE)).effect).toBe("deny");
+    expect((await decide(direct, WRITE)).effect).toBe(AUDIT_EFFECT.allow);
+    expect((await decide(direct, OUTSIDE)).effect).toBe(AUDIT_EFFECT.deny);
     expect(await visible(direct)).toEqual([READ.name, WRITE.name].sort());
-    expect((await decide(outsider, READ)).effect).toBe("deny");
+    expect((await decide(outsider, READ)).effect).toBe(AUDIT_EFFECT.deny);
     expect((await req("POST", `/v1/mcp-bundles/${bundleId}/grants`, { userId: direct })).statusCode).toBe(409);
   });
 
@@ -232,10 +233,10 @@ describe("MCP bundles: enforcement is bounded by each person's own entitlement",
     const [rev] = await db.insert(revocations).values({ userId: direct, serverId, toolName: WRITE.name }).returning({ id: revocations.id });
     try {
       const d = await decide(direct, WRITE);
-      expect(d.effect).toBe("deny");
+      expect(d.effect).toBe(AUDIT_EFFECT.deny);
       expect(d.ruleChain.find((t) => t.rule === "bundle-tool-allow-list")?.outcome).toBe("revoked");
       expect(await visible(direct)).toEqual([READ.name]);
-      expect((await decide(direct, READ)).effect).toBe("allow");
+      expect((await decide(direct, READ)).effect).toBe(AUDIT_EFFECT.allow);
     } finally {
       await db.delete(revocations).where(eq(revocations.id, rev!.id));
     }
@@ -244,9 +245,9 @@ describe("MCP bundles: enforcement is bounded by each person's own entitlement",
   it("a role grant reaches the role's holders and a team grant reaches the team's members, and nobody else", async () => {
     expect((await req("POST", `/v1/mcp-bundles/${bundleId}/grants`, { roleId })).statusCode).toBe(201);
     expect((await req("POST", `/v1/mcp-bundles/${bundleId}/grants`, { teamId })).statusCode).toBe(201);
-    expect((await decide(viaRole, READ)).effect).toBe("allow");
-    expect((await decide(viaTeam, READ)).effect).toBe("allow");
-    expect((await decide(outsider, READ)).effect).toBe("deny");
+    expect((await decide(viaRole, READ)).effect).toBe(AUDIT_EFFECT.allow);
+    expect((await decide(viaTeam, READ)).effect).toBe(AUDIT_EFFECT.allow);
+    expect((await decide(outsider, READ)).effect).toBe(AUDIT_EFFECT.deny);
     expect((await req("POST", `/v1/mcp-bundles/${bundleId}/grants`, { userId: direct, teamId })).statusCode).toBe(400);
   });
 
@@ -262,9 +263,9 @@ describe("MCP bundles: versions are governed", () => {
     expect(r.statusCode, r.body).toBe(200);
     expect(r.json()).toMatchObject({ currentVersion: 2, added: [], removed: [item(WRITE)] });
     expect((await lastAudit(MCP_BUNDLE_RULE_IDS.versioned, bundleId))?.detail).toMatchObject({ fromVersion: 1, version: 2 });
-    expect((await decide(direct, WRITE)).effect).toBe("deny");
-    expect((await decide(viaTeam, WRITE)).effect).toBe("deny");
-    expect((await decide(viaTeam, READ)).effect).toBe("allow");
+    expect((await decide(direct, WRITE)).effect).toBe(AUDIT_EFFECT.deny);
+    expect((await decide(viaTeam, WRITE)).effect).toBe(AUDIT_EFFECT.deny);
+    expect((await decide(viaTeam, READ)).effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("a stale expectedVersion is refused", async () => {
@@ -277,10 +278,10 @@ describe("MCP bundles: versions are governed", () => {
     const asked = await req("PUT", `/v1/mcp-bundles/${bundleId}/items`, { expectedVersion: 2, items: [item(READ), item(OUTSIDE)] }, adminKey);
     expect(asked.statusCode, asked.body).toBe(403);
     expect(asked.json()).toMatchObject({ error: "step_up_required", actionKind: "settings_relax" });
-    expect((await decide(viaRole, OUTSIDE)).effect).toBe("deny");
+    expect((await decide(viaRole, OUTSIDE)).effect).toBe(AUDIT_EFFECT.deny);
     const ok = await req("PUT", `/v1/mcp-bundles/${bundleId}/items`, { expectedVersion: 2, items: [item(READ), item(OUTSIDE)] });
     expect(ok.statusCode, ok.body).toBe(200);
-    expect((await decide(viaRole, OUTSIDE)).effect).toBe("allow");
+    expect((await decide(viaRole, OUTSIDE)).effect).toBe(AUDIT_EFFECT.allow);
     const old = (await req("GET", `/v1/mcp-bundles/${bundleId}/versions/1`)).json();
     expect(old.items.map((i: { toolName: string }) => i.toolName).sort()).toEqual([READ.name, WRITE.name].sort());
   });
@@ -296,28 +297,28 @@ describe("MCP bundles: revocation", () => {
     const r = await req("DELETE", `/v1/mcp-bundles/${bundleId}/grants/${directGrantId}`);
     expect(r.statusCode, r.body).toBe(204);
     expect((await lastAudit(MCP_BUNDLE_RULE_IDS.grantRemoved, bundleId))?.detail).toMatchObject({ subjectKind: "user", subjectId: direct });
-    expect((await decide(direct, READ)).effect).toBe("deny");
+    expect((await decide(direct, READ)).effect).toBe(AUDIT_EFFECT.deny);
     expect((await req("DELETE", `/v1/mcp-bundles/${bundleId}/grants/${directGrantId}`)).statusCode).toBe(404);
   });
 
   it("switching the feature off makes every bundle confer nothing", async () => {
     await setEnabled(false);
     try {
-      expect((await decide(viaTeam, READ)).effect).toBe("deny");
+      expect((await decide(viaTeam, READ)).effect).toBe(AUDIT_EFFECT.deny);
       expect(await visible(viaTeam)).toEqual([]);
     } finally {
       await setEnabled(true);
     }
-    expect((await decide(viaTeam, READ)).effect).toBe("allow");
+    expect((await decide(viaTeam, READ)).effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("archiving the bundle revokes it for every holder; an archived bundle cannot be granted or changed", async () => {
     const r = await req("DELETE", `/v1/mcp-bundles/${bundleId}`);
     expect(r.statusCode, r.body).toBe(200);
     expect(r.json().archivedAt).not.toBeNull();
-    expect((await lastAudit(MCP_BUNDLE_RULE_IDS.archived, bundleId))?.effect).toBe("allow");
-    expect((await decide(viaTeam, READ)).effect).toBe("deny");
-    expect((await decide(viaRole, READ)).effect).toBe("deny");
+    expect((await lastAudit(MCP_BUNDLE_RULE_IDS.archived, bundleId))?.effect).toBe(AUDIT_EFFECT.allow);
+    expect((await decide(viaTeam, READ)).effect).toBe(AUDIT_EFFECT.deny);
+    expect((await decide(viaRole, READ)).effect).toBe(AUDIT_EFFECT.deny);
     expect((await req("POST", `/v1/mcp-bundles/${bundleId}/grants`, { userId: direct })).statusCode).toBe(409);
     expect((await req("PUT", `/v1/mcp-bundles/${bundleId}/items`, { expectedVersion: 3, items: [] })).statusCode).toBe(409);
   });
@@ -336,8 +337,8 @@ describe("MCP bundles: scope tiers (read < write < dangerous)", () => {
     expect(g.statusCode, g.body).toBe(201);
     expect(g.json().maxTier).toBe("read");
     grantId = g.json().id;
-    expect((await decide(tiered, READ)).effect).toBe("allow");
-    expect((await decide(tiered, WRITE)).effect).toBe("deny");
+    expect((await decide(tiered, READ)).effect).toBe(AUDIT_EFFECT.allow);
+    expect((await decide(tiered, WRITE)).effect).toBe(AUDIT_EFFECT.deny);
     expect(await visible(tiered)).toEqual([READ.name]);
   });
 
@@ -352,7 +353,7 @@ describe("MCP bundles: scope tiers (read < write < dangerous)", () => {
     const g = await req("POST", `/v1/mcp-bundles/${tiersId}/grants`, { userId: tiered, maxTier: "write" });
     expect(g.statusCode, g.body).toBe(201);
     grantId = g.json().id;
-    expect((await decide(tiered, WRITE)).effect).toBe("deny");
+    expect((await decide(tiered, WRITE)).effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("a dangerous-tier grant needs the bundle to name an approver, and every call then pauses for them", async () => {
@@ -367,7 +368,7 @@ describe("MCP bundles: scope tiers (read < write < dangerous)", () => {
     const g = await req("POST", `/v1/mcp-bundles/${tiersId}/grants`, { userId: tiered, maxTier: "dangerous" });
     expect(g.statusCode, g.body).toBe(201);
     const d = await decide(tiered, WRITE);
-    expect(d.effect).toBe("require_approval");
+    expect(d.effect).toBe(AUDIT_EFFECT.requireApproval);
     expect(d.ruleId).toBe(BUNDLE_DANGEROUS_RULE_ID);
     expect(d.approverUserId).toBe(adminId);
     expect(await visible(tiered)).toEqual([READ.name, WRITE.name].sort());
@@ -376,7 +377,7 @@ describe("MCP bundles: scope tiers (read < write < dangerous)", () => {
   it("with the approver removed, a dangerous call is refused (fail closed)", async () => {
     expect((await req("PATCH", `/v1/mcp-bundles/${tiersId}`, { approverUserId: null })).statusCode).toBe(200);
     const d = await decide(tiered, WRITE);
-    expect(d.effect).toBe("deny");
+    expect(d.effect).toBe(AUDIT_EFFECT.deny);
     expect(d.ruleId).toBe(BUNDLE_DANGEROUS_RULE_ID);
   });
 
@@ -387,13 +388,13 @@ describe("MCP bundles: scope tiers (read < write < dangerous)", () => {
     // the holder is named approver of their own dangerous tool: four eyes, so the call fails closed
     expect((await req("PATCH", `/v1/mcp-bundles/${tiersId}`, { approverUserId: tiered })).statusCode).toBe(200);
     const own = await decide(tiered, WRITE);
-    expect(own.effect).toBe("deny");
+    expect(own.effect).toBe(AUDIT_EFFECT.deny);
     expect(own.ruleId).toBe(BUNDLE_DANGEROUS_RULE_ID);
     expect(own.reason).toContain("different person");
     // another approver: the call pauses for them again
     expect((await req("PATCH", `/v1/mcp-bundles/${tiersId}`, { approverUserId: adminId })).statusCode).toBe(200);
     const held = await decide(tiered, WRITE);
-    expect(held.effect).toBe("require_approval");
+    expect(held.effect).toBe(AUDIT_EFFECT.requireApproval);
     expect(held.approverUserId).toBe(adminId);
   });
 
@@ -403,7 +404,7 @@ describe("MCP bundles: scope tiers (read < write < dangerous)", () => {
     expect(asked.json()).toMatchObject({ error: "step_up_required", actionKind: "settings_relax" });
     const ok = await req("PUT", `/v1/mcp-tools/${writeToolId}/dangerous`, { dangerous: false });
     expect(ok.statusCode, ok.body).toBe(200);
-    expect((await decide(tiered, WRITE)).effect).toBe("allow");
+    expect((await decide(tiered, WRITE)).effect).toBe(AUDIT_EFFECT.allow);
   });
 });
 

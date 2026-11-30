@@ -14,6 +14,7 @@ import {
   runMigrations,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
 // ADR-0181: the governance gates this suite would trip but does not test, relaxed by name
@@ -555,7 +556,7 @@ describe("the dispatch gate — relaxed off (ADR-0181 ships it on), then ENFORCE
     expect(providerCalls().length).toBe(0);
     const rows = await audits("mrm-no-card");
     expect(rows.length).toBeGreaterThanOrEqual(1);
-    expect(rows[0]!.effect).toBe("deny");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(rows[0]!.objectType).toBe("model_card");
   });
 
@@ -629,7 +630,7 @@ describe("EXPIRY IS ENFORCED, not decorative", () => {
     expect(providerCalls().length).toBe(0);
     const rows = await audits("mrm-approval-expired");
     expect(rows.length).toBeGreaterThanOrEqual(1);
-    expect(rows[0]!.effect).toBe("deny");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("the expiring worklist surfaces the lapse as WORK", async () => {

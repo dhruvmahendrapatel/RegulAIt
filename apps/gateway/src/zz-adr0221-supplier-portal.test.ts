@@ -36,6 +36,7 @@ import {
   supplierSessions,
   supplierSubmissions,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { SUPPLIER_LINK_REFUSAL, SUPPLIER_SESSION_COOKIE, SUPPLIER_SESSION_REFUSAL } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -685,7 +686,7 @@ describe("post-merge security review of #629 (SUP-01, SUP-02)", () => {
       .where(and(eq(auditLog.ruleId, "supplier-portal-setting-refused"), eq(auditLog.userId, admin.id)))
       .orderBy(sql`${auditLog.seq} desc`)
       .limit(1);
-    expect(refused?.effect).toBe("deny");
+    expect(refused?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("SUP-01: a stale portal-disable cannot restore acceptance of unscanned files tightened concurrently", async () => {
@@ -750,7 +751,7 @@ describe("post-merge security review of #629 (SUP-01, SUP-02)", () => {
         .select()
         .from(auditLog)
         .where(and(eq(auditLog.ruleId, "supplier-submission-refused"), eq(auditLog.objectId, g.accessId)));
-      expect(refused?.effect).toBe("deny");
+      expect(refused?.effect).toBe(AUDIT_EFFECT.deny);
     } finally {
       release();
       paused.server.closeAllConnections();

@@ -142,11 +142,37 @@ What exists and is reused (repo search, 2026-11-17):
   granted one read-only permission.
 - **Strict-default impact:** after this merges, any labelled, encrypted or unreadable attachment is refused until an
   admin maps labels. That is the ADR-0180 posture; text-only calls are unaffected and cost nothing.
-- Labels on MCP tool results, browser uploads and endpoint hooks are not read yet (follow-up, PENDING fragment). Those
-  paths reuse `readEmbeddedLabels` and `decideLabels` unchanged.
+- Labels on MCP results are read (amendment of 2026-11-29 below). Browser uploads and endpoint hooks are not read yet
+  (follow-up, PENDING fragment); they reuse `readEmbeddedLabels` and `decideLabels` unchanged.
 - Without lane E43 (text extraction) a label is read from metadata only. Its content is scanned only where it is text
   today.
 - Four new admin routes are API-only. They are known UI gaps on #453.
+
+## Amendment (2026-11-29, E44 follow-up): labels on MCP results
+
+6. **MCP results carry files too, so the same gate reads them.** `apps/gateway/src/mcp-labels.ts` reads every base64
+   payload an MCP result can hold a file in: `blob` on resource contents anywhere in the result (a `resources/read`
+   answer, an embedded `resource` block) and `data` on an `image` or `audio` block. The bytes are sniffed by
+   `readEmbeddedLabels`, never trusted by the declared `mimeType`, and decided by `decideLabels` with the same org
+   policy (`loadLabelPolicy`), so one mapping governs attachments and MCP results. A result with no payload reads
+   nothing and costs no database read.
+7. **Where, and in what order.** The gate runs on the raw result, first, before the PII and guardrail output scans and
+   before anything is released to the caller or fed to a model: on `tools/call` (`executeGovernedToolCallInner`), on
+   every protocol method result (`resources/read`, `prompts/get`, … in `executeGovernedProtocolCall`) and on relayed
+   notifications (`scanForRelay`). The later scans read the labelled value; billing still reads the raw result.
+8. **Effects, strict by default.** `block` withholds the whole result (on `tools/call` it is bill-and-withhold, as the
+   PII output rule, because the tool already ran; on a protocol method it is `output_withheld`; a notification is
+   dropped). `redact` replaces each affected payload with a text marker (a content block becomes a `text` block, resource
+   contents become `text/plain` contents with the same `uri`). A label mapped to a compliance profile raises the PII mode
+   of that result's output scan (`stricterPiiMode`), never lowers it. The ADR-0180 fallbacks are unchanged: an unmapped
+   label, an encrypted (OLE) file and an unreadable payload block. A payload that is not strict base64, or a result
+   nested deeper than 64 levels, is unreadable. If the policy cannot be loaded, the result is withheld.
+9. **Audit.** One row per result that carried a label or a protected or unreadable payload (`phase:
+   "sensitivity_label"`, the server, the tool or protocol grant, the method), with label ids, actions and JSON paths
+   only, never content. Relayed notifications write no row per message, the same as the relay's PII and guardrail drops.
+10. **Not covered yet.** A label in an email's `MSIP_Labels` header inside a `message/rfc822` text resource is not read
+    (only file payloads are); the compliance profile's guardrail floor is not applied to MCP results, because the MCP
+    guardrail policy is resolved before the call (the PII floor is). Both stay on the PENDING fragment.
 
 ## Owner questions (built with the secure default; recorded in the PR body)
 
@@ -161,6 +187,8 @@ What exists and is reused (repo search, 2026-11-17):
   commit in `discovery-worker.ts` (`inCommit`), `stricterPiiMode` in `projects.ts`, `extraComplianceTags` in
   `guardrails.ts`, migration `sensitivity_labels`. Tests: `sensitivity-labels.test.ts` (shared),
   `zz-adr0363-sensitivity-labels.test.ts`, and a case in `discovery-wider-scanners.test.ts`.
+- MCP results (amendment 6-10): `apps/gateway/src/mcp-labels.ts`, wired in `mcp-proxy.ts` (`tools/call`) and
+  `mcp-protocol.ts` (protocol methods, relayed notifications). Test: `zz-adr0363-mcp-result-labels.test.ts`.
 - Slice 2: `packages/shared/src/custom-classifiers.ts` (+ test), `CLASSIFIER_VERSION_MACHINE` in
   `packages/shared/src/state-machines.ts`, `apps/gateway/src/custom-classifiers.ts` (loader, six admin routes, the
   decide hooks), the `classifiers` argument at every `evaluateGuardrails` site (`guardrails.ts`, `regulait-llm.ts`,

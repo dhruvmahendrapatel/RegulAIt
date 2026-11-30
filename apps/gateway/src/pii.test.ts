@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, auditLog, costEvents, createDb, eq, runMigrations, usageEvents, type Db } from "@regulait/db";
+import { and, auditLog, costEvents, createDb, eq, runMigrations, usageEvents, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
 // ADR-0181: the governance gates this suite would trip but does not test, relaxed by name
@@ -266,7 +266,7 @@ describe("§8.4 connector PII enforcement", () => {
     expect(body.error).toBe("pii_blocked");
     expect(body.pii.action).toBe("block");
     // decision was allow (governance), the PII deny is a SEPARATE row
-    expect(body.decision.effect).toBe("allow");
+    expect(body.decision.effect).toBe(AUDIT_EFFECT.allow);
     expect(await usageCount(blockProj)).toBe(before); // nothing billed
     const connDenies = await db
       .select()

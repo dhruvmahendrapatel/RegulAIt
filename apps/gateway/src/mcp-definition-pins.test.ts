@@ -31,6 +31,7 @@ import {
   runMigrations,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { BATCH4_STRICT_DEFAULTS } from "@regulait/shared";
 import { fixtureState, pull, serveFixtureOverHttp, vulnFixture, type McpAttackClass, type ServedFixture } from "@regulait/mcp-vuln-fixtures";
@@ -164,7 +165,7 @@ describe("ADR-0246: a rug pull under the strict default", () => {
       ["prompt:summarise:approved", "resource:notes://index:approved", "tool:archive_note:approved", "tool:get_weather:approved", "tool:list_notes:approved"].sort(),
     );
     expect(pin(body, "tool", "get_weather")!.approvedBy).toBeNull();
-    expect((await lastAudit(MCP_DEFINITIONS_PINNED_RULE_ID, rug.serverId))?.effect).toBe("allow");
+    expect((await lastAudit(MCP_DEFINITIONS_PINNED_RULE_ID, rug.serverId))?.effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("records every change since approval, audited, and neither stores nor returns a changed or added tool", async () => {
@@ -189,7 +190,7 @@ describe("ADR-0246: a rug pull under the strict default", () => {
     expect(await serverChangedSinceApproval(db, rug.serverId)).toBe(true);
 
     const changed = await lastAudit(MCP_DEFINITION_CHANGED_RULE_ID, rug.serverId);
-    expect(changed?.effect).toBe("deny");
+    expect(changed?.effect).toBe(AUDIT_EFFECT.deny);
     expect((changed?.detail as { changeCount: number }).changeCount).toBe(6);
 
     const queue = await app.inject({ method: "GET", url: "/v1/mcp/definition-pins?limit=200", headers: boot });
@@ -242,7 +243,7 @@ describe("ADR-0246: a rug pull under the strict default", () => {
     expect(after.status).toBe("approved");
     expect(after.approvedBy).toBe(adminId);
     const row = await lastAudit(MCP_DEFINITION_APPROVED_RULE_ID, rug.serverId);
-    expect(row?.effect).toBe("allow");
+    expect(row?.effect).toBe(AUDIT_EFFECT.allow);
     expect(row?.userId).toBe(adminId);
 
     // the approved tool is served and stored again, with the definition that was approved
@@ -279,7 +280,7 @@ describe("ADR-0246: 'warn' and relaxing to it", () => {
       const r = await sync(rug.serverId);
       expect(r.statusCode, r.body).toBe(200);
       expect(r.json().toolCount).toBe(3);
-      expect((await lastAudit(MCP_DEFINITION_CHANGED_RULE_ID, rug.serverId))?.effect).toBe("allow");
+      expect((await lastAudit(MCP_DEFINITION_CHANGED_RULE_ID, rug.serverId))?.effect).toBe(AUDIT_EFFECT.allow);
       expect(await definitionPinRefusal(db, rug.serverId, "tool", "get_weather")).toBeNull();
       expect((await pinsOf(rug.serverId)).changedSinceApproval).toBe(true);
     } finally {

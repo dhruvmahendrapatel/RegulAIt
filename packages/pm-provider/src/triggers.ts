@@ -18,7 +18,7 @@
  */
 import { z } from "zod";
 import type { PmProviderKind } from "./index.js";
-import { PM_WORK_TRIGGER_MACHINE } from "@regulait/shared";
+import { PM_ITEM_MIRROR_MACHINE, PM_WORK_TRIGGER_MACHINE } from "@regulait/shared";
 import { JIRA_TRIGGER_RULE_EVENT } from "./inbound.js";
 
 // ---------------------------------------------------------------------------
@@ -26,7 +26,7 @@ import { JIRA_TRIGGER_RULE_EVENT } from "./inbound.js";
 // ---------------------------------------------------------------------------
 
 /** The lifecycle is the ADR-0348 machine `PM_WORK_TRIGGER_MACHINE` (@regulait/shared); the views below derive from it. */
-export { PM_WORK_TRIGGER_MACHINE };
+export { PM_ITEM_MIRROR_MACHINE, PM_WORK_TRIGGER_MACHINE };
 export const PM_TRIGGER_STATES = PM_WORK_TRIGGER_MACHINE.def.states;
 export type PmTriggerState = (typeof PM_TRIGGER_STATES)[number];
 export type PmTriggerEvent = keyof typeof PM_WORK_TRIGGER_MACHINE.def.transitions;
@@ -76,6 +76,8 @@ export const pmWriteBackSettingsSchema = z
       })
       .strict()
       .default({ comment: true }),
+    /** E21 (3): the workflow was cancelled or denied and is undoing its earlier steps (ADR-0340); told once */
+    compensating: z.object({ comment: z.boolean().default(true), state: pmState.optional() }).strict().default({ comment: true }),
     outcome: z
       .object({
         comment: z.boolean().default(true),
@@ -92,7 +94,7 @@ export const pmWriteBackSettingsSchema = z
 export type PmWriteBackSettings = z.infer<typeof pmWriteBackSettingsSchema>;
 
 /** The kinds of write-back, each recorded once per source (pm_write_backs). */
-export const PM_WRITE_BACK_KINDS = ["started", "signoff_request", "approval", "pr_link", "outcome"] as const;
+export const PM_WRITE_BACK_KINDS = ["started", "signoff_request", "approval", "pr_link", "compensating", "outcome"] as const;
 export type PmWriteBackKind = (typeof PM_WRITE_BACK_KINDS)[number];
 
 export const pmTriggerSettingsSchema = z

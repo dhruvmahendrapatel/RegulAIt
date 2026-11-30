@@ -41,6 +41,7 @@ import {
   workflowEvents,
   workflowInstances,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { builderKit, type BuilderKit, type Person } from "./testing/builder-fixture.js";
 import { relaxStepUpForTest } from "./testing/step-up-posture.js";
@@ -305,7 +306,7 @@ describe("POST /v1/use-cases/:useCaseId/resync", () => {
     expect(await auditRows("use-case-resynced", f.useCaseId)).toEqual([]);
     const refused = await auditRows("use-case-resync-refused", f.useCaseId);
     expect(refused).toHaveLength(1);
-    expect(refused[0]!.effect).toBe("deny");
+    expect(refused[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(refused[0]!.detail).toMatchObject({ code: "bom_signing_unavailable", workflowInstanceId: f.instanceId });
     expect((await snapshotsOf(f.useCaseId)).length).toBe(snapshotsBefore);
     // recovered here, so it never crowds the posture sample (5) the later tests read

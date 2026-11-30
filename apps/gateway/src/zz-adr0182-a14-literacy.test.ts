@@ -43,6 +43,7 @@ import {
   runMigrations,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { governedEvaluate } from "./governed-evaluate.js";
@@ -242,7 +243,7 @@ describe("ADR-0182 A14: nothing published, nothing changes", () => {
     expect((await inject("POST", "/v1/ai-policies", people.inTeam.auth, { key: KEY, kind: "acceptable_use", title: "x", url: "https://x.example.com" })).statusCode).toBe(403);
     const draft = await createDoc();
     expect(draft.version).toBe(1);
-    expect((await decide(people.inTeam.id)).effect).toBe("allow");
+    expect((await decide(people.inTeam.id)).effect).toBe(AUDIT_EFFECT.allow);
     const [row] = await db.select().from(auditLog).where(and(eq(auditLog.ruleId, "ai-policy-created"), eq(auditLog.objectId, draft.id)));
     expect(row?.userId).toBe(people.admin.id);
     // the draft is published by the next describe block
@@ -260,7 +261,7 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
 
   it("an applicable published document without an acknowledgement DENIES the call, naming the document", async () => {
     const d = await decide(people.inTeam.id);
-    expect(d.effect).toBe("deny");
+    expect(d.effect).toBe(AUDIT_EFFECT.deny);
     expect(d.ruleId).toBe("ai-literacy-not-current");
     expect(d.reason).toContain(`Acceptable use of AI ${RUN}`);
     expect(d.reason).toContain(`${KEY} v1, missing`);
@@ -279,12 +280,12 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
       .limit(1);
     expect(row, "the denial has its audit row").toBeDefined();
     expect(row!.at.getTime()).toBeGreaterThanOrEqual(before.getTime());
-    expect(row!.effect).toBe("deny");
+    expect(row!.effect).toBe(AUDIT_EFFECT.deny);
     expect(row!.reason).toContain(KEY);
   });
 
   it("a person outside the audience is unaffected (nothing published applies to them)", async () => {
-    expect((await decide(people.outside.id)).effect).toBe("allow");
+    expect((await decide(people.outside.id)).effect).toBe(AUDIT_EFFECT.allow);
     const list = await inject("GET", "/v1/ai-policies", people.outside.auth);
     expect(list.json().documents.filter((d: { key: string }) => d.key === KEY)).toEqual([]);
     const mine = await inject("GET", "/v1/ai-policies", people.inTeam.auth);
@@ -303,7 +304,7 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
       .select()
       .from(auditLog)
       .where(and(eq(auditLog.ruleId, "ai-policy-acknowledge-refused"), eq(auditLog.userId, people.outside.id)));
-    expect(refused?.effect).toBe("deny");
+    expect(refused?.effect).toBe(AUDIT_EFFECT.deny);
     expect(await aiLiteracyCurrent(db, people.inTeam.id)).toBe(false);
     const stale = await inject("POST", `/v1/ai-policies/${v1.id}/acknowledge`, people.inTeam.session, { version: 1, digest: "0".repeat(64) });
     expect(stale.statusCode, stale.body).toBe(409);
@@ -328,7 +329,7 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
       .orderBy(desc(auditLog.seq))
       .limit(1);
     expect(refused!.at.getTime()).toBeGreaterThanOrEqual(before.getTime());
-    expect(refused!.effect).toBe("deny");
+    expect(refused!.effect).toBe(AUDIT_EFFECT.deny);
     expect(refused!.detail).toMatchObject({ code: "acknowledgement_requires_session", via: "api-key", sessionOrigin: "api_key" });
     // a virtual key (a narrowed dispatch credential of the same person) is refused too
     const vk = await inject("POST", "/v1/virtual-keys", AUTH, { name: `a14-vk-${RUN}`, userId: people.inTeam.id, purpose: "dispatch" });
@@ -390,7 +391,7 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
         .where(and(eq(auditLog.userId, people.glass.id), eq(auditLog.ruleId, "ai-literacy-not-current"), sql`${auditLog.detail}->>'mode' = 'warn'`))
         .orderBy(desc(auditLog.seq))
         .limit(1);
-      expect(w?.effect).toBe("allow");
+      expect(w?.effect).toBe(AUDIT_EFFECT.allow);
     } finally {
       await setGate("enforce");
     }
@@ -400,7 +401,7 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
     const ack = await acknowledge("inTeam", v1);
     expect(ack.statusCode, ack.body).toBe(200);
     expect(ack.json().status).toMatchObject({ required: true, current: true });
-    expect((await decide(people.inTeam.id)).effect).toBe("allow");
+    expect((await decide(people.inTeam.id)).effect).toBe(AUDIT_EFFECT.allow);
     const [row] = await db
       .select()
       .from(auditLog)
@@ -414,7 +415,7 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
       .set({ acknowledgedAt: new Date(Date.now() - 400 * 86_400_000), expiresAt: new Date(Date.now() - 86_400_000) })
       .where(and(eq(aiPolicyAcknowledgements.userId, people.inTeam.id), eq(aiPolicyAcknowledgements.documentId, v1.id)));
     const d = await decide(people.inTeam.id);
-    expect(d.effect).toBe("deny");
+    expect(d.effect).toBe(AUDIT_EFFECT.deny);
     expect(d.reason).toContain("expired");
     expect((await inject("POST", `/v1/ai-policies/${v1.id}/records`, people.inTeam.auth, {})).statusCode).toBe(403);
     const rec = await inject("POST", `/v1/ai-policies/${v1.id}/records`, people.admin.auth, {
@@ -423,7 +424,7 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
       evidenceRef: "LMS-COMPLETION-4711",
     });
     expect(rec.statusCode, rec.body).toBe(201);
-    expect((await decide(people.inTeam.id)).effect).toBe("allow");
+    expect((await decide(people.inTeam.id)).effect).toBe(AUDIT_EFFECT.allow);
     const [row] = await db
       .select()
       .from(auditLog)
@@ -438,9 +439,9 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
     // the outside person is not exempt by audience here: use the in-team person after making them not current
     const v2 = await createDoc({ title: `Acceptable use of AI ${RUN} (rev 2)` });
     expect((await publish(v2.id)).statusCode).toBe(200);
-    expect((await decide(people.inTeam.id)).effect).toBe("deny");
-    expect((await decide(people.inTeam.id, { origin: "evaluation" })).effect).toBe("allow");
-    expect((await decide(people.inTeam.id, { origin: "platform" })).effect).toBe("allow");
+    expect((await decide(people.inTeam.id)).effect).toBe(AUDIT_EFFECT.deny);
+    expect((await decide(people.inTeam.id, { origin: "evaluation" })).effect).toBe(AUDIT_EFFECT.allow);
+    expect((await decide(people.inTeam.id, { origin: "platform" })).effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("a new MATERIAL version needs re-acknowledgement (no grace): v1's acknowledgement is superseded", async () => {
@@ -454,7 +455,7 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
     expect(v1Row!.status).toBe("retired");
     const ack = await acknowledge("inTeam", { id: doc.documentId, version: 2, contentDigest: doc.contentDigest });
     expect(ack.statusCode, ack.body).toBe(200);
-    expect((await decide(people.inTeam.id)).effect).toBe("allow");
+    expect((await decide(people.inTeam.id)).effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("an EDITORIAL version keeps the acknowledgements, needs a reason, and records the transition", async () => {
@@ -464,7 +465,7 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
     const p = await publish(v3.id, { editorial: true, editorialReason: "fixed a typo in section 2; no rule changed" });
     expect(p.statusCode, p.body).toBe(200);
     expect(p.json().document).toMatchObject({ version: 3, status: "published", editorial: true });
-    expect((await decide(people.inTeam.id)).effect).toBe("allow");
+    expect((await decide(people.inTeam.id)).effect).toBe(AUDIT_EFFECT.allow);
     const me = await inject("GET", "/v1/me/ai-literacy", people.inTeam.auth);
     expect(me.json().documents.find((d: { key: string }) => d.key === KEY)).toMatchObject({ version: 3, state: "current", acknowledgedVersion: 2 });
     const [row] = await db.select().from(auditLog).where(and(eq(auditLog.ruleId, "ai-policy-published"), eq(auditLog.objectId, v3.id)));
@@ -489,11 +490,11 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
       await setGate("warn");
       // the break-glass list is empty here, so `glass` is an ordinary admin who is not current
       const warned = await decide(people.glass.id);
-      expect(warned.effect).toBe("allow");
+      expect(warned.effect).toBe(AUDIT_EFFECT.allow);
       expect(warned.ruleChain[0]).toEqual({ rule: "ai-literacy-not-current", outcome: "no-match" });
       await setGate("off");
       const off = await decide(people.glass.id);
-      expect(off.effect).toBe("allow");
+      expect(off.effect).toBe(AUDIT_EFFECT.allow);
       expect(off.ruleChain.some((c) => c.rule === "ai-literacy-not-current")).toBe(false);
     } finally {
       await setGate("enforce");
@@ -514,7 +515,7 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
       expect((await decide(people.glass.id)).ruleId).toBe("ai-literacy-not-current");
       // the same listed admin, in a break-glass session (password sign-in admitted under break_glass_only): allowed
       const exempt = await decide(people.glass.id, undefined, PASSWORD);
-      expect(exempt.effect).toBe("allow");
+      expect(exempt.effect).toBe(AUDIT_EFFECT.allow);
       expect(exempt.ruleChain[0]).toEqual({ rule: "ai-literacy-break-glass-exempt", outcome: "allow" });
       // and AUDITED: the governed tool call's decision row carries the exemption on its trace
       try {
@@ -528,7 +529,7 @@ describe("ADR-0182 A14: the gate on governed calls (enforce, the strict default)
         .where(and(eq(auditLog.userId, people.glass.id), eq(auditLog.toolName, TOOL)))
         .orderBy(desc(auditLog.seq))
         .limit(1);
-      expect(row!.effect).toBe("allow");
+      expect(row!.effect).toBe(AUDIT_EFFECT.allow);
       expect((row!.ruleChain as unknown[])[0]).toEqual({ rule: "ai-literacy-break-glass-exempt", outcome: "allow" });
     } finally {
       await db
@@ -600,10 +601,10 @@ describe("ADR-0182 A14: Cedar schema v3 — principal.aiTrainingCurrent", () => 
     try {
       // `outside`: nothing applies to them, so aiTrainingCurrent is false (never vacuously true) — the v3 policy forbids
       const denied = await decide(people.outside.id);
-      expect(denied.effect).toBe("deny");
+      expect(denied.effect).toBe(AUDIT_EFFECT.deny);
       expect(denied.ruleId).toBe(policyId);
       // `inTeam` is current: the v3 policy permits; the v2 policy (writes only) is unaffected
-      expect((await decide(people.inTeam.id)).effect).toBe("allow");
+      expect((await decide(people.inTeam.id)).effect).toBe(AUDIT_EFFECT.allow);
       for (const who of ["outside", "inTeam"] as const) {
         const sim = await inject("POST", "/v1/abac/simulate", AUTH, { userId: people[who].id, serverId, toolName: TOOL });
         expect(sim.statusCode, sim.body).toBe(200);
@@ -613,7 +614,7 @@ describe("ADR-0182 A14: Cedar schema v3 — principal.aiTrainingCurrent", () => 
     } finally {
       for (const id of abacPolicyIds) await db.update(abacPolicies).set({ enabled: false }).where(eq(abacPolicies.id, id));
     }
-    expect((await decide(people.outside.id)).effect).toBe("allow");
+    expect((await decide(people.outside.id)).effect).toBe(AUDIT_EFFECT.allow);
   });
 });
 
@@ -662,14 +663,14 @@ describe("ADR-0182 A14: coverage, the monitor, the expiry notice, retire", () =>
 
   it("retiring the published version removes the requirement; audited with the transition", async () => {
     const [pub] = await db.select().from(aiPolicyDocuments).where(and(eq(aiPolicyDocuments.key, KEY), eq(aiPolicyDocuments.status, "published")));
-    expect((await decide(people.glass.id)).effect).toBe("deny");
+    expect((await decide(people.glass.id)).effect).toBe(AUDIT_EFFECT.deny);
     // D4G-11: a reason is required, at least 10 characters
     expect((await inject("POST", `/v1/ai-policies/${pub!.id}/retire`, people.admin.auth, {})).statusCode).toBe(400);
     expect((await inject("POST", `/v1/ai-policies/${pub!.id}/retire`, people.admin.auth, { reason: "old" })).statusCode).toBe(400);
     expect((await decide(people.glass.id)).effect, "a refused retire changed nothing").toBe("deny");
     const r = await inject("POST", `/v1/ai-policies/${pub!.id}/retire`, people.admin.auth, { reason: "replaced by the group-wide policy" });
     expect(r.statusCode, r.body).toBe(200);
-    expect((await decide(people.glass.id)).effect).toBe("allow");
+    expect((await decide(people.glass.id)).effect).toBe(AUDIT_EFFECT.allow);
     const [row] = await db
       .select()
       .from(auditLog)

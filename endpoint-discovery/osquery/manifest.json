@@ -3,9 +3,9 @@
   "pack": "RegulAIt AI discovery query pack",
   "packName": "regulait_ai_discovery",
   "file": "regulait-ai-discovery.conf",
-  "sha256": "6cf008260ce4b77039635e719d89c6d02b288cd737c817411249d0be00204d83",
-  "bytes": 14481,
-  "seedSha256": "b744aed899f46e7a60140782834e3703b40cbff3ca236ea7afb8faae7bd4b8f9",
+  "sha256": "e78dba6d53f4ca2d7aabf057e8a032bb3b27e2cfb78bf24c5771c849b64773da",
+  "bytes": 15335,
+  "seedSha256": "9757d02a585770c8af2e21f4091cd18b4957d604691e7d7ccf1db58cd99d75c2",
   "queries": [
     {
       "name": "ai_apps_macos",

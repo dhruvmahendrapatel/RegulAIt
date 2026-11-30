@@ -31,6 +31,7 @@ import {
   usageEvents,
   workflowArtifacts,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { VENDOR_QUESTIONNAIRE_SECTIONS, splitQuestionnaire } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -236,7 +237,7 @@ describe("object-level authorisation", () => {
     expect(r.json().model).toEqual({ status: "refused", reason: "the named model connection does not exist" });
     const rows = await db.select().from(auditLog).where(and(eq(auditLog.objectId, unknown), eq(auditLog.ruleId, "unknown_agent")));
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.effect).toBe("deny");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("refuses a person who neither owns the vendor nor is an admin", async () => {

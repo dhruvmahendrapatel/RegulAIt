@@ -167,9 +167,10 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
   package. The shared `release` also removes the run's results directory, which neither copy does today (decide per
   engine whether its worker or the runner owns that removal).
 
-- **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** MCP tool results (`decodeMcpBlobs`),
-  browser-extension uploads and endpoint hooks reuse `readEmbeddedLabels` and `decideLabels` unchanged; only the
-  model-dispatch path is gated today. Also a Google Workspace (Drive labels) `LabelProvider`, and the screen for the four
+- **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** Browser-extension uploads and endpoint
+  hooks reuse `readEmbeddedLabels` and `decideLabels` unchanged; the model-dispatch path and MCP results are gated today
+  (MCP: ADR-0363 amendment 6-10). On MCP, still open: the `MSIP_Labels` header of a `message/rfc822` text resource, and
+  the label's compliance guardrail floor (only its PII floor applies). Also a Google Workspace (Drive labels) `LabelProvider`, and the screen for the four
   `/v1/sensitivity-labels` routes (#453).
 
 - **E44 follow-up (ADR-0363 slice 2): classifiers on the browser and endpoint rules, and redaction.** Customer
@@ -294,12 +295,12 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
 - **Per-server drift (ADR-0310 slice 2).** ADR-0259 reports a remote server's host, never its path, so drift is per
   gateway host, not per `/mcp/<serverId>`. A device carrying a gateway server it is not entitled to is not drift (the
   gateway still refuses its calls). Revisit if the endpoint agent ever reports a path shape-checked against `/mcp/<uuid>`.
-- **Catalogue rows for Copilot and Codex MCP configs (ADR-0310 slice 2, #902 review).** The shipped endpoint catalogue
-  has no `assistant_config` row for `Code/User/mcp.json`, `Code/User/settings.json`, `.vscode/mcp.json` or
-  `.codex/config.toml` (only the `.codex` directory), so the drift route reports those vendors as `not_collected` with
-  unknown drift. Adding the rows is a catalogue change (ADR-0195 decision 15: a new pinned seed version or admin seed
-  rows, each path checked against vendor documentation), with a test that every `MANAGED_VENDOR_CONFIG_PATHS` entry
-  is covered. An admin can add the rows today; the coverage turns `collected` at once.
+- ~~**Catalogue rows for Copilot and Codex MCP configs (ADR-0310 slice 2, #902 review).**~~ Built (lane N-CATALOG): the
+  endpoint seed (`OWN_ROWS` in `endpoint-signatures.ts`) now has `assistant_config` `config_path` rows for VS Code user
+  `mcp.json` and `settings.json` on each OS prefix, `.codex/config.toml` and Claude Code's `.claude/settings.json`.
+  `.mcp.json` and `.vscode/mcp.json` are repo-scoped (`MANAGED_VENDOR_REPO_SCOPED_PATHS`): no endpoint row, and those
+  vendors report `partial`. Left: VS Code Insiders (`Code - Insiders`) and VSCodium user folders; `managed-settings.test.ts` fails when any managed vendor's path lacks a row.
+  The osquery pack and manifest were regenerated. Paths follow the VS Code MCP and Codex MCP documentation.
 
 - **SoD for remote (A2A) agents, follow-ups** (lane N-SOD, ADR-0219 amendment of 2026-11-29). The `a2a_agent`
   selector kind is built and enforced. Two gaps remain. (1) A refused A2A grant (mint kinds `a2a` and `role_a2a`)
@@ -334,7 +335,7 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
 roles. Later: publishing an `ai-use-case-intake` template through the decision-regression gate (refused by the builder
 today); owner questions on a second approver for publish, non-admin draft editing and a dedicated step-up kind.
 
-**E21 — compensation follow-ups (ADR-0340, 2026-11-16).** (1) A compensation undoes only the current round's records: an earlier round's branch or pull request (moved to `effects:history` by a re-open) is not closed or deleted; decide whether a cancel should also close earlier rounds' unmerged pull requests. (2) The template editor (`WorkflowTemplatesPage`) does not offer `compensates`, `delete_branch` or `close_pr` yet (screens are tracked on #453); templates are authored through the API. (3) The PM-tool mirror (pillar 8) shows a compensating instance by its status only (`awaiting_execution`), not as "compensating".
+**E21 — compensation follow-ups (ADR-0340, 2026-11-16).** (1) A compensation undoes only the current round's records: an earlier round's branch or pull request (moved to `effects:history` by a re-open) is not closed or deleted; decide whether a cancel should also close earlier rounds' unmerged pull requests. (2) The template editor (`WorkflowTemplatesPage`) does not offer `compensates`, `delete_branch` or `close_pr` yet (screens are tracked on #453); templates are authored through the API. (3) Done (ADR-0356 amendment of 2026-11-30): a PM-triggered item is told "compensating" once, through the declared `PM_ITEM_MIRROR_MACHINE`.
 
 - **Agent risk score follow-ups (ADR-0339, lane E20).**
   - Once the vendor registry import (PR #855) merges, its import route marks the new agent `imported` (today the agents
@@ -530,7 +531,8 @@ activates (a golden-expected change, so its own reviewed PR).
 Open: identity release, subject-token
 retention and confirm-by-fresh-step-up (need slice A0); the screen for the three `system-class` routes (#453); a create
 and edit path for `rate_limits.write_only` in the rule API (today only the SAP seeding writes it); a tool-kind
-dimension for the policy-replay counter, so a simulated write-only limit counts writes only (it over-counts today); cross-check an SAP `replayed: true` result against the stored key's claim before charging it 0 (code review #882). An admin-confirmed read allow-list per SAP business server (today every tool on a marked server is a write, review #798), and a registration-time prompt or a hint when a server's tools look like SAP business tools, so an SAP server is not left unmarked (security review #798). The screen for the four `sap*` org settings (owner decision 2026-11-15; API only today, #453).
+dimension for the policy-replay counter, so a simulated write-only limit counts writes only (it over-counts today). The screen for the four `sap*` org settings (owner decision 2026-11-15; API only today, #453), and a screen for the read allow-list (API only).
+Built by lane N-SAP (ADR-0230 amendment of 2026-11-29, the `sap_business_read_tools` migration): the cross-check of an SAP `replayed: true` result against the stored key's claim before it is charged 0 (code review #882); the admin-confirmed read allow-list per SAP business server, bound to the confirmed definition (review #798); and the hint on an unmarked server whose name, URL or tools look like SAP business tools (security review #798).
 
 **P22 and the Helm row: Kubernetes self-install (lane L12, 2026-11-14).** Built ([ADR-0304](../decisions/0304-kubernetes-operator-and-helm-chart.md)).
 `deploy/operator/` is a controller-runtime operator. Its `RegulaitInstallation` CRD rolls out only a version whose signed
@@ -1127,9 +1129,8 @@ caught on read. **The sweeps buy timeliness, never correctness.**
   `zz-zz-copilot-live.test.ts` asserted audit-row labels against the OUTCOME vocabulary, so a cited
   `require_approval` row could never satisfy it, and the test passed for as long as its scoped
   retrieval happened to sample none (fixed `d8aa906`). Recorded as a **cause**, not an instance:
-  any future assertion over either surface can repeat it. A cheap mitigation, if one is ever
-  wanted, is to export the enum from `@regulait/db` and assert against the constant rather than a
-  hand-typed literal.
+  any future assertion over either surface can repeat it. **Mitigated (lane N-TESTS):** `AUDIT_EFFECT` / `AUDIT_EFFECT_VALUES` are exported from
+  `@regulait/db`, and gateway tests assert audit rows against the constant.
 
 - **The gateway suite's EXIT CODE is not trustworthy (found 2026-09-06).** Two unhandled
   `TypeError: socket.destroySoon is not a function` exceptions escape while

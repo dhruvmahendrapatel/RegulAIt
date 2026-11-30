@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, auditLog, createDb, eq, orgSettings, runMigrations, sql, users, workflowInstances, type Db } from "@regulait/db";
+import { and, auditLog, createDb, eq, orgSettings, runMigrations, sql, users, workflowInstances, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { resolveProvider, type MockGitProvider } from "@regulait/git-provider";
 import { buildApp } from "./app.js";
 import { enrolTotpForTest } from "./testing/identity-posture.js";
@@ -411,7 +411,7 @@ describe("AER-048 — check executor, reports and re-opens bind to the round / s
     const audit = await auditFor(id);
     const discarded = audit.filter((a) => a.ruleId === "workflow:executor-result-discarded");
     expect(discarded).toHaveLength(1);
-    expect(discarded[0]!.effect).toBe("deny");
+    expect(discarded[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(discarded[0]!.detail).toMatchObject({ stageId: "checks", currentRound: 1 });
     expect(audit.filter((a) => a.ruleId === "workflow:execution_succeeded")).toHaveLength(0);
 
@@ -441,7 +441,7 @@ describe("AER-048 — check executor, reports and re-opens bind to the round / s
     expect((await view(id)).context["reported:checks"]).toBeUndefined();
     const refused = (await auditFor(id)).filter((a) => a.ruleId === "workflow:checks-report-stale-round");
     expect(refused).toHaveLength(1);
-    expect(refused[0]!.effect).toBe("deny");
+    expect(refused[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(refused[0]!.detail).toMatchObject({ stageId: "checks", reportedRound: 0, currentRound: 1 });
 
     // the current round, named explicitly: accepted and stamped
@@ -1043,7 +1043,7 @@ describe("AER-049 — a re-open past merge or deploy is a new review round: effe
       const audit = await auditFor(id);
       const refused = audit.filter((x) => x.ruleId === "workflow:merge-refused-stale-pr");
       expect(refused).toHaveLength(1);
-      expect(refused[0]!.effect).toBe("deny");
+      expect(refused[0]!.effect).toBe(AUDIT_EFFECT.deny);
       expect(audit.filter((x) => x.ruleId === "external-effect:git.merge_pull_request")).toHaveLength(0);
     }
   });

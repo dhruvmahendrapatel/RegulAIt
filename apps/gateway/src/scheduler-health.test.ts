@@ -10,7 +10,7 @@
  * audit write fails too and only the log and the in-memory record survive.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { auditLog, createDb, desc, eq, runMigrations, type Db } from "@regulait/db";
+import { auditLog, createDb, desc, eq, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { auditPruneTick, type SchedulerTickState } from "./org-settings.js";
 import { backupVerifyTick } from "./infra.js";
@@ -141,7 +141,7 @@ describe("ADR-0031: audit auto-prune failures are observable", () => {
 
     const audited = await latestAudit("audit-prune-failed");
     expect(audited).toBeTruthy();
-    expect(audited!.effect).toBe("deny");
+    expect(audited!.effect).toBe(AUDIT_EFFECT.deny);
     expect(audited!.objectType).toBe("project");
     expect(audited!.reason).toContain("connection terminated");
     expect(audited!.detail).toMatchObject({ outcome: "failed", auto: true, consecutiveFailures: 1 });
@@ -203,7 +203,7 @@ describe("ADR-0031: backup-verification failures are observable", () => {
 
     const audited = await latestAudit("backup-verify-failed");
     expect(audited).toBeTruthy();
-    expect(audited!.effect).toBe("deny");
+    expect(audited!.effect).toBe(AUDIT_EFFECT.deny);
     // beside the successful backup-verify-pass rows, so one filter finds both
     expect(audited!.objectType).toBe("infra_operation");
 

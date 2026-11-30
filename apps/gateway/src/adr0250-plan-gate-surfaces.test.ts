@@ -10,7 +10,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { z } from "zod";
-import { and, auditLog, createDb, eq, INTERCEPTION_SETTINGS_ID, interceptionSettings, runMigrations, type Db } from "@regulait/db";
+import { and, auditLog, createDb, eq, INTERCEPTION_SETTINGS_ID, interceptionSettings, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { PROJECT_HEADER } from "./mcp-proxy.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -271,7 +271,7 @@ describe("ADR-0250 (P-02): the compat surface meets the plan-only gate", () => {
     expect(refused.body).toContain(instanceId);
     const denies = await auditFor(instanceId, "workflow-plan-only-stage");
     expect(denies.length).toBe(1);
-    expect(denies[0]!.effect).toBe("deny");
+    expect(denies[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(denies[0]!.detail).toMatchObject({ enforcement: "project", surface: "compat", projectId, mode: "execute" });
 
     await leavePlanOnly(instanceId);

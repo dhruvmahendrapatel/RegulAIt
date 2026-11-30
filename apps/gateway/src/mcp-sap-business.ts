@@ -24,6 +24,12 @@
  *
  * On an SAP business server every tool is a write (the proxy ignores the upstream's `readOnlyHint`, review #798), so
  * the rule, the limit and the requirement below cannot be skipped by a manifest that calls a posting tool read-only.
+ * The one exception is the server's READ ALLOW-LIST (`PUT /v1/servers/:serverId/system-class/read-tools/:toolName`):
+ * an admin confirms a tool as a read behind a settings_relax step-up, bound to the definition confirmed; a manifest
+ * sync that serves another definition drops the confirmation, and a fresh mark clears the list.
+ *
+ * An unmarked server whose name, URL or tools look like SAP business tools carries a hint (`sapBusinessHint`) on its
+ * registration response and its system-class GET, so it is not left unmarked by oversight (security review #798).
  *
  * Out of this slice (ADR-0230 A2, blocked on slice A0): identity release, subject-token retention and the
  * confirm-by-fresh-step-up execution state.
@@ -31,7 +37,7 @@
 import { createHash, createHmac, hkdfSync } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { and, approvalRules, auditLog, eq, inArray, mcpServers, mcpTools, projects, rateLimits, sql, type Db } from "@regulait/db";
+import { and, approvalRules, auditLog, eq, inArray, mcpServers, mcpTools, projects, rateLimits, requestIdempotencyKeys, sapBusinessReadTools, sql, type Db } from "@regulait/db";
 import { canonicalMcpAudience, createApprovalRuleSchema } from "@regulait/shared";
 import { pairwiseSubject } from "./delegated-token.js";
 import { identitySecretsFor } from "./oauth/common.js";
@@ -39,6 +45,7 @@ import { seedServerPolicyTemplate, type ServerPolicyTemplateMatch } from "./rule
 import { loadOrgSettings } from "./org-settings.js";
 import { claimRequestKey } from "./request-idempotency.js";
 import { requireStepUp } from "./step-up.js";
+import { sapToolDefinitionDigest } from "./sap-tool-kind.js";
 
 const NIL_USER = "00000000-0000-0000-0000-000000000000";
 
@@ -50,6 +57,9 @@ export const SAP_BUSINESS_RULE_IDS = {
   keyUnavailable: "sap-idempotency-key-unavailable",
   keyReused: "sap-idempotency-key-reused",
   outcome: "sap-business-outcome",
+  readConfirmed: "sap-business-read-tool-confirmed",
+  readRevoked: "sap-business-read-tool-revoked",
+  readDropped: "sap-business-read-tool-definition-changed",
 } as const;
 
 /**
@@ -184,6 +194,85 @@ function sapTemplateMatch(
   };
 }
 
+// ---------------------------------------------------------------------------
+// Review #798: the admin-confirmed read allow-list, and the hint on an unmarked server that looks like SAP
+// ---------------------------------------------------------------------------
+
+/** A manifest sync served another definition of a confirmed read: the confirmation goes, audited (the tool is a write). */
+export async function dropSapReadConfirmation(tx: Db, serverId: string, toolName: string, trigger: string): Promise<void> {
+  const [tool] = await tx.select({ id: mcpTools.id }).from(mcpTools).where(and(eq(mcpTools.serverId, serverId), eq(mcpTools.name, toolName)));
+  if (!tool) return;
+  const gone = await tx.delete(sapBusinessReadTools).where(eq(sapBusinessReadTools.toolId, tool.id)).returning({ toolId: sapBusinessReadTools.toolId });
+  if (gone.length === 0) return;
+  await tx.insert(auditLog).values({
+    userId: NIL_USER,
+    serverId,
+    toolName,
+    objectType: "mcp_server",
+    objectId: serverId,
+    detail: { receiptClass: "configuration", phase: "sap-business", trigger },
+    effect: "deny",
+    ruleId: SAP_BUSINESS_RULE_IDS.readDropped,
+    ruleChain: [],
+    reason: `tool '${toolName}' on an SAP business server changed its definition since an admin confirmed it as a read; it is a write again until re-confirmed`,
+  });
+}
+
+/** Tool names SAP's business APIs are served under: a known business tool, an OData service or an SAP entity set. */
+const SAP_TOOL_SIGNS: readonly RegExp[] = [
+  /\bAPI_[A-Z0-9_]+_SRV\b/,
+  /\bA_[A-Z][a-z]+[A-Z][A-Za-z]*\b/,
+  /\bBAPI_[A-Z0-9_]+\b/,
+  /\bS\/?4\s?HANA\b/i,
+  /\bSAP\b/,
+];
+const SAP_SERVER_SIGNS: readonly RegExp[] = [/\bSAP\b/i, /\bS\/?4\s?HANA\b/i, /\/sap\/(?:opu|bc)\//i];
+
+export interface SapBusinessHint {
+  code: "looks_like_sap_business";
+  detail: string;
+  /** what matched: at most five tool names, or 'name' / 'url' */
+  matched: string[];
+}
+
+/**
+ * Security review #798: a server that looks like it serves SAP business APIs but is not marked has none of the SAP
+ * defaults (approve-first writes, the write-only limit, the project requirement). This hint says so; it changes
+ * nothing, because marking is the admin's call. Pure: the server's name and URL, and its stored tools when known.
+ */
+export function sapBusinessHint(
+  server: { name: string; url: string; systemClass: string | null },
+  tools: ReadonlyArray<{ name: string; description: string | null }> = [],
+): SapBusinessHint | null {
+  if (server.systemClass === "sap_business") return null;
+  const matched: string[] = [];
+  if (SAP_SERVER_SIGNS.some((re) => re.test(server.name))) matched.push("name");
+  let path = "";
+  try {
+    path = new URL(server.url).pathname;
+  } catch {
+    // not a URL (a stdio server): only the name and the tools speak
+  }
+  if (path && SAP_SERVER_SIGNS.some((re) => re.test(path))) matched.push("url");
+  for (const t of tools) {
+    if (matched.length >= 5) break;
+    if (KNOWN_SAP_TOOLS[t.name] || SAP_TOOL_SIGNS.some((re) => re.test(t.name) || (t.description ? re.test(t.description) : false))) matched.push(t.name);
+  }
+  if (matched.length === 0) return null;
+  return {
+    code: "looks_like_sap_business",
+    matched,
+    detail:
+      "this server looks like it serves SAP business APIs but is not marked SAP business, so its writes are not approve-first " +
+      "and need no budgeted project. Mark it with POST /v1/servers/:serverId/system-class if it does.",
+  };
+}
+
+const readToolParam = z.object({ serverId: z.string().uuid(), toolName: z.string().min(1).max(200) }).strict();
+
+class NotSapBusiness extends Error {}
+class UnknownTool extends Error {}
+
 const serverParam = z.object({ serverId: z.string().uuid() }).strict();
 export const markSapBusinessSchema = z
   .object({
@@ -198,9 +287,27 @@ class AlreadyMarked extends Error {}
 export function registerMcpSapBusinessRoutes(app: FastifyInstance, db: Db): void {
   app.get("/v1/servers/:serverId/system-class", async (req, reply) => {
     const { serverId } = serverParam.parse(req.params);
-    const [server] = await db.select({ name: mcpServers.name, systemClass: mcpServers.systemClass }).from(mcpServers).where(eq(mcpServers.id, serverId));
+    const [server] = await db.select({ name: mcpServers.name, url: mcpServers.url, systemClass: mcpServers.systemClass }).from(mcpServers).where(eq(mcpServers.id, serverId));
     if (!server) return reply.status(404).send({ error: "unknown_server" });
-    return { serverId, name: server.name, systemClass: server.systemClass, ...(await seededDefaults(db, serverId)) };
+    const tools = await db.select({ name: mcpTools.name, description: mcpTools.description }).from(mcpTools).where(eq(mcpTools.serverId, serverId)).limit(500);
+    const readTools =
+      server.systemClass === "sap_business"
+        ? await db
+            .select({ toolName: mcpTools.name, confirmedByUserId: sapBusinessReadTools.confirmedByUserId, confirmedAt: sapBusinessReadTools.confirmedAt })
+            .from(sapBusinessReadTools)
+            .innerJoin(mcpTools, eq(mcpTools.id, sapBusinessReadTools.toolId))
+            .where(eq(mcpTools.serverId, serverId))
+            .orderBy(mcpTools.name)
+            .limit(500)
+        : [];
+    return {
+      serverId,
+      name: server.name,
+      systemClass: server.systemClass,
+      ...(await seededDefaults(db, serverId)),
+      readTools,
+      sapBusinessHint: sapBusinessHint(server, tools),
+    };
   });
 
   /** Mark a server SAP business and seed the defaults, in one transaction with its audit row. Tightens: no step-up. */
@@ -238,6 +345,10 @@ export function registerMcpSapBusinessRoutes(app: FastifyInstance, db: Db): void
         await tx.update(mcpServers).set({ systemClass: "sap_business" }).where(eq(mcpServers.id, serverId));
         // security review #798: every stored tool kind on the server becomes 'write' with the mark, in the same
         // transaction, so no reader of mcp_tools.kind sees an upstream-claimed read
+        // review #798: a fresh mark starts with every tool a write, so a read allow-list from an earlier mark goes
+        await tx
+          .delete(sapBusinessReadTools)
+          .where(inArray(sapBusinessReadTools.toolId, tx.select({ id: mcpTools.id }).from(mcpTools).where(eq(mcpTools.serverId, serverId))));
         await tx.update(mcpTools).set({ kind: "write" }).where(eq(mcpTools.serverId, serverId));
         // review #798: a re-mark (mark, unmark, mark) reuses the rows the first mark seeded while they still hold the
         // settings, instead of seeding a second pair; one shared template seed with the ADR-0246 high-risk policy
@@ -327,11 +438,105 @@ export function registerMcpSapBusinessRoutes(app: FastifyInstance, db: Db): void
     if (!changed) return reply.status(409).send({ error: "not_classified", detail: "the server's class changed meanwhile. Nothing was changed." });
     return reply.status(200).send({ serverId, systemClass: null });
   });
+
+  /**
+   * Review #798: confirm a tool of an SAP business server as a READ. A relaxation (the tool leaves the approval rule's
+   * write coverage, the write-only limit and the project requirement), so a settings_relax step-up bound to the server
+   * and the tool, audited. The confirmation binds the definition the admin sees now.
+   */
+  app.put("/v1/servers/:serverId/system-class/read-tools/:toolName", async (req, reply) => {
+    const { serverId, toolName } = readToolParam.parse(req.params);
+    const adminId = req.authCtx.userId;
+    if (!adminId) return reply.status(400).send({ error: "person_required", detail: "confirming a read names the confirming admin; sign in as a person. Nothing was changed." });
+    const [server] = await db.select({ name: mcpServers.name, systemClass: mcpServers.systemClass }).from(mcpServers).where(eq(mcpServers.id, serverId));
+    if (!server) return reply.status(404).send({ error: "unknown_server" });
+    if (server.systemClass !== "sap_business") {
+      return reply.status(409).send({ error: "not_sap_business", detail: `MCP server '${server.name}' is not marked SAP business: its tools keep their own kinds. Nothing was changed.` });
+    }
+    const [tool] = await db.select({ id: mcpTools.id }).from(mcpTools).where(and(eq(mcpTools.serverId, serverId), eq(mcpTools.name, toolName)));
+    if (!tool) return reply.status(404).send({ error: "unknown_tool", detail: `MCP server '${server.name}' has no tool '${toolName}' in its inventory. Nothing was changed.` });
+    const su = await requireStepUp(db, req, reply, { kind: "settings_relax", facts: { serverId, values: { sapReadTool: toolName } } });
+    if (!su.ok) return reply;
+    try {
+      const out = await db.transaction(async (rawTx) => {
+        const tx = rawTx as unknown as Db;
+        // the server row's lock serialises with a mark, an unmark and a manifest sync (which reads it FOR SHARE)
+        const [locked] = await tx.select({ systemClass: mcpServers.systemClass }).from(mcpServers).where(eq(mcpServers.id, serverId)).for("update");
+        if (locked?.systemClass !== "sap_business") throw new NotSapBusiness(server.name);
+        const [current] = await tx
+          .select({ id: mcpTools.id, description: mcpTools.description, inputSchema: mcpTools.inputSchema })
+          .from(mcpTools)
+          .where(and(eq(mcpTools.serverId, serverId), eq(mcpTools.name, toolName)));
+        if (!current) throw new UnknownTool(toolName);
+        const definitionDigest = sapToolDefinitionDigest(current);
+        const [row] = await tx
+          .insert(sapBusinessReadTools)
+          .values({ toolId: current.id, definitionDigest, confirmedByUserId: adminId })
+          .onConflictDoUpdate({ target: sapBusinessReadTools.toolId, set: { definitionDigest, confirmedByUserId: adminId, confirmedAt: new Date() } })
+          .returning();
+        await tx.update(mcpTools).set({ kind: "read" }).where(eq(mcpTools.id, current.id));
+        await tx.insert(auditLog).values({
+          userId: adminId,
+          serverId,
+          toolName,
+          objectType: "mcp_server",
+          objectId: serverId,
+          detail: { receiptClass: "configuration", phase: "sap-business", via: req.authCtx.via, relaxation: true, stepUp: su.method, definitionDigest },
+          effect: "allow",
+          ruleId: SAP_BUSINESS_RULE_IDS.readConfirmed,
+          ruleChain: [],
+          reason:
+            `tool '${toolName}' on SAP business server '${server.name}' confirmed as a read: it no longer needs the write approval, ` +
+            `the write-only limit or a budgeted project, until its definition changes or an admin revokes it`,
+        });
+        return row!;
+      });
+      return reply.status(200).send({ serverId, toolName, confirmedByUserId: out.confirmedByUserId, confirmedAt: out.confirmedAt });
+    } catch (err) {
+      if (err instanceof NotSapBusiness) return reply.status(409).send({ error: "not_sap_business", detail: "the server's class changed meanwhile. Nothing was changed." });
+      if (err instanceof UnknownTool) return reply.status(404).send({ error: "unknown_tool", detail: "the tool left the inventory meanwhile. Nothing was changed." });
+      throw err;
+    }
+  });
+
+  /** Revoke a confirmed read: the tool is a write again. Tightens, so no step-up; audited. */
+  app.delete("/v1/servers/:serverId/system-class/read-tools/:toolName", async (req, reply) => {
+    const { serverId, toolName } = readToolParam.parse(req.params);
+    const out = await db.transaction(async (rawTx) => {
+      const tx = rawTx as unknown as Db;
+      const [server] = await tx.select({ name: mcpServers.name, systemClass: mcpServers.systemClass }).from(mcpServers).where(eq(mcpServers.id, serverId)).for("update");
+      if (!server) return "unknown_server" as const;
+      const [tool] = await tx.select({ id: mcpTools.id }).from(mcpTools).where(and(eq(mcpTools.serverId, serverId), eq(mcpTools.name, toolName)));
+      if (!tool) return "not_confirmed" as const;
+      const gone = await tx.delete(sapBusinessReadTools).where(eq(sapBusinessReadTools.toolId, tool.id)).returning({ toolId: sapBusinessReadTools.toolId });
+      if (gone.length === 0) return "not_confirmed" as const;
+      if (server.systemClass === "sap_business") await tx.update(mcpTools).set({ kind: "write" }).where(eq(mcpTools.id, tool.id));
+      await tx.insert(auditLog).values({
+        userId: req.authCtx.userId ?? NIL_USER,
+        serverId,
+        toolName,
+        objectType: "mcp_server",
+        objectId: serverId,
+        detail: { receiptClass: "configuration", phase: "sap-business", via: req.authCtx.via },
+        effect: "allow",
+        ruleId: SAP_BUSINESS_RULE_IDS.readRevoked,
+        ruleChain: [],
+        reason: `tool '${toolName}' on SAP business server '${server.name}' is no longer a confirmed read: it is a write again`,
+      });
+      return "revoked" as const;
+    });
+    if (out === "unknown_server") return reply.status(404).send({ error: "unknown_server" });
+    if (out === "not_confirmed") return reply.status(404).send({ error: "not_confirmed", detail: `tool '${toolName}' is not a confirmed read on this server. Nothing was changed.` });
+    return reply.status(200).send({ serverId, toolName, kind: "write" as const });
+  });
 }
 
 // ---------------------------------------------------------------------------
 // ADR-0230 A3 (with A2's HMAC key): the idempotency key, the approval binding, and the audit and usage detail
 // ---------------------------------------------------------------------------
+
+/** The ADR-0179 request-store scope an SAP business server's stored keys are claimed under. */
+export const sapClaimScope = (serverId: string): string => `mcp-sap:${serverId}`;
 
 /** The argument an SAP business write carries its caller-chosen key in (ADR-0230 §2). */
 export const SAP_IDEMPOTENCY_ARGUMENT = "idempotencyKey";
@@ -454,7 +659,7 @@ export async function prepareSapWrite(
   // code review #882: the ADR-0179 request store claims the stored key, bound to these arguments. The unique
   // (user, scope, key) index serialises concurrent first uses, so two calls with one key and different fields cannot
   // both pass; the 30-day window and the idempotency-key sweep are the store's own
-  const claim = await claimRequestKey(db, { userId: call.userId, scope: `mcp-sap:${call.server.id}`, key: stored, requestDigest: digest });
+  const claim = await claimRequestKey(db, { userId: call.userId, scope: sapClaimScope(call.server.id), key: stored, requestDigest: digest });
   if (claim === "reused") {
     return refuse(
       SAP_BUSINESS_RULE_IDS.keyReused,
@@ -479,7 +684,10 @@ const businessDocumentSchema = z
 
 export interface SapOutcome extends SapCallFacts {
   documentNumber: string | null;
+  /** an idempotent replay the gateway verified against the stored key's claim (code review #882): charged 0 */
   replayed: boolean;
+  /** the server said `replayed: true`, but the stored key's claim records no earlier run: charged as a run */
+  replayUnverified: boolean;
   errorCode: string | null;
 }
 
@@ -498,8 +706,40 @@ export function readSapOutcome(facts: SapCallFacts, result: unknown): SapOutcome
     idempotencyKey: facts.idempotencyKey,
     documentNumber: doc.documentNumber ?? null,
     replayed: doc.replayed === true,
+    replayUnverified: false,
     errorCode: doc.errorCode ?? null,
   };
+}
+
+/**
+ * Code review #882: the server's `replayed: true` is its own claim, so it is checked against the stored key's claim in
+ * the ADR-0179 store before it zeroes the charge. A replay is honoured only when an earlier call under this stored key
+ * ran and did the work (marked on the claim below); otherwise it is charged as a run and recorded as unverified. A run
+ * that did the work (not a replay, no SAP error, no tool error) marks its claim, identifiers only. The claim's 30-day
+ * window is the store's: a replay after the sweep is charged, the conservative reading.
+ */
+export async function settleSapOutcome(
+  db: Db,
+  call: { userId: string; serverId: string; toolError: boolean },
+  outcome: SapOutcome,
+): Promise<SapOutcome> {
+  const where = and(
+    eq(requestIdempotencyKeys.userId, call.userId),
+    eq(requestIdempotencyKeys.scope, sapClaimScope(call.serverId)),
+    eq(requestIdempotencyKeys.key, outcome.idempotencyKey),
+  );
+  if (outcome.replayed) {
+    const [claim] = await db.select({ response: requestIdempotencyKeys.response }).from(requestIdempotencyKeys).where(where);
+    if (claim?.response?.sapExecuted === true) return outcome;
+    return { ...outcome, replayed: false, replayUnverified: true };
+  }
+  if (!outcome.errorCode && !call.toolError) {
+    await db
+      .update(requestIdempotencyKeys)
+      .set({ response: { sapExecuted: true, ...(outcome.documentNumber ? { documentNumber: outcome.documentNumber } : {}) } })
+      .where(where);
+  }
+  return outcome;
 }
 
 /** The outcome row: what the reviewer needs about the business call, beside the decision row. */
@@ -527,6 +767,8 @@ export async function recordSapOutcome(
       ? `SAP business call '${call.toolName}' failed upstream with SAP error code ${outcome.errorCode}`
       : outcome.replayed
         ? `SAP business call '${call.toolName}' replayed an earlier result for its idempotency key${outcome.documentNumber ? ` (document ${outcome.documentNumber})` : ""}; not charged`
-        : `SAP business call '${call.toolName}' ran${outcome.documentNumber ? `, document ${outcome.documentNumber}` : ""}`,
+        : outcome.replayUnverified
+          ? `SAP business call '${call.toolName}' was reported as a replay, but its idempotency key has no earlier run on record; charged as a run`
+          : `SAP business call '${call.toolName}' ran${outcome.documentNumber ? `, document ${outcome.documentNumber}` : ""}`,
   });
 }

@@ -48,6 +48,7 @@ import {
   pmConnections,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxDataPostureForTest } from "./testing/strict-data-posture.js";
@@ -273,7 +274,7 @@ describe("write time: the endpoints refuse a destination before it is ever store
 
     const audit = await lastAudit("connector-egress-blocked");
     expect(audit).toBeDefined();
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(audit!.objectType).toBe("connector");
     expect((audit!.detail as { phase: string }).phase).toBe("connector_write");
   });
@@ -319,7 +320,7 @@ describe("write time: the endpoints refuse a destination before it is ever store
     expect(await db.select().from(gitConnections).where(eq(gitConnections.name, name))).toHaveLength(0);
 
     const audit = await lastAudit("git-connection-egress-blocked");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(audit!.objectType).toBe("git_connection");
     expect((audit!.detail as { phase: string }).phase).toBe("git_connection_write");
   });
@@ -337,7 +338,7 @@ describe("write time: the endpoints refuse a destination before it is ever store
     expect(await db.select().from(pmConnections).where(eq(pmConnections.name, name))).toHaveLength(0);
 
     const audit = await lastAudit("pm-connection-egress-blocked");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(audit!.objectType).toBe("pm_connection");
     expect((audit!.detail as { phase: string }).phase).toBe("pm_connection_write");
   });
@@ -434,7 +435,7 @@ describe("exfiltration: a webhook connector cannot POST a payload to a blocked d
 
     // the refusal is filed, naming the connector and the destination host
     const audit = await lastAudit("connector-egress-blocked");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(audit!.objectType).toBe("connector");
     expect(audit!.objectId).toBe(connectorId);
     expect((audit!.detail as { phase: string }).phase).toBe("call");
@@ -539,7 +540,7 @@ describe("call time: rows that never went through an endpoint are still refused"
     expect(synced.json().detail).toContain("169.254.169.254");
 
     const audit = await lastAudit("pm-connection-egress-blocked");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect((audit!.detail as { phase: string }).phase).toBe("call");
 
     // not silently repaired
@@ -616,7 +617,7 @@ describe("call time: rows that never went through an endpoint are still refused"
     expect(ctx.lastError).toContain("169.254.169.254");
 
     const audit = await lastAudit("git-connection-egress-blocked");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect((audit!.detail as { phase: string }).phase).toBe("call");
   });
 
@@ -702,7 +703,7 @@ describe("the allow-listed loopback receiver an air-gapped operator actually wan
 
     // the destination-host record: "which endpoint did this connector reach"
     const audit = await lastAudit("connector-egress-call");
-    expect(audit!.effect).toBe("allow");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.allow);
     expect(audit!.objectType).toBe("connector");
     expect((audit!.detail as { egress: { host: string; port: number } }).egress.host).toBe("127.0.0.1");
     expect((audit!.detail as { egress: { host: string; port: number } }).egress.port).toBe(collectorPort);
@@ -752,7 +753,7 @@ describe("the allow-listed loopback receiver an air-gapped operator actually wan
     expect(res.json().error).toBe("egress_blocked");
     expect(res.json().detail).toContain("redirect");
     const audit = await lastAudit("connector-egress-blocked");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect((audit!.detail as { phase: string }).phase).toBe("call");
   });
 

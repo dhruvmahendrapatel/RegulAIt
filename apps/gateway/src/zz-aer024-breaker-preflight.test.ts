@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { and, auditLog, createDb, desc, eq, gt, mcpServers, runMigrations, type Db } from "@regulait/db";
+import { and, auditLog, createDb, desc, eq, gt, mcpServers, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { executeGovernedToolCall } from "./mcp-proxy.js";
 import { McpAdmissionHeldError } from "./mcp-admission.js";
@@ -168,7 +168,7 @@ describe("a HELD server behind an open breaker is refused as held, not as an out
       expect(f.counts.requests).toBe(before);
       const rows = await auditSince(f.id, "mcp-admission-held", since);
       expect(rows.length).toBeGreaterThan(0);
-      expect(rows[0]!.effect).toBe("deny");
+      expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
       // the breaker was never elected for it: the row is still as we opened it
       const [row] = await db.select().from(mcpServers).where(eq(mcpServers.id, f.id));
       expect(row!.breakerConsecutiveFailures).toBe(2);
@@ -191,7 +191,7 @@ describe("a HELD server behind an open breaker is refused as held, not as an out
       expect(f.counts.requests).toBe(before);
       const rows = await auditSince(f.id, "mcp-admission-held", since);
       expect(rows.length).toBeGreaterThanOrEqual(2);
-      for (const r of rows) expect(r.effect).toBe("deny");
+      for (const r of rows) expect(r.effect).toBe(AUDIT_EFFECT.deny);
     } finally { await setAdmissionMode("off"); await f.close(); }
   });
 });
@@ -212,7 +212,7 @@ describe("an EGRESS-REFUSED server behind an open breaker is refused as egress, 
       expect(f.counts.requests).toBe(before);
       const rows = await auditSince(f.id, "mcp-server-egress-blocked", since);
       expect(rows.length).toBeGreaterThan(0);
-      expect(rows[0]!.effect).toBe("deny");
+      expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
       expect((rows[0]!.detail as Record<string, unknown>).phase).toBe("connect");
     } finally { await f.close(); }
   });

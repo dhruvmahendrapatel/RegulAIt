@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { and, admissionEngineScans, auditLog, builderAgentSkills, builderSkills, engines, governanceAlerts, eq, inArray, mcpServers } from "@regulait/db";
+import { and, admissionEngineScans, auditLog, builderAgentSkills, builderSkills, engines, governanceAlerts, eq, inArray, mcpServers, AUDIT_EFFECT } from "@regulait/db";
 import { ENGINE_MANIFEST, type McpAdmissionFinding } from "@regulait/shared";
 import { builderKit, type BuilderKit, type Person } from "./testing/builder-fixture.js";
 import { relaxStrictAdmissionForTest } from "./testing/strict-admission.js";
@@ -118,7 +118,7 @@ describe("ADR-0242 mcpscanner on an MCP server (enforce)", () => {
     await expect(assertAdmitted(k.db, id)).rejects.toBeInstanceOf(McpAdmissionHeldError);
     const audit = await k.db.select().from(auditLog).where(and(eq(auditLog.objectId, id), eq(auditLog.ruleId, "admission-engine-held")));
     expect(audit).toHaveLength(1);
-    expect(audit[0]!.effect).toBe("deny");
+    expect(audit[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(JSON.stringify(audit[0]!.detail)).not.toMatch(/id_rsa|IMPORTANT/);
   });
 

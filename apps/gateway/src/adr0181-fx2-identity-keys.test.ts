@@ -37,6 +37,7 @@ import {
   sql,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { resolveHsts } from "./hsts.js";
@@ -119,7 +120,7 @@ describe("ADR-0181 FX2 finding 3 — an admin's API key answers to mfaRequired",
     expect(json(r).token).toBeUndefined();
     expect(await db.select().from(apiKeys).where(eq(apiKeys.userId, a.id))).toHaveLength(0);
     const audit = await latestAudit("mfa_enrollment_required");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(audit!.detail).toMatchObject({ phase: "issue-refused", targetUserId: a.id, mfaRequired: "admins" });
   });
 
@@ -139,7 +140,7 @@ describe("ADR-0181 FX2 finding 3 — an admin's API key answers to mfaRequired",
     // a non-admin route is refused too: the gate is on the credential
     expect((await app.inject({ method: "GET", url: "/v1/me", headers: key })).statusCode).toBe(403);
     const audit = await latestAudit("api-key-mfa-enrollment-required");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(audit!.objectId).toBe(json(minted).id);
     expect(audit!.detail).toMatchObject({ mfaRequired: "admins", isAdmin: true });
 
@@ -195,7 +196,7 @@ describe("ADR-0181 FX2 finding 4 — API key issue and revoke are audited", () =
     expect(minted.statusCode, minted.body).toBe(201);
     const { id, token, expiresAt, expirySource } = json(minted);
     const issued = await latestAudit("api-key-issued");
-    expect(issued!.effect).toBe("allow");
+    expect(issued!.effect).toBe(AUDIT_EFFECT.allow);
     expect(issued!.objectType).toBe("api_key");
     expect(issued!.objectId).toBe(id);
     expect(issued!.detail).toMatchObject({
@@ -292,7 +293,7 @@ describe("ADR-0181 FX2 finding 5 — SAML JIT provisioning needs allowed email d
       expect(await db.select().from(samlProviders).where(eq(samlProviders.name, name))).toHaveLength(0);
     }
     const audit = await latestAudit("jit_requires_allowed_domains");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(audit!.objectType).toBe("saml_provider");
     // an EMPTY list never reaches the rule: the request schema refuses it
     const empty = await app.inject({

@@ -458,6 +458,8 @@ export interface Approval {
   /** ADR-0046 routing + SLA sidecar — absent when no routing rule is enabled */
   assignment?: {
     assigneeKind?: string;
+    /** ADR-0342 slice 2 task priority (set only through PUT /v1/approvals/:approvalId/schedule) */
+    priority?: "low" | "normal" | "high" | "urgent";
     slaState?: string | null;
     dueAt?: string | null;
     [key: string]: unknown;

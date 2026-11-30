@@ -44,6 +44,7 @@ import {
   vendorAccountAliases,
   vendorDomainRules,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { COST_IMPORT_RULE_IDS } from "./cost-import.js";
 
@@ -332,7 +333,7 @@ describe("applying an import", () => {
       .from(auditLog)
       .where(eq(auditLog.ruleId, COST_IMPORT_RULE_IDS.importDuplicate));
     expect(denies.length).toBeGreaterThan(0);
-    expect(denies[0]!.effect).toBe("deny");
+    expect(denies[0]!.effect).toBe(AUDIT_EFFECT.deny);
     // no extra lines landed
     const lines = await db.select().from(importedCostLines).where(eq(importedCostLines.batchId, seatBatchId));
     expect(lines).toHaveLength(3);

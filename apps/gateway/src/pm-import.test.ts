@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, auditLog, createDb, desc, eq, onboardingImports, pmImportedWorkItems, runMigrations, type Db } from "@regulait/db";
+import { and, auditLog, createDb, desc, eq, onboardingImports, pmImportedWorkItems, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { resolvePmProvider, type MockPmProvider } from "@regulait/pm-provider";
 import { buildApp } from "./app.js";
 import { itemProblem, planPmImport } from "./pm-import.js";
@@ -158,7 +158,7 @@ describe("dry run, then apply what was previewed", () => {
       .from(auditLog)
       .where(and(eq(auditLog.ruleId, "onboarding-import-applied"), eq(auditLog.objectId, r.json().importId)))
       .orderBy(desc(auditLog.at));
-    expect(a?.effect).toBe("allow");
+    expect(a?.effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("re-running is idempotent; a deleted item is marked missing, never removed", async () => {

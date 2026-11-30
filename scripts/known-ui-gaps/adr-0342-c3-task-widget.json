@@ -1,0 +1,8 @@
+{
+  "adr": "ADR-0342",
+  "lane": "C3",
+  "tracking": "ADR-0342 addendum (#1007): API contract only by owner assignment; the design builder owns the host widget screen on #453",
+  "gaps": {
+    "GET /v1/approvals/task-widget": "reads a scoped, content-free approval task-widget page: priority, assignment SLA fields and a link to the audited schedule route for admins"
+  }
+}

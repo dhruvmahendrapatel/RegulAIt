@@ -54,6 +54,7 @@ import {
   toolGrants,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { COPILOT_RULE_IDS } from "./copilot.js";
@@ -352,7 +353,7 @@ describe("AER-035 — a refusal after the lock rolls everything back, and is sti
       .from(auditLog)
       .where(and(eq(auditLog.ruleId, COPILOT_RULE_IDS.proposalApplyRefused), eq(auditLog.objectId, proposalId)));
     expect(denied.length, "the refusal is on the record despite the rollback").toBe(1);
-    expect(denied[0]!.effect).toBe("deny");
+    expect(denied[0]!.effect).toBe(AUDIT_EFFECT.deny);
 
     // and it is still applicable afterwards: the rollback left a clean proposal,
     // so re-proposing is not required to recover from a transient refusal

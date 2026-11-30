@@ -75,6 +75,7 @@ import {
 } from "./guardrails.js";
 import { approvalTargetForServer, auditPolicyChangedRefusal, decisionPolicyStillCurrent, governedEvaluate, type RetiredApproval } from "./governed-evaluate.js";
 import { decodeMcpBlobs, prepareMcpPiiAction, redactMcpResult, scannableMcpText } from "./mcp-pii.js";
+import { MCP_LABEL_WITHHELD_MARKER, mcpResultLabelGate } from "./mcp-labels.js";
 import { abacPrincipalFromRequest, type AbacPrincipalContext } from "./abac-principal.js";
 import {
   auditMcpUpstreamUnreachable,
@@ -90,6 +91,7 @@ import { checkStdioClosure } from "./mcp-transports.js";
 import { isStdioSessionLostError } from "./stdio-session-loss.js";
 import { PROJECT_HEADER } from "./project-header.js";
 import { stdioRefusalSentence } from "./mcp-egress.js";
+import { mcpCallDestinationUrl } from "./openapi-tools.js";
 import { armOutboundIdentity, IdentityAssertionRefusedError, outboundIdentityFor, type OutboundIdentity } from "./mcp-identity-assertion.js";
 import { armUpstreamExchange, UpstreamExchangeHolder } from "./upstream-token-exchange.js";
 import { timeouts } from "./timeouts.js";
@@ -122,8 +124,8 @@ import {
 } from "./mcp-admission.js";
 import { definitionPinRefusal, recordDefinitionPins } from "./mcp-definition-pins.js";
 import { highRiskRefusal, recordRiskClassification } from "./mcp-high-risk.js";
-import { prepareSapWrite, readSapOutcome, recordSapOutcome, recordSapRefusal, sapWriteRefusal, type SapCallFacts, type SapWritePreparation } from "./mcp-sap-business.js";
-import { sapStoredToolKind, serverSystemClass } from "./sap-tool-kind.js";
+import { dropSapReadConfirmation, prepareSapWrite, readSapOutcome, recordSapOutcome, recordSapRefusal, sapWriteRefusal, settleSapOutcome, type SapCallFacts, type SapWritePreparation } from "./mcp-sap-business.js";
+import { sapConfirmedReads, sapEffectiveToolKind, sapStoredToolKind, sapToolDefinitionDigest, serverSystemClass } from "./sap-tool-kind.js";
 import { loadEntitlements } from "./entitlements.js";
 // ADR-0185 G3 — the non-tool MCP methods
 import {
@@ -153,6 +155,7 @@ import {
   preDispatchProjectGate,
   projectMcpMode,
   projectPiiMode,
+  stricterPiiMode,
   type PiiMode,
 } from "./projects.js";
 import { z } from "zod";
@@ -1053,9 +1056,10 @@ async function executeGovernedToolCallInner(
       kind = toolKind(found);
     }
     // ADR-0230 A2 (review #798): on an SAP business server a tool's kind is NOT taken from the upstream's own
-    // `readOnlyHint`. Every tool is a write, so the approval rule, the write-only rate limit and the project
-    // requirement cannot be skipped by a manifest that annotates a posting tool as read-only.
-    if (serverRow.systemClass === "sap_business") kind = "write";
+    // `readOnlyHint`. Every tool is a write unless an admin confirmed it on the server's read allow-list, so the
+    // approval rule, the write-only rate limit and the project requirement cannot be skipped by a manifest that
+    // annotates a posting tool as read-only.
+    if (serverRow.systemClass === "sap_business") kind = await sapEffectiveToolKind(db, serverId, toolName, serverRow.systemClass, "write");
 
     // ADR-0246 addendum: a high-risk (offensive) server needs its policy template and an authorised target, and
     // every call's arguments are audited, redacted; refused here before the kernel decision and any tool call
@@ -1209,7 +1213,8 @@ async function executeGovernedToolCallInner(
         userId,
         surface: "mcp_tool",
         content: [preparedPii?.effectiveArguments ?? args.arguments ?? {}],
-        destinations: [serverRow.url],
+        // ADR-0353: an openapi server's calls reach its source's base URL
+        destinations: [await mcpCallDestinationUrl(db, serverRow)],
         projectId,
         subject: { serverId, toolName },
         detail: { ...(args.detail ?? {}), approvalScope, contextDigest, target: auditTarget(serverRow) },
@@ -1747,17 +1752,27 @@ async function executeGovernedToolCallInner(
     // §8.4 OUTPUT check: the tool already ran, so a block here is BILL-AND-
     // WITHHOLD — the usage row below records the honest spend, but the result
     // content is replaced by the withheld marker.
+    // ADR-0363 (E44): the result's sensitivity labels, read FIRST, on the raw result, before any other output scan and
+    // before anything is released. `block` is bill-and-withhold (as the PII rule below), `redact` swaps each affected
+    // payload for a marker, and a label mapped to a compliance profile raises this result's PII mode (never lowers it).
+    // `content` stays the raw result for billing (`reportedChargeOf`, the SAP outcome); the scans read `labelled`.
+    const labelGate = await mcpResultLabelGate(db, { userId, serverId, toolName, method: "tools/call", projectId }, content);
+    const labelWithheld = labelGate.kind === "withhold";
+    const labelled = (labelGate.kind === "proceed" ? labelGate.value : content) as typeof content;
+    const outPiiMode = stricterPiiMode(piiMode, labelGate.kind === "proceed" ? labelGate.piiFloor : null);
     let outputHits: PiiHit[] = [];
-    let resultContent: unknown = content;
+    let resultContent: unknown = labelled;
     let withheld = false;
     let blobWithheld = false;
-    if (preparedPii) {
+    if (labelWithheld) {
+      resultContent = { content: [{ type: "text", text: MCP_LABEL_WITHHELD_MARKER }], isError: true };
+    } else if (preparedPii || outPiiMode === "redact") {
       try {
         // Re-read output policy too. A tightened policy while the tool ran may
         // withhold the result, but cannot undo the already executed operation.
-        const outputMode = await projectPiiMode(db, projectId);
+        const outputMode = stricterPiiMode(await projectPiiMode(db, projectId), outPiiMode);
         const outputIntl = [...new Set([...piiIntl, ...await piiInternationalCategories(db)])];
-        const transformed = redactMcpResult(content, outputIntl);
+        const transformed = redactMcpResult(labelled, outputIntl);
         outputHits = transformed.hits;
         resultContent = transformed.value;
         if (outputMode === "block" && outputHits.length) throw new Error("PII output blocked");
@@ -1765,10 +1780,10 @@ async function executeGovernedToolCallInner(
         withheld = true;
         resultContent = { content: [{ type: "text", text: "[output withheld: PII transformation could not be safely completed]" }], isError: true };
       }
-    } else if (piiMode) {
+    } else if (outPiiMode) {
       // B3S-04: a base64 `blob` is decoded and scanned with the rest, or —
       // when it cannot be — the result is withheld (every mode but off)
-      const blobs = decodeMcpBlobs(content);
+      const blobs = decodeMcpBlobs(labelled);
       if (blobs.unscannable) {
         withheld = true;
         blobWithheld = true;
@@ -1777,7 +1792,7 @@ async function executeGovernedToolCallInner(
           isError: true,
         };
       } else {
-        const chk = enforcePII(piiMode, { output: scannableMcpText(content, blobs) }, piiIntl);
+        const chk = enforcePII(outPiiMode, { output: scannableMcpText(labelled, blobs) }, piiIntl);
         outputHits = chk.hits;
         if (chk.action === "block") {
           withheld = true;
@@ -1789,10 +1804,10 @@ async function executeGovernedToolCallInner(
       }
     }
     const anyHits = inputHits.length > 0 || outputHits.length > 0;
-    const piiAction: McpPii["action"] = withheld ? "block" : preparedPii ? "redact" : piiMode === "warn" ? "warn" : "log";
+    const piiAction: McpPii["action"] = withheld ? "block" : preparedPii || outPiiMode === "redact" ? "redact" : outPiiMode === "warn" ? "warn" : "log";
     const pii: McpPii | null =
-      piiMode && (anyHits || preparedPii || withheld)
-        ? { mode: piiMode, action: piiAction, inputHits, outputHits, withheld }
+      outPiiMode && (anyHits || preparedPii || outPiiMode === "redact" || withheld)
+        ? { mode: outPiiMode, action: piiAction, inputHits, outputHits, withheld }
         : null;
 
     // ADR-0042 OUTPUT phase — the tool RESULT. This is the injection-carrying
@@ -1802,7 +1817,7 @@ async function executeGovernedToolCallInner(
     let mgOutput: Awaited<ReturnType<typeof runGuardrailsAsync>> | null = null;
     let mgWithheld = false;
     if (mcpGuardrails.active) {
-      mgOutput = await runGuardrailsAsync(mcpGuardrails, "output", scannableMcpText(content, decodeMcpBlobs(content)));
+      mgOutput = await runGuardrailsAsync(mcpGuardrails, "output", scannableMcpText(labelled, decodeMcpBlobs(labelled)));
       if (mgOutput.action === "block") {
         mgWithheld = true;
         resultContent = {
@@ -1833,7 +1848,11 @@ async function executeGovernedToolCallInner(
     // figure. Denied calls and upstream failures still bill nothing.
     // ADR-0188 S4: stamped with the acting agent; settled along its chain in the same transaction
     // ADR-0230 A3: an SAP business call's outcome (document number, replay, SAP error code), from the raw result
-    const sapOutcome = sapFacts ? readSapOutcome(sapFacts, content) : null;
+    // code review #882: a `replayed: true` is honoured (charged 0) only when the stored key's claim records an earlier
+    // run that did the work; otherwise it is charged and recorded as an unverified replay
+    const sapOutcome = sapFacts
+      ? await settleSapOutcome(db, { userId, serverId, toolError: (content as { isError?: unknown }).isError === true }, readSapOutcome(sapFacts, content))
+      : null;
     // ADR-0313: a paid call bills what it settles at (the upstream-reported charge, never above its hold, else the
     // quoted price) instead of the flat list price. ADR-0230 A3: an idempotent replay returned an earlier result and
     // did no new work, so it is recorded, not charged (a paid hold on a replay settles at zero)
@@ -1920,7 +1939,7 @@ async function executeGovernedToolCallInner(
         toolName,
         detail: {
           phase: "pii",
-          pii: { mode: piiMode, action: "block", phase: "output", inputHits, outputHits },
+          pii: { mode: outPiiMode, action: "block", phase: "output", inputHits, outputHits },
           projectId,
           receiptClass: "decision",
         },
@@ -1933,14 +1952,14 @@ async function executeGovernedToolCallInner(
             ? "output carries encoded content that cannot be scanned for PII — billed and withheld"
             : `output contains PII: ${piiCategoryList(outputHits)} — billed and withheld`,
       });
-    } else if (piiMode === "warn" && anyHits) {
+    } else if (outPiiMode === "warn" && anyHits) {
       await db.insert(auditLog).values({
         userId,
         serverId,
         toolName,
         detail: {
           phase: "pii",
-          pii: { mode: piiMode, action: "warn", inputHits, outputHits },
+          pii: { mode: outPiiMode, action: "warn", inputHits, outputHits },
           projectId,
           receiptClass: "decision",
         },
@@ -1959,7 +1978,7 @@ async function executeGovernedToolCallInner(
       upstream: content,
       delivered: resultContent,
       classification: classifyScannedContent({
-        scanned: Boolean(preparedPii || piiMode) && !blobWithheld,
+        scanned: Boolean(preparedPii || outPiiMode) && !blobWithheld,
         piiHits: outputHits.length,
         piiWithheld: withheld && !blobWithheld,
       }),
@@ -2366,19 +2385,29 @@ export async function syncUpstreamTools(
     // security review #798: on an SAP business server every stored kind is 'write', whatever the hint says
     // code review #798: FOR SHARE, so a sync waits for a mark in progress instead of storing hint kinds after it
     const systemClass = await serverSystemClass(tx, serverId, { lock: true });
+    // ADR-0230 (review #798): a confirmed read stays a read only while the server serves the definition the admin
+    // confirmed; another description or input schema drops the confirmation in this transaction, audited
+    const confirmed = systemClass === "sap_business" ? await sapConfirmedReads(tx, serverId) : new Map<string, string>();
     for (const tool of returned) {
+      let confirmedRead = false;
+      const digest = confirmed.get(tool.name);
+      if (digest !== undefined) {
+        confirmedRead = digest === sapToolDefinitionDigest({ description: tool.description, inputSchema: tool.inputSchema });
+        if (!confirmedRead) await dropSapReadConfirmation(tx, serverId, tool.name, trigger);
+      }
+      const storedKind = sapStoredToolKind(systemClass, toolKind(tool), confirmedRead);
       await tx
         .insert(mcpTools)
         .values({
           serverId,
           name: tool.name,
-          kind: sapStoredToolKind(systemClass, toolKind(tool)),
+          kind: storedKind,
           description: tool.description ?? null,
           inputSchema: tool.inputSchema,
         })
         .onConflictDoUpdate({
           target: [mcpTools.serverId, mcpTools.name],
-          set: { kind: sapStoredToolKind(systemClass, toolKind(tool)), description: tool.description ?? null, inputSchema: tool.inputSchema },
+          set: { kind: storedKind, description: tool.description ?? null, inputSchema: tool.inputSchema },
         });
     }
     if (onStored) await onStored(tx, returned);

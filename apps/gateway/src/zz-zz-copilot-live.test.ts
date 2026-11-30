@@ -60,6 +60,7 @@ import {
   runMigrations,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import {
   COPILOT_GROUNDED_REFUSAL,
@@ -463,7 +464,7 @@ describe("L6a — the copilot answers from retrieved governance objects, or refu
       expect(body.answer.modelNarrationVerified).toBe(false);
       expect(body.answer.text).not.toContain("Sarbanes-Oxley requires internal controls");
       const discard = await latestAuditFor(COPILOT_RULE_IDS.narrationFailed);
-      expect(discard?.effect).toBe("deny");
+      expect(discard?.effect).toBe(AUDIT_EFFECT.deny);
     } finally {
       await seam.close();
     }
@@ -555,7 +556,7 @@ describe("L6b — an approved proposal can be APPLIED, and an unapproved one can
     expect(res.json().detail).toMatch(/is 'pending', not 'approved'/);
     expect(await grantExists(survivorPending)).toBe(true);
     const denyRow = await latestAuditFor(COPILOT_RULE_IDS.proposalApplyRefused);
-    expect(denyRow?.effect).toBe("deny");
+    expect(denyRow?.effect).toBe(AUDIT_EFFECT.deny);
     expect((denyRow?.detail as Record<string, unknown>).error).toBe("proposal_not_approved");
   });
 
@@ -607,7 +608,7 @@ describe("L6b — an approved proposal can be APPLIED, and an unapproved one can
     // audited under the APPLYING HUMAN's identity, with the proposal as context
     const applied = await latestAuditFor(COPILOT_RULE_IDS.proposalApplied);
     expect(applied?.userId).toBe(adminId);
-    expect(applied?.effect).toBe("allow");
+    expect(applied?.effect).toBe(AUDIT_EFFECT.allow);
     const detail = applied?.detail as Record<string, unknown>;
     expect(detail.copilotProposalId).toBe(proposalId);
     expect(detail.approvalId).toBe(approvalId);
@@ -759,7 +760,7 @@ describe("B8c — rule_to_approval applies through POST /v1/rules/approvals' own
     expect(res.json().error).toBe("proposal_not_approved");
     expect(await approvalRuleCountFor("b8c_pending_tool")).toBe(0);
     const denyRow = await latestAuditFor(COPILOT_RULE_IDS.proposalApplyRefused);
-    expect(denyRow?.effect).toBe("deny");
+    expect(denyRow?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("APPLIES an approved rule_to_approval: the approval rule EXISTS, via the route's create, audited", async () => {
@@ -799,7 +800,7 @@ describe("B8c — rule_to_approval applies through POST /v1/rules/approvals' own
     // audited under the APPLYING HUMAN's identity, with the proposal as context
     const applied = await latestAuditFor(COPILOT_RULE_IDS.proposalApplied);
     expect(applied?.userId).toBe(adminId);
-    expect(applied?.effect).toBe("allow");
+    expect(applied?.effect).toBe(AUDIT_EFFECT.allow);
     expect((applied?.detail as Record<string, unknown>).copilotProposalId).toBe(proposalId);
     expect(applied?.reason).toMatch(/same create POST \/v1\/rules\/approvals performs/);
     expect(applied?.reason).toMatch(/attributed to the applying admin, not to the copilot/);

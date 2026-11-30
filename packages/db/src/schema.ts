@@ -987,11 +987,14 @@ export const mcpServers = pgTable("mcp_servers", {
   executionProfileId: uuid("execution_profile_id").references((): AnyPgColumn => executionProfiles.id, { onDelete: "restrict" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  // ADR-0364 (migration `pending/robots.sql`): 'first_party', a server the gateway serves in-process; never in the
-  // org's enable-list (mcp_upstream_transports), and its url is always `regulait:<name>`
-  check("mcp_servers_transport_check", sql`${t.transport} IN ('streamable_http', 'sse', 'stdio', 'first_party')`),
+  // ADR-0364 (migration `robots`): 'first_party', a server the gateway serves in-process; never in the
+  // org's enable-list (mcp_upstream_transports), and its url is always `regulait:<name>`.
+  // ADR-0353 (migration `openapi_tool_sources`): 'openapi', an in-process server generated from an imported document;
+  // its url is always the `openapi:<name>` sentinel, and only an `openapi` row may carry one
+  check("mcp_servers_transport_check", sql`${t.transport} IN ('streamable_http', 'sse', 'stdio', 'first_party', 'openapi')`),
   check("mcp_servers_first_party_url_check", sql`(${t.transport} = 'first_party') = (${t.url} LIKE 'regulait:%')`),
   uniqueIndex("mcp_servers_first_party_url_uq").on(t.url).where(sql`${t.transport} = 'first_party'`),
+  check("mcp_servers_openapi_shape", sql`(${t.transport} = 'openapi') = (${t.url} LIKE 'openapi:%')`),
   check("mcp_servers_execution_profile_check", sql`${t.executionProfileId} IS NULL OR ${t.transport} = 'stdio'`),
   check("mcp_servers_disclose_agent_ids_check", sql`NOT ${t.discloseAgentWorkloadIds} OR ${t.identityPropagation} = 'signed_assertion'`),
   check(
@@ -1345,6 +1348,26 @@ export const mcpTools = pgTable(
 );
 
 /**
+ * ADR-0230 (review #798, the pending `sap_business_read_tools` migration) — THE ADMIN-CONFIRMED READ ALLOW-LIST of an
+ * SAP business server. On a marked server every tool is a write (sap-tool-kind.ts) unless an admin confirmed it here,
+ * behind a settings_relax step-up. One row per confirmed tool; the server is the tool's (joined, never copied). Marking
+ * a server clears its rows, so a fresh mark starts with every tool a write.
+ */
+export const sapBusinessReadTools = pgTable("sap_business_read_tools", {
+  toolId: uuid("tool_id")
+    .primaryKey()
+    .references(() => mcpTools.id, { onDelete: "cascade" }),
+  /** POINT-IN-TIME SNAPSHOT (deliberate ADR-0200 exception): sha256 of the canonical {description, inputSchema} the
+   * admin confirmed. A manifest sync that serves another definition drops the row, so the tool is a write again. */
+  definitionDigest: text("definition_digest").notNull(),
+  confirmedByUserId: uuid("confirmed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check("sap_business_read_tools_digest_check", sql`${t.definitionDigest} ~ '^[0-9a-f]{64}$'`),
+  index("sap_business_read_tools_confirmed_by_idx").on(t.confirmedByUserId),
+]);
+
+/**
  * ADR-0246 (the pending `mcp_definition_pins` migration) — MCP DEFINITION PINNING (rug-pull detection). One row per tool, prompt, resource or
  * resource template a server has served since its admission baseline, keyed by (server, kind, name). A tool's
  * name is its name; a resource's is its URI; a template's is its URI template.
@@ -1536,6 +1559,19 @@ export type McpBundleGrantRow = typeof mcpBundleGrants.$inferSelect;
 // No FKs on purpose: audit records must survive user/server deletion.
 // One audit trail for every object type (§7): MCP tool calls fill
 // serverId/toolName; agent and connector decisions fill objectId/detail.
+/**
+ * The `audit_log.effect` vocabulary (PENDING.md S7). It spells the approval case `require_approval`; the gateway's
+ * `GovernedToolCallOutcome.kind` spells it `approval_required`. Assert audit rows against these constants, never a
+ * hand-typed literal, so the wrong spelling cannot pass silently.
+ */
+export const AUDIT_EFFECT_VALUES = ["allow", "deny", "require_approval"] as const;
+export type AuditEffect = (typeof AUDIT_EFFECT_VALUES)[number];
+export const AUDIT_EFFECT = {
+  allow: "allow",
+  deny: "deny",
+  requireApproval: "require_approval",
+} as const satisfies Record<string, AuditEffect>;
+
 export const auditLog = pgTable(
   "audit_log",
   {
@@ -2179,7 +2215,7 @@ export const auditLog = pgTable(
     detail: jsonb("detail"),
     serverId: uuid("server_id"),
     toolName: text("tool_name"),
-    effect: text("effect", { enum: ["allow", "deny", "require_approval"] }).notNull(),
+    effect: text("effect", { enum: AUDIT_EFFECT_VALUES }).notNull(),
     ruleId: text("rule_id").notNull(),
     ruleChain: jsonb("rule_chain").notNull(),
     reason: text("reason").notNull(),
@@ -5884,7 +5920,7 @@ export const orgSettings = pgTable(
     ),
     check(
       "org_settings_mcp_upstream_transports_check",
-      sql`jsonb_typeof(${t.mcpUpstreamTransports}) = 'array' AND ${t.mcpUpstreamTransports} <@ '["streamable_http", "sse", "stdio"]'::jsonb`,
+      sql`jsonb_typeof(${t.mcpUpstreamTransports}) = 'array' AND ${t.mcpUpstreamTransports} <@ '["streamable_http", "sse", "stdio", "openapi"]'::jsonb`,
     ),
     check(
       "org_settings_mcp_protocol_methods_check",
@@ -19274,6 +19310,79 @@ export const workflowTemplateVersionFragments = pgTable(
 );
 // ===== end ADR-0341 =====
 
+// ===== ADR-0353 (lane E34): governed MCP tools from an OpenAPI document or REST endpoint list =====
+/** The declared lifecycle (`OPENAPI_OPERATION_TRANSITIONS` in @regulait/shared); the DB checks the value set. */
+export const OPENAPI_OPERATION_STATE_VALUES = ["staged", "approved", "drifted", "rejected", "withdrawn"] as const;
+
+/**
+ * One imported OpenAPI document (or REST endpoint list) and the `openapi` MCP server it is served as. The base URL is
+ * the admin's, never the document's `servers` entry; it is re-checked by the egress guard on every connect. The
+ * document itself is not stored: only its digest, title and version, and each operation's generated definition.
+ */
+export const openapiToolSources = pgTable(
+  "openapi_tool_sources",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    mcpServerId: uuid("mcp_server_id")
+      .notNull()
+      .references(() => mcpServers.id, { onDelete: "cascade" }),
+    baseUrl: text("base_url").notNull(),
+    sourceKind: text("source_kind", { enum: ["openapi", "rest_endpoints"] }).notNull(),
+    specTitle: text("spec_title"),
+    specVersion: text("spec_version"),
+    specDigest: text("spec_digest").notNull(),
+    importedBy: uuid("imported_by").references(() => users.id, { onDelete: "set null" }),
+    importedAt: timestamp("imported_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("openapi_tool_sources_server_uq").on(t.mcpServerId),
+    check("openapi_tool_sources_kind_check", sql`${t.sourceKind} IN ('openapi', 'rest_endpoints')`),
+    check("openapi_tool_sources_digest_check", sql`${t.specDigest} ~ '^[0-9a-f]{64}$'`),
+    check("openapi_tool_sources_base_url_check", sql`${t.baseUrl} ~ '^https?://' AND char_length(${t.baseUrl}) <= 2048`),
+  ],
+);
+export type OpenapiToolSourceRow = typeof openapiToolSources.$inferSelect;
+
+/**
+ * One generated tool of a source and where it is in its lifecycle. Only `approved` is served. `imported_definition`
+ * and `approved_definition` are point-in-time snapshots (ADR-0200 exception, like ADR-0246's pins): what the last
+ * import generated and what an admin approved, kept so a re-import's drift can be reviewed. The checks tie the state
+ * to the digests, so a row written around the API cannot serve a definition nobody approved.
+ */
+export const openapiToolOperations = pgTable(
+  "openapi_tool_operations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => openapiToolSources.id, { onDelete: "cascade" }),
+    operationKey: text("operation_key").notNull(),
+    toolName: text("tool_name").notNull(),
+    state: text("state", { enum: OPENAPI_OPERATION_STATE_VALUES }).notNull().default("staged"),
+    importedDefinition: jsonb("imported_definition").notNull(),
+    importedDigest: text("imported_digest").notNull(),
+    approvedDefinition: jsonb("approved_definition"),
+    approvedDigest: text("approved_digest"),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    stateChangedAt: timestamp("state_changed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("openapi_tool_operations_key_uq").on(t.sourceId, t.operationKey),
+    // one served tool per name on a server; a withdrawn or rejected operation may share a name with its successor
+    uniqueIndex("openapi_tool_operations_served_name_uq").on(t.sourceId, t.toolName).where(sql`${t.state} = 'approved'`),
+    check("openapi_tool_operations_state_check", sql`${t.state} IN ('staged', 'approved', 'drifted', 'rejected', 'withdrawn')`),
+    check("openapi_tool_operations_digest_check", sql`${t.importedDigest} ~ '^[0-9a-f]{64}$' AND (${t.approvedDigest} IS NULL OR ${t.approvedDigest} ~ '^[0-9a-f]{64}$')`),
+    check("openapi_tool_operations_tool_name_check", sql`${t.toolName} ~ '^[A-Za-z0-9_-]{1,64}$'`),
+    check(
+      "openapi_tool_operations_approval_check",
+      sql`(${t.approvedDigest} IS NULL) = (${t.approvedDefinition} IS NULL) AND (${t.state} <> 'approved' OR ${t.approvedDigest} = ${t.importedDigest}) AND (${t.state} <> 'drifted' OR (${t.approvedDigest} IS NOT NULL AND ${t.approvedDigest} <> ${t.importedDigest}))`,
+    ),
+  ],
+);
+export type OpenapiToolOperationRow = typeof openapiToolOperations.$inferSelect;
+// ===== end ADR-0353 =====
 // ===== ADR-0340 slice 3 (lane E21): canary rollout, instance pinning and governed in-flight migration =====
 // Built on ADR-0341's `workflow_template_versions` (the one version store). Pending migration
 // `workflow_template_canary_pinning`. Deployment-wide like `workflow_templates`: no tenant column, no RLS policy.
@@ -21675,13 +21784,13 @@ export const pmWriteBacks = pgTable(
     triggerId: uuid("trigger_id")
       .notNull()
       .references(() => pmWorkTriggers.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["started", "signoff_request", "approval", "pr_link", "outcome"] }).notNull(),
+    kind: text("kind", { enum: ["started", "signoff_request", "approval", "pr_link", "compensating", "outcome"] }).notNull(),
     sourceKey: text("source_key").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("pm_write_backs_key_uq").on(t.triggerId, t.kind, t.sourceKey),
-    check("pm_write_backs_kind_ck", sql`${t.kind} IN ('started', 'signoff_request', 'approval', 'pr_link', 'outcome')`),
+    check("pm_write_backs_kind_ck", sql`${t.kind} IN ('started', 'signoff_request', 'approval', 'pr_link', 'compensating', 'outcome')`),
   ],
 );
 

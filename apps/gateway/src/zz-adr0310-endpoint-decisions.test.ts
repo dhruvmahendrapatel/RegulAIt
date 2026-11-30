@@ -30,6 +30,7 @@ import {
   sql,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { decisionBatchSchema, ENDPOINT_DECISIONS_MAX_EVENTS } from "./endpoint-decisions.js";
@@ -193,9 +194,9 @@ describe("ADR-0310 addendum: signed decision batches", () => {
     const rows = await decisionAudits(a.deviceId);
     const byRule = (id: string) => rows.filter((x) => x.ruleId === id);
     expect(byRule("endpoint-hook-deny")).toHaveLength(1);
-    expect(byRule("endpoint-hook-deny")[0]!.effect).toBe("deny");
-    expect(byRule("endpoint-hook-ask")[0]!.effect).toBe("require_approval");
-    expect(byRule("endpoint-hook-would-deny")[0]!.effect).toBe("allow");
+    expect(byRule("endpoint-hook-deny")[0]!.effect).toBe(AUDIT_EFFECT.deny);
+    expect(byRule("endpoint-hook-ask")[0]!.effect).toBe(AUDIT_EFFECT.requireApproval);
+    expect(byRule("endpoint-hook-would-deny")[0]!.effect).toBe(AUDIT_EFFECT.allow);
     expect(byRule("endpoint-hook-allow")).toHaveLength(1);
     expect(byRule("endpoint-permission-bypass-session")).toHaveLength(1);
     expect(byRule("endpoint-decision-batch-accepted")).toHaveLength(1);

@@ -16,6 +16,7 @@ import {
   runMigrations,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -193,7 +194,7 @@ describe("the exhausted project blocks a connector invoke BEFORE the upstream is
     expect(res.json().error).toBe("project_budget_exceeded");
     expect(res.json().detail).toContain("hard-block threshold");
     // the entitlement decision is still reported — the budget gate sits AFTER it
-    expect(res.json().decision?.effect).toBe("allow");
+    expect(res.json().decision?.effect).toBe(AUDIT_EFFECT.allow);
 
     // THE acceptance criterion: the receiver was never spoken to...
     expect(receiverHits).toBe(hitsBefore);

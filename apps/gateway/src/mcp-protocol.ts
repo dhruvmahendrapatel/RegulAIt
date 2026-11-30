@@ -95,6 +95,7 @@ import {
   preDispatchProjectGate,
   projectMcpMode,
   projectPiiMode,
+  stricterPiiMode,
 } from "./projects.js";
 import {
   flattenFindings,
@@ -106,6 +107,7 @@ import {
 import type { AbacPrincipalContext } from "./abac-principal.js";
 import { recordSpan, type TraceContext } from "./tracing.js";
 import { decodeMcpBlobs, scannableMcpText } from "./mcp-pii.js";
+import { labelRelayedValue, lazyLabelPolicy, mcpResultLabelGate } from "./mcp-labels.js";
 import { timeouts } from "./timeouts.js";
 import { classifyUpstreamError, withUpstreamRetry } from "./upstream-retry.js";
 import { breakerAdmits, recordUpstreamFailure, recordUpstreamSuccess } from "./upstream-breaker.js";
@@ -129,6 +131,7 @@ import {
 import { checkStdioClosure } from "./mcp-transports.js";
 import { classifyScannedContent, recordContentProvenance } from "./content-provenance.js";
 import { stdioRefusalSentence } from "./mcp-egress.js";
+import { mcpCallDestinationUrl } from "./openapi-tools.js";
 import { errMessage } from "./err-serializer.js";
 import { governedProcessingLimit, processingRefusalDecision } from "./governed-core.js";
 
@@ -441,7 +444,8 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
       userId,
       surface: "mcp_protocol",
       content: [decided],
-      destinations: [serverRow.url],
+      // ADR-0353: an openapi server's calls reach its source's base URL
+      destinations: [await mcpCallDestinationUrl(db, serverRow)],
       projectId,
       subject: { serverId, toolName: grant },
       detail: { method, approvalScope, contextDigest, target: auditTarget(serverRow) },
@@ -730,6 +734,7 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
     // upstream notifications: forwarded only when the org enables logging, and
     // only after the output scans; otherwise dropped
     const relaying = !!args.relay && enabled.includes("logging/setLevel");
+    const relayLabels = lazyLabelPolicy(db);
     // B3S-05: an upstream LOG message is relayed only to a caller whose own
     // decision on `mcp:logging` allows it — evaluated (and audited) like any
     // other decision. Before, a caller allowed ANY protocol method received
@@ -742,7 +747,7 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
         (await loggingRelayAllowed(db, { userId, serverId, serverRow, projectId, forMethod: method, principal: args.principal, delegationGrantId: args.delegationGrantId })));
     if (relayLogs) {
       upstream.setNotificationHandler(LoggingMessageNotificationSchema, async (n) => {
-        const params = await scanForRelay(n.params, { projectId, piiIntl, piiMode, guardrails });
+        const params = await scanForRelay(n.params, { labels: relayLabels, projectId, piiIntl, piiMode, guardrails });
         if (params) await args.relay!({ method: "notifications/message", params: params as never });
       });
     }
@@ -758,7 +763,7 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
               ? {
                   onprogress: (p: { progress: number; total?: number; message?: string }) => {
                     void (async () => {
-                      const scanned = await scanForRelay(p, { projectId, piiIntl, piiMode, guardrails });
+                      const scanned = await scanForRelay(p, { labels: relayLabels, projectId, piiIntl, piiMode, guardrails });
                       if (!scanned) return;
                       await args.relay!({
                         method: "notifications/progress",
@@ -787,28 +792,36 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
     }
     await recordUpstreamSuccess(db, serverRow);
 
+    // ADR-0363 (E44): the result's sensitivity labels FIRST, on the raw result, before the other output scans and before
+    // anything is released (a resource body is the likeliest place for a labelled file). `block` withholds, `redact`
+    // swaps each affected payload for a marker, and a label mapped to a compliance profile raises the PII mode below.
+    const labelGate = await mcpResultLabelGate(db, { userId, serverId, toolName: grant, method, projectId }, result);
+    if (labelGate.kind === "withhold") return { kind: "output_withheld", reason: labelGate.reason };
+    const labelled = (labelGate.kind === "proceed" ? labelGate.value : result) as Record<string, unknown>;
+    const outPiiMode = stricterPiiMode(piiMode, labelGate.kind === "proceed" ? labelGate.piiFloor : null);
+
     // OUTPUT SCANS — the same contract as a tool result
-    let released: Record<string, unknown> = result;
+    let released: Record<string, unknown> = labelled;
     let outputHits: PiiHit[] = [];
     let withheldReason: string | null = null;
-    const blobs = decodeMcpBlobs(result);
-    if (piiMode === "redact") {
+    const blobs = decodeMcpBlobs(labelled);
+    if (outPiiMode === "redact") {
       try {
         // base64 blobs cannot be inspected, so they cannot be released redacted
-        if (carriesBlob(result)) throw new Error("uninspectable");
-        const transformed = redactPiiPayload(result, piiIntl);
+        if (carriesBlob(labelled)) throw new Error("uninspectable");
+        const transformed = redactPiiPayload(labelled, piiIntl);
         outputHits = transformed.hits;
         released = transformed.value as Record<string, unknown>;
       } catch {
         withheldReason = "output could not be released under the PII redaction policy";
       }
-    } else if (piiMode) {
+    } else if (outPiiMode) {
       // B3S-04: a base64 `blob` is decoded and scanned with the rest; one
       // that cannot be scanned withholds the result (every mode but off)
       if (blobs.unscannable) {
         withheldReason = "output carries encoded content that cannot be scanned for PII";
       } else {
-        const chk = enforcePII(piiMode, { output: scannableMcpText(result, blobs) }, piiIntl);
+        const chk = enforcePII(outPiiMode, { output: scannableMcpText(labelled, blobs) }, piiIntl);
         outputHits = chk.hits;
         if (chk.action === "block") withheldReason = `output contains PII: ${piiCategoryList(chk.hits)}`;
       }
@@ -818,7 +831,7 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
         userId,
         serverId,
         toolName: grant,
-        detail: { receiptClass:"decision", phase: "pii", method, pii: { mode: piiMode, action: "block", phase: "output", inputHits, outputHits }, projectId },
+        detail: { receiptClass:"decision", phase: "pii", method, pii: { mode: outPiiMode, action: "block", phase: "output", inputHits, outputHits }, projectId },
         effect: "deny",
         ruleId: "pii-blocked",
         ruleChain: [],
@@ -826,12 +839,12 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
       });
       return { kind: "output_withheld", reason: withheldReason };
     }
-    if (piiMode === "warn" && (inputHits.length > 0 || outputHits.length > 0)) {
+    if (outPiiMode === "warn" && (inputHits.length > 0 || outputHits.length > 0)) {
       await db.insert(auditLog).values({
         userId,
         serverId,
         toolName: grant,
-        detail: { receiptClass:"decision", phase: "pii", method, pii: { mode: piiMode, action: "warn", inputHits, outputHits }, projectId },
+        detail: { receiptClass:"decision", phase: "pii", method, pii: { mode: outPiiMode, action: "warn", inputHits, outputHits }, projectId },
         effect: "allow",
         ruleId: "pii-warned",
         ruleChain: [],
@@ -839,7 +852,7 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
       });
     }
     if (guardrails.active) {
-      const evaluation = await runGuardrailsAsync(guardrails, "output", scannableMcpText(result, blobs));
+      const evaluation = await runGuardrailsAsync(guardrails, "output", scannableMcpText(labelled, blobs));
       const g = guardrailOutcome(evaluation);
       if (g) {
         await recordGuardrailDecision(db, {
@@ -868,7 +881,7 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
       source: { kind: "mcp_tool", serverId, toolName: methodLabel(method) },
       upstream: result,
       delivered: released,
-      classification: classifyScannedContent({ scanned: Boolean(piiMode), piiHits: outputHits.length, piiWithheld: false }),
+      classification: classifyScannedContent({ scanned: Boolean(outPiiMode), piiHits: outputHits.length, piiWithheld: false }),
       decisionAuditId,
       contextId: null,
       projectId,
@@ -959,14 +972,19 @@ function carriesBlob(value: unknown, depth = 0): boolean {
 
 /** the output scans for one relayed upstream notification: null = drop it */
 async function scanForRelay(
-  payload: unknown,
+  raw: unknown,
   ctx: {
+    /** ADR-0363 (E44): the org's label policy, loaded at most once per relayed call */
+    labels: ReturnType<typeof lazyLabelPolicy>;
     projectId: string | null;
     piiIntl: Awaited<ReturnType<typeof piiInternationalCategories>>;
     piiMode: Awaited<ReturnType<typeof projectPiiMode>>;
     guardrails: Awaited<ReturnType<typeof resolveGuardrailPolicy>>;
   },
 ): Promise<unknown | null> {
+  // labels first: a payload a label blocks (or that cannot be read for one) is dropped, a `redact` one is a marker
+  const payload = await labelRelayedValue(raw, ctx.labels);
+  if (payload === null) return null;
   let value: unknown = payload;
   const blobs = decodeMcpBlobs(payload);
   try {

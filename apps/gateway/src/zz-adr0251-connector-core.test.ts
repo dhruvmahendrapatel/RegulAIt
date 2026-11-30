@@ -12,7 +12,7 @@ import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { relaxStepUpAround } from "./testing/step-up-posture.js";
 import { removeEgressAllowEntry } from "./testing/egress-allow-cleanup.js";
-import { and, approvals, auditLog, desc, eq, orgSettings, ORG_SETTINGS_ID, resourceApprovalRules, resourceRateLimits, resourceRateReservations, type Db } from "@regulait/db";
+import { and, approvals, auditLog, desc, eq, orgSettings, ORG_SETTINGS_ID, resourceApprovalRules, resourceRateLimits, resourceRateReservations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { evaluateConnector, RESOURCE_RULE_IDS, type ExecutionMode } from "@regulait/policy-kernel";
 import { builderKit, type BuilderKit, type Person } from "./testing/builder-fixture.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -275,7 +275,7 @@ describe("ADR-0251 review #715 finding 3: a call's side rows do not spend a seco
         base: { effect: "allow", ruleId: "g", reason: "granted", ruleChain: [] },
         canQueue: true,
       });
-      expect(d.effect).toBe("allow");
+      expect(d.effect).toBe(AUDIT_EFFECT.allow);
       expect(await count()).toBe(base + 1);
     } finally {
       await k.db.delete(resourceRateLimits).where(eq(resourceRateLimits.id, limit!.id));
@@ -342,7 +342,7 @@ describe("ADR-0251 hard windows: concurrent calls never overshoot a limit", () =
         base: { effect: "allow", ruleId: "g", reason: "granted", ruleChain: [] },
         canQueue: true,
       });
-      expect(refused.effect).toBe("deny");
+      expect(refused.effect).toBe(AUDIT_EFFECT.deny);
       expect(await slots()).toBe(0);
       // the second call takes the last slot (reserved, and its decision row is not counted twice); the third is refused
       expect((await invoke(solo, "read")).statusCode).toBe(200);

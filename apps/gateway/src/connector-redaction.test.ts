@@ -4,7 +4,7 @@ import { removeEgressAllowEntry } from "./testing/egress-allow-cleanup.js";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { auditLog, connectorGrants, connectors, createDb, egressAllowHosts, eq, guardrailConfigs, runMigrations, sql, traceSpans, usageEvents, type Db } from "@regulait/db";
+import { auditLog, connectorGrants, connectors, createDb, egressAllowHosts, eq, guardrailConfigs, runMigrations, sql, traceSpans, usageEvents, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxDataPostureForTest } from "./testing/strict-data-posture.js";
 import * as connectionEgress from "./connection-egress.js";
@@ -176,7 +176,7 @@ describe("connector redaction through the real route and HTTP adapter", () => {
     const f = await fixture();
     const result = await f.invoke({ text: RAW }, "other-records");
     expect(result.statusCode).toBe(403);
-    expect(result.json().decision.effect).toBe("deny");
+    expect(result.json().decision.effect).toBe(AUDIT_EFFECT.deny);
     expect(calls).toHaveLength(0);
     expect((await f.evidence()).usage).toHaveLength(0);
   });
@@ -265,7 +265,7 @@ describe("connector redaction through the real route and HTTP adapter", () => {
     // the refusal at execution is a deny audit row, not only a trace span (SEC-DEFAULTS item 3)
     const refusals = evidence.audit.filter((row) => row.ruleId === "connector-policy-changed");
     expect(refusals).toHaveLength(1);
-    expect(refusals[0]!.effect).toBe("deny");
+    expect(refusals[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(refusals[0]!.detail).toMatchObject({ phase: "execution", externalRequests: 0, mayHaveExecuted: false, withheld: true });
   });
 
@@ -309,7 +309,7 @@ describe("connector redaction through the real route and HTTP adapter", () => {
       // the refusal at release is a deny audit row too (SEC-DEFAULTS item 3)
       const refusals = evidence.audit.filter((row) => row.ruleId === "connector-policy-changed");
       expect(refusals).toHaveLength(1);
-      expect(refusals[0]!.effect).toBe("deny");
+      expect(refusals[0]!.effect).toBe(AUDIT_EFFECT.deny);
       expect(refusals[0]!.detail).toMatchObject({ phase: "release", mayHaveExecuted: true, withheld: true });
       expect(JSON.stringify([result.json(), evidence])).not.toContain(RAW);
     } finally {
