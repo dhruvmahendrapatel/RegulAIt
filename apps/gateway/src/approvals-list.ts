@@ -13,7 +13,6 @@ export interface ApprovalListRow {
   id: string;
   objectType: string;
   status: string;
-  priority: string;
   toolName: string | null;
   stageId: string | null;
   requestedAt: Date | string;
@@ -23,6 +22,8 @@ export interface ApprovalListRow {
   approverName: string | null;
   decidedByName: string | null;
   objectLabel: string | null;
+  /** ADR-0046 sidecar; the ADR-0342 task priority lives on it (no assignment reads as normal) */
+  assignment?: { priority?: string | null } | undefined;
 }
 
 /**
@@ -40,7 +41,6 @@ export const APPROVALS_LIST: ListSpec<ApprovalListRow> = {
     requested: { expr: approvals.requestedAt, keysetAt: approvals.requestedAt },
     decided: { expr: approvals.decidedAt },
     status: { expr: approvals.status },
-    priority: { expr: sql`CASE ${approvals.priority} WHEN 'low' THEN 0 WHEN 'normal' THEN 1 WHEN 'high' THEN 2 WHEN 'urgent' THEN 3 END`, then: [approvals.requestedAt] },
     kind: { expr: approvals.objectType },
     requester: { expr: nameOf(approvals.userId) },
     approver: { expr: nameOf(approvals.approverUserId) },
@@ -57,7 +57,7 @@ export const APPROVALS_LIST: ListSpec<ApprovalListRow> = {
       value: (r) => [r.objectType.replace(/_/g, " "), r.objectLabel ?? r.toolName].filter(Boolean).join(" · "),
     },
     status: { label: "Status", value: (r) => r.status },
-    priority: { label: "Priority", value: (r) => r.priority },
+    priority: { label: "Priority", value: (r) => r.assignment?.priority ?? "normal" },
     kind: { label: "Kind", value: (r) => r.objectType.replace(/_/g, " ") },
     requester: { label: "Requested by", value: (r) => r.requestedByName },
     approver: { label: "Approver", value: (r) => r.approverName },

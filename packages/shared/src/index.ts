@@ -5191,7 +5191,6 @@ export * from "./external-mfa.js";
 export * from "./fairness.js";
 // ADR-0348: declared lifecycle state machines (one transition table each; agents read `describe`)
 export * from "./state-machine.js";
-export * from "./approval-priority.js";
 export * from "./state-machines.js";
 export * from "./workflow-fragment-machine.js";
 // ADR-0340 slice 3: the workflow migration and template canary lifecycles

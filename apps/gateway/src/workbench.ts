@@ -948,7 +948,8 @@ export function registerWorkbenchRoutes(app: FastifyInstance, db: Db, opts: Work
         const load = personLoad.get(person) ?? { userId: person, open: 0, claimed: 0, priorities: { low: 0, normal: 0, high: 0, urgent: 0 } };
         load.open += 1;
         if (a?.claimedByUserId) load.claimed += 1;
-        load.priorities[row.priority] = (load.priorities[row.priority] ?? 0) + 1;
+        const priority = a?.priority ?? "normal";
+        load.priorities[priority] = (load.priorities[priority] ?? 0) + 1;
         personLoad.set(person, load);
       }
       const kind = a?.assigneeKind ?? "user";

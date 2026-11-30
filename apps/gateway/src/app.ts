@@ -146,7 +146,7 @@ import {
   csvRecord,
 } from "@regulait/shared";
 import { governedEvaluate } from "./governed-evaluate.js";
-import { registerApprovalPriorityRoutes, taskWidgetItem } from "./approval-priorities.js";
+import { taskWidgetItem } from "./approval-priorities.js";
 import { APPROVALS_PAGE_LIMIT, approvalsListQuery } from "./list-queries.js";
 import { checkMcpTransportWrite, refuseMcpServerWrite } from "./mcp-egress.js";
 import {
@@ -4406,7 +4406,10 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
       objectType ? eq(approvals.objectType, objectType) : undefined,
       // ANDed with `scopeCondition`, never substituted for it
       approverUserId ? eq(approvals.approverUserId, approverUserId) : undefined,
-      priority ? eq(approvals.priority, priority) : undefined,
+      // ADR-0342 slice 2: the assignment's priority, never a second copy on the approval row; a filter only narrows
+      priority
+        ? sql`coalesce((select aa.priority from approval_assignments aa where aa.approval_id = ${approvals.id}), 'normal') = ${priority}`
+        : undefined,
       scopeCondition,
     ].filter((c) => c !== undefined);
     const listWhere = conditions.length > 0 ? and(...conditions) : undefined;
@@ -4868,6 +4871,7 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
                 ruleId: a.ruleId,
                 quorum: a.quorum,
                 claimedByUserId: a.claimedByUserId,
+                priority: a.priority,
                 claimable:
                   a.assigneeKind !== "user" && a.claimedByUserId === null && r.status === "pending",
                 slaState: a.slaState,
@@ -4908,7 +4912,6 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
   // ADR-0226: the queue as an Excel file, read through approvalsScope (the
   // visibility a non-admin's page has, never wider) and audited before the first
   // byte by sendListExport (the list-export-xlsx row every list export writes).
-  registerApprovalPriorityRoutes(app, db);
   app.get("/v1/approvals/task-widget", async (req, reply) => {
     try {
       const q = req.query as Record<string, unknown>;

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { approvals, approvalAssignments, approvalDelegations, approvalAssignmentRules, teams, teamMembers, roles, roleAssignments, governanceReviewPolicy, orgSettings, ORG_SETTINGS_ID, auditLog, createDb, eq, inArray, runMigrations, sql, type Db } from "@regulait/db";
+import { approvals, approvalAssignments, approvalDelegations, approvalAssignmentRules, teams, teamMembers, roles, roleAssignments, governanceReviewPolicy, orgSettings, ORG_SETTINGS_ID, createDb, eq, inArray, runMigrations, type Db } from "@regulait/db";
 import { strFromU8, unzipSync } from "fflate";
 import { buildApp } from "./app.js";
 
@@ -36,8 +36,9 @@ async function approval(overrides: Partial<typeof approvals.$inferInsert> = {}) 
   ids.push(row!.id);
   return row!;
 }
-function patch(id: string, priority: string, expectedPriority = "normal", auth = headers) {
-  return app.inject({ method: "PATCH", url: `/v1/approvals/${id}/priority`, headers: auth, payload: { priority, expectedPriority } });
+async function withPriority(row: typeof approvals.$inferSelect, priority: "low" | "normal" | "high" | "urgent") {
+  await db.insert(approvalAssignments).values({ approvalId: row.id, assigneeKind: "user", assigneeId: row.approverUserId, priority });
+  return row;
 }
 beforeAll(async () => {
   db = createDb(url!);
@@ -63,83 +64,28 @@ afterAll(async () => {
   if (app) await app.close();
 });
 
-describe("ADR-0352 approval priority", () => {
-  it("defaults to normal; mutation preserves every consent and decision field", async () => {
-    const row = await approval({ quorum: 2, signatureMode: "passkey", argumentsDigest: "a".repeat(64), namedApproverUserId: reviewer });
-    expect(row.priority).toBe("normal");
-    const response = await patch(row.id, "urgent");
-    expect(response.statusCode, response.body).toBe(200);
-    const [updated] = await db.select().from(approvals).where(eq(approvals.id, row.id));
-    expect(updated).toEqual({ ...row, priority: "urgent" });
-    const audits = await db.select().from(auditLog).where(eq(auditLog.objectId, row.id));
-    expect(audits.filter(a => a.ruleId === "approval-priority-changed")).toHaveLength(1);
-    expect(audits.find(a => a.ruleId === "approval-priority-changed")!.detail).toEqual({ receiptClass: "excluded", approvalId: row.id, from: "normal", to: "urgent" });
-    expect((await patch(row.id, "urgent", "urgent")).json().changed).toBe(false);
-  });
-  it("refuses non-admins, unknown levels, stale writes and every decided status", async () => {
-    const row = await approval();
-    expect((await patch(row.id, "high", "normal", reviewerAuth)).statusCode).toBe(403);
-    expect((await patch(row.id, "high", "normal", outsiderAuth)).statusCode).toBe(403);
-    expect((await patch(row.id, "critical")).statusCode).toBe(400);
-    expect((await patch(row.id, "high", "low")).statusCode).toBe(409);
-    for (const status of ["approved", "denied", "returned", "consumed", "superseded"] as const) {
-      const decided = await approval({ status });
-      expect((await patch(decided.id, "high")).json().error).toBe("approval_not_pending");
-    }
-  });
-  it("serializes concurrent writes at one expected priority", async () => {
-    const row = await approval();
-    const results = await Promise.all([patch(row.id, "high"), patch(row.id, "low")]);
-    expect(results.map(r => r.statusCode).sort()).toEqual([200, 409]);
-    const audit = await db.select().from(auditLog).where(eq(auditLog.objectId, row.id));
-    expect(audit.filter(a => a.ruleId === "approval-priority-changed")).toHaveLength(1);
-  });
-  it("refuses a priority edit after a concurrent terminal transition wins the row lock", async () => {
-    const row = await approval();
-    let release!: () => void;
-    let acquired!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    const locked = new Promise<void>(resolve => { acquired = resolve; });
-    const terminal = db.transaction(async tx => {
-      await tx.select().from(approvals).where(eq(approvals.id, row.id)).for("update");
-      acquired();
-      await gate;
-      await tx.update(approvals).set({ status: "superseded" }).where(eq(approvals.id, row.id));
-    });
-    await locked;
-    const pendingEdit = patch(row.id, "urgent");
-    release();
-    await terminal;
-    expect((await pendingEdit).statusCode).toBe(409);
-    const [fresh] = await db.select().from(approvals).where(eq(approvals.id, row.id));
-    expect(fresh).toMatchObject({ status: "superseded", priority: "normal" });
-  });
-  it("rolls back the metadata update if the audit insertion fails", async () => {
-    const row = await approval();
-    // Transaction-local test trigger rejects this one audit only; removed in finally.
-    await db.execute(sql`CREATE FUNCTION c3_refuse_audit() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$ BEGIN IF NEW.rule_id = 'approval-priority-changed' THEN RAISE EXCEPTION 'test audit refusal'; END IF; RETURN NEW; END $$`);
-    await db.execute(sql`CREATE TRIGGER c3_refuse_audit BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION c3_refuse_audit()`);
-    try {
-      expect((await patch(row.id, "high")).statusCode).toBe(500);
-      const [fresh] = await db.select().from(approvals).where(eq(approvals.id, row.id));
-      expect(fresh!.priority).toBe("normal");
-    } finally {
-      await db.execute(sql`DROP TRIGGER c3_refuse_audit ON audit_log`);
-      await db.execute(sql`DROP FUNCTION c3_refuse_audit()`);
-    }
-  });
+describe("ADR-0342 addendum: approval queue priority filter, export, workload and task widget", () => {
   it("filters and sorts server-side while preserving the legacy default", async () => {
-    const earlier = await approval({ priority: "low", requestedAt: new Date("2025-01-01T00:00:00Z") });
-    const later = await approval({ priority: "urgent", requestedAt: new Date("2025-01-02T00:00:00Z") });
+    const earlier = await withPriority(await approval({ requestedAt: new Date("2025-01-01T00:00:00Z") }), "low");
+    const later = await withPriority(await approval({ requestedAt: new Date("2025-01-02T00:00:00Z") }), "urgent");
+    const unassigned = await approval({ requestedAt: new Date("2025-01-03T00:00:00Z") });
     const legacy = await app.inject({ url: "/v1/approvals?order=asc", headers: reviewerAuth });
     expect(legacy.statusCode).toBe(200);
     expect(legacy.json().approvals.slice(0, 2).map((r: { id: string }) => r.id)).toEqual([earlier.id, later.id]);
     const filtered = await app.inject({ url: "/v1/approvals?priority=urgent&sort=priority&dir=desc&count=exact", headers: reviewerAuth });
     expect(filtered.statusCode).toBe(200);
-    expect(filtered.json().items.every((r: { priority: string }) => r.priority === "urgent")).toBe(true);
+    const urgentIds = filtered.json().items.map((r: { id: string }) => r.id);
+    expect(urgentIds).toContain(later.id);
+    expect(filtered.json().items.every((r: { assignment?: { priority?: string } }) => r.assignment?.priority === "urgent")).toBe(true);
     const legacyFilter = await app.inject({ url: "/v1/approvals?priority=low", headers: reviewerAuth });
-    expect(legacyFilter.json().approvals.every((r: { priority: string }) => r.priority === "low")).toBe(true);
+    expect(legacyFilter.json().approvals.map((r: { id: string }) => r.id)).toContain(earlier.id);
+    expect(legacyFilter.json().approvals.every((r: { assignment?: { priority?: string } }) => r.assignment?.priority === "low")).toBe(true);
+    // no assignment reads as normal, never as a match for another level
+    const normal = await app.inject({ url: "/v1/approvals?priority=normal&count=exact&limit=100", headers: reviewerAuth });
+    expect(normal.json().items.map((r: { id: string }) => r.id)).toContain(unassigned.id);
+    expect(urgentIds).not.toContain(unassigned.id);
     const widget = await app.inject({ url: "/v1/approvals/task-widget?sort=priority&dir=desc&limit=100", headers: reviewerAuth });
+    expect(widget.statusCode, widget.body).toBe(200);
     const rank: Record<string, number> = { low: 0, normal: 1, high: 2, urgent: 3 };
     const ranks = widget.json().items.map((r: { priority: string }) => rank[r.priority]);
     expect(ranks).toEqual([...ranks].sort((a: number, b: number) => b - a));
@@ -164,8 +110,8 @@ describe("ADR-0352 approval priority", () => {
     expect(all.json().items.some((r: { id: string }) => r.id === visible.id)).toBe(true);
     expect(all.json().items.some((r: { id: string }) => r.id === hidden.id)).toBe(false);
     for (const item of all.json().items) {
-      expect(item.priorityLifecycle.transitions.every((t: { allowed: boolean }) => !t.allowed)).toBe(true);
-      expect(item.links.priority).toBeNull();
+      expect(item.actions.schedule.allowed).toBe(false);
+      expect(item.links.schedule).toBeNull();
       expect(item.deadlines.workflowStage.available).toBe(false);
     }
     expect((await app.inject({ url: "/v1/approvals/task-widget?limit=100000", headers: reviewerAuth })).statusCode).toBe(400);
@@ -194,12 +140,12 @@ describe("ADR-0352 approval priority", () => {
     const poolTask = await approval({ objectType: "mcp_tool", userId: requester, approverUserId: outsider, namedApproverUserId: outsider, approverRoleId: role!.id });
     const reviewTask = await approval({ userId: requester, approverUserId: outsider, reviewRoleId: `c3-review-${fixtureSuffix}`, reviewRoleName: "Fixture review", reviewRound: 1 });
     const direct = await approval();
-    const teamTask = await approval({ approverUserId: requester, priority: "high" });
-    const roleTask = await approval({ approverUserId: requester, priority: "urgent" });
+    const teamTask = await approval({ approverUserId: requester });
+    const roleTask = await approval({ approverUserId: requester });
     const dueAt = new Date(Date.now() + 3600000);
     await db.insert(approvalAssignments).values([
-      { approvalId: teamTask.id, assigneeKind: "team", assigneeId: team!.id, claimedByUserId: member.id, claimedAt: new Date(), dueAt, slaState: "ok" },
-      { approvalId: roleTask.id, assigneeKind: "role", assigneeId: role!.id },
+      { approvalId: teamTask.id, assigneeKind: "team", assigneeId: team!.id, claimedByUserId: member.id, claimedAt: new Date(), dueAt, slaState: "ok", priority: "high" },
+      { approvalId: roleTask.id, assigneeKind: "role", assigneeId: role!.id, priority: "urgent" },
     ]);
     for (const actor of [member, delegated, nonmember]) {
       const list = await app.inject({ url: "/v1/approvals?status=pending&count=exact&limit=100", headers: actor.auth });
@@ -233,5 +179,28 @@ describe("ADR-0352 approval priority", () => {
     expect(workload.json().assigneeLoad.find((b: { userId: string }) => b.userId === outsider)).toBeUndefined();
     const load = workload.json().assigneeLoad.find((b: { userId: string }) => b.userId === reviewer);
     expect(Object.values(load.priorities).reduce((a: number, b) => a + Number(b), 0)).toBe(load.open);
+  });
+  it("admins get the audited schedule route as the only priority action; decided items get none", async () => {
+    const pending = await withPriority(await approval(), "high");
+    const decided = await withPriority(await approval({ status: "approved" }), "low");
+    const bare = await approval();
+    const widget = await app.inject({ url: "/v1/approvals/task-widget?limit=100&count=exact", headers });
+    expect(widget.statusCode, widget.body).toBe(200);
+    const byId = new Map(widget.json().items.map((r: { id: string }) => [r.id, r]));
+    const p = byId.get(pending.id) as { priority: string; links: { schedule: { href: string; method: string; stepUpToLoosen: boolean } } };
+    expect(p.priority).toBe("high");
+    expect(p.links.schedule).toEqual({ method: "PUT", href: `/v1/approvals/${pending.id}/schedule`, stepUpToLoosen: true });
+    const d = byId.get(decided.id) as { links: { schedule: unknown }; actions: { schedule: { allowed: boolean } } } | undefined;
+    if (d) { expect(d.links.schedule).toBeNull(); expect(d.actions.schedule.allowed).toBe(false); }
+    // an approval with no priority set reads as normal; the link follows whether an assignment exists to schedule
+    const b = byId.get(bare.id) as { priority: string; assignment: unknown; links: { schedule: unknown } };
+    expect(b.priority).toBe("normal");
+    const [bareAssignment] = await db.select().from(approvalAssignments).where(eq(approvalAssignments.approvalId, bare.id));
+    expect(b.links.schedule === null).toBe(bareAssignment === undefined);
+    // a non-admin never gets the link, even on a pending item that has an assignment
+    const asReviewer = await app.inject({ url: "/v1/approvals/task-widget?limit=100", headers: reviewerAuth });
+    for (const item of asReviewer.json().items) expect(item.links.schedule).toBeNull();
+    // the duplicate write path is gone
+    expect((await app.inject({ method: "PATCH", url: `/v1/approvals/${pending.id}/priority`, headers, payload: { priority: "low", expectedPriority: "high" } })).statusCode).toBe(404);
   });
 });
