@@ -290,6 +290,15 @@ export const users = pgTable("users", {
    * account. A connector that correlates by SCIM id first can find the
    * existing row and re-map the email onto it. */
   scimExternalId: text("scim_external_id"),
+  /** ADR-0037 amendment (pending migration `users_scim_name_title`): the SCIM
+   * `name.givenName`, `name.familyName` and `title` that Entra ID's default
+   * mapping sends. IdP-asserted profile text, written only from SCIM; NULL =
+   * never sent. They grant nothing (not in the 0313 users guard), and
+   * `name.formatted` stays `displayName`. DB CHECKs: 1-256 chars, trimmed, no
+   * control characters. */
+  givenName: text("given_name"),
+  familyName: text("family_name"),
+  jobTitle: text("job_title"),
   /** login lockout counters (org_settings dials set the thresholds) */
   failedLoginCount: integer("failed_login_count").notNull().default(0),
   lastFailedLoginAt: timestamp("last_failed_login_at", { withTimezone: true }),

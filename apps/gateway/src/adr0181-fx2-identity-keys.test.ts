@@ -351,7 +351,11 @@ describe("ADR-0181 FX2 migration 0160 — no grandfathering, every change audite
 
     up = createDb(urlFor(UPGRADE_DB));
     await runMigrations(up, partial);
-    const [u] = await up.insert(users).values({ email: "fx2-up@fx2.example", displayName: "Up" }).returning();
+    // raw SQL, not `up.insert(users)`: Drizzle names every column of TODAY's users table, and this database
+    // stops at 0159, so a users column added by a later migration would not exist here yet
+    const { rows: [u] } = await up.execute<{ id: string }>(
+      sql`insert into users (email, display_name) values ('fx2-up@fx2.example', 'Up') returning id`,
+    );
     const key = (name: string, expiresAt: Date | null, revokedAt: Date | null = null) =>
       up.insert(apiKeys).values({ userId: u!.id, name, tokenHash: `fx2-${name}-${RUN}`, expiresAt, revokedAt }).returning();
     ids.never = (await key("never", null))[0]!.id;

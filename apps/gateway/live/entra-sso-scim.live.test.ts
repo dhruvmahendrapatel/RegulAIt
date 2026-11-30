@@ -134,7 +134,7 @@ describe("[live:entra-shapes] Entra's SCIM request shapes against /scim/v2 (no t
     expect(lookup.json().totalResults).toBe(1);
   });
 
-  it("Entra's DEFAULT mapping: create is accepted, a PATCH of name.givenName/title is refused (gap G0-2)", async () => {
+  it("Entra's DEFAULT mapping: create and a PATCH of name.givenName/title are stored (G0-2 closed)", async () => {
     const userName = `entra-default-${Date.now()}@example.com`;
     const r = await scim("POST", "/scim/v2/Users", {
       schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
@@ -150,7 +150,10 @@ describe("[live:entra-shapes] Entra's SCIM request shapes against /scim/v2 (no t
       schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
       Operations: [{ op: "Replace", path: "name.givenName", value: "Changed" }, { op: "Replace", path: "title", value: "Lead" }],
     });
-    // Records today's behaviour (unknown PATCH paths are refused), so a fix flips this on purpose, not silently.
-    expect(p.statusCode, p.body).toBe(400);
+    // G0-2 is fixed: the default mapping's profile attributes are stored and projected back.
+    expect(p.statusCode, p.body).toBe(200);
+    expect(p.json().name.givenName).toBe("Changed");
+    expect(p.json().name.familyName).toBe("Default");
+    expect(p.json().title).toBe("Lead");
   });
 });

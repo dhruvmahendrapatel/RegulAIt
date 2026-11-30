@@ -205,3 +205,23 @@ membership write carries a comment saying so; `PUT`/`PATCH` on `/Groups` reconci
 grant nothing. Also unbuilt: SCIM `/Me`, `/ResourceTypes` and `/Schemas`; ETag/version
 concurrency; sort; bulk; and real-connector interop testing against live Okta/Entra tenants, which
 the ADR already names as required before claiming support for a named IdP.
+
+## Amendment (2026-11-29): Entra ID's default profile attributes (PILOT_READINESS G0-2)
+
+Entra ID's default user mapping sends `name.givenName`, `name.familyName` and `title`. A create carried them and they
+were dropped; a PATCH of them was a 400 `invalidPath`, so a default-mapped Entra app failed on its first update. They
+are now **stored** (pending migration `users_scim_name_title`: nullable `users.given_name`, `family_name`, `job_title`),
+projected back on every User resource, and audited like the other attributes. Storing rather than ignoring them means a
+GET answers what Entra wrote, so its reconcile does not re-send them every cycle.
+
+- **Strict values.** Each is a string of 1 to 256 code points after trimming, with no control characters (C0, C1,
+  U+2028, U+2029). Anything else is a 400 `invalidValue` and nothing is written; nothing is truncated or cleaned. DB
+  CHECKs repeat the rule. A PATCH `add`/`replace` with an empty string is refused (say `remove`); on POST and PUT an
+  empty value is unassigned (RFC 7643 §2.5). PUT replaces the resource, so it clears a profile value it omits.
+- **Shapes accepted.** One path per operation (Entra's default), the path-less object with dotted keys (Entra with
+  `aadOptscim062020`), and the complex `{path: "name", value: {...}}`. An unknown sub-attribute (`name.middleName`) is
+  still `invalidPath`, and so is removing `name` whole, because `name.formatted` is `displayName` and is required.
+  Other attributes (addresses, phone numbers, the enterprise extension) stay refused, never silently dropped.
+- **Scope.** The columns grant nothing, so like `display_name` they are outside the 0313 users guard. `active` now
+  also accepts the string `"False"`/`"True"` in any case, which Entra sends without the flag; other strings stay
+  `invalidValue`. Field-level value errors now answer `invalidValue` rather than `invalidPath`.
