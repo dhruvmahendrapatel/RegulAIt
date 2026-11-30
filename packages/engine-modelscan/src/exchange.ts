@@ -2,7 +2,9 @@
  * ADR-0187 B5-M (decision 104) — HOW THE RUNNER AND THE SCANNER TALK: two containers of one image,
  * and two tmpfs-backed volumes.
  *
- *   runner  (network: engines; holds the runner key)   jobs: read-write   results: read-only
+ *   runner  (network: engines; holds the runner key)   jobs: read-write   results: read-write (ADR-0242 L4.4: the
+ *                                                      shared exchange removes a run's results on release and reconcile;
+ *                                                      do not mount it read-only)
  *   scanner (network_mode: none; no token, no state)     jobs: read-only    results: read-write (/out)
  *
  * The scanner can reach nothing at all (no network), never holds the runner credential, and reads
@@ -123,15 +125,9 @@ export class ExchangeScanExecutor implements ScanExecutor {
     scanJobSchema.parse(job);
     // PR #212 review sweep [4234946096]: an already-aborted signal publishes nothing
     if (signal.aborted) return NO_ANSWER_CANCELLED;
-    // the artifact's place was written into the staged job (`stage`); the shared exchange publishes the job whole
-    // (a job staged without one publishes without one, as before)
-    const artifact = await readFile(path.join(this.staging(job.runId), PLACED_ARTIFACT_NAME)).catch((e: NodeJS.ErrnoException) => {
-      if (e.code === "ENOENT") return null;
-      throw e;
-    });
-    const files: Record<string, string | Uint8Array> = { "job.json": JSON.stringify(job) };
-    if (artifact !== null) files[PLACED_ARTIFACT_NAME] = artifact;
-    const end = await this.jobs.run({ runId: job.runId, files, timeoutMs: job.timeoutMs }, signal);
+    // the artifact's place was written into the staged job (`stage`); it stays there (never read into memory or
+    // copied: an artifact may be gigabytes) and the shared exchange adds the job file and publishes the directory
+    const end = await this.jobs.run({ runId: job.runId, files: { "job.json": JSON.stringify(job) }, timeoutMs: job.timeoutMs, keepStaging: true }, signal);
     if (end === "done") return this.collect(job.runId);
     return end === "cancelled" ? NO_ANSWER_CANCELLED : NO_ANSWER_TIMED_OUT;
   }

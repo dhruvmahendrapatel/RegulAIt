@@ -43,6 +43,28 @@ describe("jobDirRunId and isJobRunId", () => {
 });
 
 describe("the job exchange", () => {
+  it("keepStaging publishes a directory the caller already filled, without copying its files, and still clears an earlier attempt", async () => {
+    const { jobs, results } = roots();
+    const ex = new JobExchange(jobs, results, { doneFile: "done.json", pollMs: 5 });
+    mkdirSync(path.join(jobs, `${RUN}.staging`));
+    writeFileSync(path.join(jobs, `${RUN}.staging`, "big.bin"), "placed");
+    // an earlier attempt's live job and results are removed
+    mkdirSync(path.join(jobs, RUN));
+    writeFileSync(path.join(jobs, RUN, "old.json"), "{}");
+    mkdirSync(path.join(results, RUN));
+    writeFileSync(path.join(results, RUN, "done.json"), "{}");
+    const ino = statSync(path.join(jobs, `${RUN}.staging`, "big.bin")).ino;
+    const ending = ex.run({ runId: RUN, files: { "job.json": "{}" }, timeoutMs: 60_000, keepStaging: true }, new AbortController().signal);
+    await until(path.join(jobs, RUN, "job.json"));
+    expect(readdirSync(path.join(jobs, RUN)).sort()).toEqual(["big.bin", "job.json"]);
+    // the placed file is the same file (renamed with its directory, never rewritten)
+    expect(statSync(path.join(jobs, RUN, "big.bin")).ino).toBe(ino);
+    expect(existsSync(path.join(results, RUN))).toBe(false);
+    mkdirSync(path.join(results, RUN));
+    writeFileSync(path.join(results, RUN, "done.json"), "{}");
+    expect(await ending).toBe("done");
+  });
+
   it("publishes the job whole, waits for the done file, and release removes the run", async () => {
     const { jobs, results } = roots();
     const ex = new JobExchange(jobs, results, { doneFile: "done.json", pollMs: 5 });

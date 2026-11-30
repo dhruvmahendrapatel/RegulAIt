@@ -67,15 +67,34 @@ export class JobExchange {
    * hand one job to the task and wait for its end: anything of an earlier attempt of this run is removed first, a
    * run already cancelled publishes nothing, and the job's files (name → content, each a plain file name) appear whole.
    */
-  async run(job: { runId: string; files: Readonly<Record<string, string | Uint8Array>>; timeoutMs: number }, signal: AbortSignal): Promise<JobExchangeEnd> {
+  async run(
+    job: {
+      runId: string;
+      files: Readonly<Record<string, string | Uint8Array>>;
+      timeoutMs: number;
+      /**
+       * the caller already wrote into `jobs/<runId>.staging` (a large file placed in it: never read into memory or
+       * copied). That directory is kept and `files` are added to it; the live job and any results of an earlier
+       * attempt are still removed first.
+       */
+      keepStaging?: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<JobExchangeEnd> {
     if (!isJobRunId(job.runId)) throw new Error("invalid run id");
     for (const name of Object.keys(job.files)) {
       if (name === "" || name === JOB_CANCEL_FILE || name.startsWith(".") || path.basename(name) !== name) throw new Error("invalid job file name");
     }
-    await this.release(job.runId);
-    if (signal.aborted) return "cancelled";
     const staging = path.join(this.jobsRoot, `${job.runId}.staging`);
-    await mkdir(staging, { mode: 0o750 });
+    if (job.keepStaging) {
+      await rm(path.join(this.jobsRoot, job.runId), { recursive: true, force: true });
+      await rm(path.join(this.resultsRoot, job.runId), { recursive: true, force: true });
+    } else {
+      await this.release(job.runId);
+    }
+    if (signal.aborted) return "cancelled";
+    // (kept staging: created if the caller placed nothing)
+    await mkdir(staging, { mode: 0o750, recursive: job.keepStaging === true });
     for (const [name, content] of Object.entries(job.files)) {
       const tmp = path.join(staging, `.${randomUUID()}.tmp`);
       await writeFile(tmp, content, { mode: 0o640 });

@@ -3,7 +3,8 @@
  * tmpfs-backed volumes (the modelscan pattern, ADR-0187 decision 104, adapted to an engine that
  * makes model calls).
  *
- *   runner (engines network; holds the runner key)            jobs: read-write   results: read-only
+ *   runner (engines network; holds the runner key)            jobs: read-write   results: read-write (ADR-0242 L4.4:
+ *                                                             release and reconcile remove a run's results; not :ro)
  *   worker (engines network; NO runner key, NO state volume)  jobs: read-only    results: read-write (/out)
  *
  * The worker runs promptfoo. It reaches the gateway (promptfoo's model calls go to the compat
