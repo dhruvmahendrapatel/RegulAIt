@@ -50,6 +50,12 @@ describe("ADR-0049 — the small statistics are exact", () => {
     expect(input).toEqual([3, 1, 2]); // inputs are not mutated
   });
 
+  it("even-count float medians keep the exact (a + b) / 2 result, not the library's 1-ulp variant", () => {
+    expect(median([421.91, 2938.81])).toBe(1680.36);
+    expect(median([413.49079966201384, -300.0039065854996])).toBe(56.74344653825713);
+    expect(mad([421.91, 2938.81])).toBe(1258.4499999999998);
+  });
+
   it("median, MAD and the modified z-score match hand arithmetic", () => {
     const xs = [1, 2, 3, 4, 100];
     expect(median(xs)).toBe(3);
