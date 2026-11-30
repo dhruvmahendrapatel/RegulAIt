@@ -465,9 +465,10 @@ suppression list; a dry-run of a pack over a past window; the incident and rule-
   policy's `denyServers` once ADR-0298 policy content is delivered (SD4).
 - **JSONC and TOML configs.** VS Code `settings.json`, Zed and Codex `config.toml` are reported `unsupported_format`.
   Editing them safely needs a format-preserving editor that meets ADR-0176.
-- **Device-policy key for directives.** Built in slice 3 (ADR-0331 addendum): the shared ADR-0334 key signs them. The
-  key is not created when removal is turned on; it comes from the operator's file or from turning browser governance
-  on. Generating it on the removal switch's first enable is a small follow-up if an org uses removal alone.
+- **Device-policy key for directives — DONE (ADR-0331 addendum, slice 4, lane N-DEVKEY).** The shared ADR-0334 key
+  signs directives (slice 3). The removal switch's first enable now reuses the operator's key or creates the
+  install-generated one, after the step-up and audited by key id. Without either, the switch is refused `503` before the
+  step-up is spent.
 - **Restore a removed entry** (review of #871, F6 × S4). Keep the removed entry's JSON in the agent's state directory
   and add a signed restore directive; recorded as a decision in ADR-0331 ("Not in this slice").
 
