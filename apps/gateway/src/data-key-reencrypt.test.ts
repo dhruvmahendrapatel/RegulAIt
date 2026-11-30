@@ -29,6 +29,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -42,6 +43,7 @@ import {
   eq,
   gitConnections,
   modelCredentials,
+  pmConnections,
   runMigrations,
   sql,
   users,
@@ -57,12 +59,15 @@ import {
   verifyDataKeyOnBoot,
 } from "./data-key.js";
 import {
+  REENCRYPTION_RLS_REASON,
   REENCRYPTION_RULE_IDS,
   ReencryptionAborted,
   findCiphertextRegistryDrift,
+  findRlsHiddenTables,
   runReencryptionWalk,
 } from "./data-key-reencrypt.js";
 import { decryptSecret, encryptSecret, storedKeyFingerprint } from "./secrets.js";
+import { CIPHERTEXT_COLUMNS } from "./data-key.js";
 import { closeAll, dropScratchDatabase } from "./testing/scratch-db.js";
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -564,5 +569,268 @@ describe("GET /v1/security/data-key/reencryption", () => {
     } finally {
       await app.close();
     }
+  });
+});
+
+// ===========================================================================
+// 7. ROW-LEVEL SECURITY — PENDING §0 (ADR-0234 PM follow-ups)
+// ===========================================================================
+//
+// The suite's own login is a superuser, which RLS never filters. These tests
+// walk as a NON-superuser, NON-BYPASSRLS login — the deployment shape the
+// follow-up is about — and prove: (1) without a reason that login sees none
+// of the PM secrets (the bug class); (2) the walk, under the `migration`
+// reason, re-encrypts them anyway and records the reason in its evidence;
+// (3) a policy that hides rows even from that reason makes the walk REFUSE,
+// not "complete" over rows it never saw.
+
+describe("under a non-superuser login (forced RLS)", () => {
+  const ROLE = `reenc_nosu_${process.pid}_${Date.now()}`;
+  let nosu: Db | undefined;
+
+  beforeAll(async () => {
+    const password = randomBytes(18).toString("hex");
+    await admin.execute(sql.raw(`CREATE ROLE ${ROLE} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${password}'`));
+    for (const stmt of [
+      `GRANT CONNECT ON DATABASE ${SCRATCH_DB} TO ${ROLE}`,
+      `GRANT USAGE ON SCHEMA public TO ${ROLE}`,
+      `GRANT ALL ON ALL TABLES IN SCHEMA public TO ${ROLE}`,
+      `GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO ${ROLE}`,
+    ]) {
+      await db.execute(sql.raw(stmt));
+    }
+    const u = new URL(scratchUrl);
+    u.username = ROLE;
+    u.password = password;
+    nosu = createDb(u.toString());
+  });
+
+  afterAll(async () => {
+    await closeAll([
+      async () => {
+        await nosu?.$client.end();
+      },
+      async () => {
+        await db.execute(sql.raw(`DROP OWNED BY ${ROLE}`));
+      },
+      async () => {
+        await admin.execute(sql.raw(`DROP ROLE IF EXISTS ${ROLE}`));
+      },
+    ]);
+  });
+
+  async function seedPm(key: string, n = 2): Promise<Array<{ id: string; plaintext: string }>> {
+    const out: Array<{ id: string; plaintext: string }> = [];
+    for (let i = 0; i < n; i++) {
+      const pt = `pm-token-${i}`;
+      const [row] = await db
+        .insert(pmConnections)
+        .values({
+          name: `walk-pm-${i}-${Date.now()}`,
+          provider: "mock",
+          project: "WALK",
+          tokenCiphertext: legacy(encryptSecret(key, pt)),
+        })
+        .returning();
+      out.push({ id: row!.id, plaintext: pt });
+    }
+    await settleEstimates();
+    return out;
+  }
+
+  /** the fail-loud check reads the statistics system's live-row estimate, which
+   * the inserting backend flushes when it goes idle (about a second): wait for
+   * every registry table's estimate to match its real row count */
+  async function settleEstimates(): Promise<void> {
+    const deadline = Date.now() + 20_000;
+    for (const table of ["users", "pm_connections", "robot_secrets"]) {
+      for (;;) {
+        // this file's own superuser login: the real count, unfiltered by RLS
+        const res = await db.execute(sql.raw(
+          `SELECT (SELECT count(*) FROM ${table})::int AS real,
+                  (SELECT n_live_tup FROM pg_stat_user_tables WHERE relname = '${table}')::int AS est`,
+        ));
+        const row = (res as unknown as { rows: Array<{ real: number; est: number | null }> }).rows[0]!;
+        if (row.est === row.real) break;
+        if (Date.now() > deadline) throw new Error(`the ${table} estimate did not settle in 20s`);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+  }
+
+  it("without a reason, that login sees NONE of the PM secrets (the bug the reason fixes)", async () => {
+    await resetScenario(FP_A);
+    await db.delete(pmConnections);
+    await seedPm(KEY_A);
+    const unscoped = await nosu!.execute(sql.raw(`SELECT count(*)::int AS n FROM pm_connections`));
+    expect(Number((unscoped as unknown as { rows: Array<{ n: number }> }).rows[0]!.n)).toBe(0);
+  });
+
+  it("the walk re-encrypts the PM secrets anyway, and its audit evidence records the reason and login", async () => {
+    await resetScenario(FP_A);
+    await db.delete(pmConnections);
+    const seeded = await seedPm(KEY_A);
+    expect(await findRlsHiddenTables(nosu!)).toEqual([]);
+
+    const outcome = await runReencryptionWalk(nosu!, { newKeyHex: KEY_B, oldKeyHex: KEY_A, batchSize: 1 });
+    expect(outcome.kind).toBe("completed");
+    if (outcome.kind !== "completed") return;
+    const pm = outcome.perColumn.find((c) => c.table === "pm_connections" && c.column === "token_ciphertext")!;
+    expect(pm.reencrypted).toBe(seeded.length);
+
+    for (const s of seeded) {
+      const [row] = await db.select().from(pmConnections).where(eq(pmConnections.id, s.id));
+      expect(decryptSecret(KEY_B, row!.tokenCiphertext)).toBe(s.plaintext);
+      expect(() => decryptSecret(KEY_A, row!.tokenCiphertext)).toThrow();
+    }
+
+    const evidence = await db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.ruleId, REENCRYPTION_RULE_IDS.completed), sql`${auditLog.detail}->>'runId' = ${outcome.runId}`));
+    expect(evidence).toHaveLength(1);
+    const detail = evidence[0]!.detail as { rlsReason?: string; login?: { role: string; superuser: boolean; bypassRls: boolean } };
+    expect(detail.rlsReason).toBe(REENCRYPTION_RLS_REASON);
+    expect(detail.rlsReason).toBe("migration");
+    expect(detail.login).toEqual({ role: ROLE, superuser: false, bypassRls: false });
+    const started = await db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.ruleId, REENCRYPTION_RULE_IDS.started), sql`${auditLog.detail}->>'runId' = ${outcome.runId}`));
+    expect((started[0]!.detail as { rlsReason?: string }).rlsReason).toBe("migration");
+    // no key material in the evidence: only fingerprints
+    const text = JSON.stringify(evidence[0]) + JSON.stringify(started[0]);
+    expect(text).not.toContain(KEY_A);
+    expect(text).not.toContain(KEY_B);
+  });
+
+  it("FAILS LOUDLY when a table it must rewrite reads as empty under its reason, and touches nothing", async () => {
+    await resetScenario(FP_A);
+    await db.delete(pmConnections);
+    const seeded = await seedPm(KEY_A);
+    const before = await db.select().from(pmConnections);
+    // a policy that admits nobody, not even `migration`: AND-ed with the rest
+    await db.execute(sql.raw(`CREATE POLICY walk_hide_all ON pm_connections AS RESTRICTIVE FOR ALL USING (false)`));
+    try {
+      const hidden = await findRlsHiddenTables(nosu!);
+      expect(hidden.map((h) => h.table)).toEqual(["pm_connections"]);
+
+      const runsBefore = (await db.select().from(dataKeyReencryptionRuns)).length;
+      const outcome = await runReencryptionWalk(nosu!, { newKeyHex: KEY_B, oldKeyHex: KEY_A });
+      expect(outcome.kind).toBe("refused");
+      const reason = (outcome as { reason: string }).reason;
+      expect(reason).toContain("pm_connections");
+      expect(reason).toContain("read as EMPTY");
+      expect(reason).toContain("'migration'");
+      // refused = nothing touched: no run, every ciphertext byte-identical
+      expect((await db.select().from(dataKeyReencryptionRuns)).length).toBe(runsBefore);
+      // but the attempt is evidence: one refusal row naming the hidden table
+      const refusals = await db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.ruleId, REENCRYPTION_RULE_IDS.refused), sql`${auditLog.detail}->>'stage' = 'preflight'`));
+      expect(refusals.length).toBeGreaterThanOrEqual(1);
+      const last = refusals.at(-1)!.detail as { hiddenTables?: Array<{ table: string }>; rlsReason?: string };
+      expect(last.hiddenTables?.map((h) => h.table)).toEqual(["pm_connections"]);
+      expect(last.rlsReason).toBe("migration");
+      const after = await db.select().from(pmConnections);
+      expect(after.map((r) => r.tokenCiphertext).sort()).toEqual(before.map((r) => r.tokenCiphertext).sort());
+      expect(seeded).toHaveLength(2);
+
+      // the superuser login is never filtered by RLS, so it has nothing to report
+      expect(await findRlsHiddenTables(db)).toEqual([]);
+    } finally {
+      await db.execute(sql.raw(`DROP POLICY IF EXISTS walk_hide_all ON pm_connections`));
+    }
+  });
+
+  it("REFUSES TO DECLARE COMPLETE when rows are readable but hidden from FOR UPDATE, and leaves the run running", async () => {
+    await resetScenario(FP_A);
+    await db.delete(pmConnections);
+    const seeded = await seedPm(KEY_A);
+    // reads still see the rows (so the preflight passes), but the UPDATE
+    // policies — which FOR UPDATE also applies — admit none of them
+    await db.execute(sql.raw(`CREATE POLICY walk_hide_update ON pm_connections AS RESTRICTIVE FOR UPDATE USING (false)`));
+    try {
+      expect(await findRlsHiddenTables(nosu!)).toEqual([]);
+      const outcome = await runReencryptionWalk(nosu!, { newKeyHex: KEY_B, oldKeyHex: KEY_A });
+      expect(outcome.kind).toBe("refused");
+      const reason = (outcome as { reason: string }).reason;
+      expect(reason).toContain("REFUSING TO DECLARE THE WALK COMPLETE");
+      expect(reason).toContain(`pm_connections.token_ciphertext (${seeded.length} row(s))`);
+
+      // the run is still running, the fingerprint did not move, the rows are untouched
+      const [run] = await db.select().from(dataKeyReencryptionRuns);
+      expect(run!.status).toBe("running");
+      const [state] = await db.select().from(dataKeyState);
+      expect(state!.fingerprint).toBe(FP_A);
+      for (const s of seeded) {
+        const [row] = await db.select().from(pmConnections).where(eq(pmConnections.id, s.id));
+        expect(decryptSecret(KEY_A, row!.tokenCiphertext)).toBe(s.plaintext);
+      }
+      const refusals = await db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.ruleId, REENCRYPTION_RULE_IDS.refused), sql`${auditLog.detail}->>'runId' = ${run!.id}`));
+      expect(refusals).toHaveLength(1);
+      expect((refusals[0]!.detail as { stage?: string; rlsReason?: string }).stage).toBe("verify");
+      expect((refusals[0]!.detail as { rlsReason?: string }).rlsReason).toBe("migration");
+    } finally {
+      await db.execute(sql.raw(`DROP POLICY IF EXISTS walk_hide_update ON pm_connections`));
+    }
+
+    // with the policy fixed, the same command resumes the same run and completes it
+    const resumed = await runReencryptionWalk(nosu!, { newKeyHex: KEY_B, oldKeyHex: KEY_A });
+    expect(resumed.kind).toBe("completed");
+    expect((resumed as { resumed: boolean }).resumed).toBe(true);
+    for (const s of seeded) {
+      const [row] = await db.select().from(pmConnections).where(eq(pmConnections.id, s.id));
+      expect(decryptSecret(KEY_B, row!.tokenCiphertext)).toBe(s.plaintext);
+    }
+  });
+
+  it("a genuinely empty RLS table is not a refusal", async () => {
+    await resetScenario(FP_A);
+    await db.delete(pmConnections);
+    await settleEstimates();
+    expect(await findRlsHiddenTables(nosu!)).toEqual([]);
+  });
+});
+
+// ===========================================================================
+// 8. THE POLICY CATALOGUE — partial hiding is prevented structurally
+// ===========================================================================
+//
+// The runtime checks catch a table hidden whole (preflight) and rows readable
+// but not lockable (post-walk verification). A policy that hides SOME rows from
+// a plain SELECT under `migration` would hide them from every check the walk
+// can make, so this test pins the policies themselves: every RLS-protected
+// registry table must admit `migration` for both reads and writes, and must
+// carry no RESTRICTIVE policy that could narrow it. A new RLS migration that
+// breaks this fails here, before it can reach a key rotation.
+
+describe("every RLS policy on a ciphertext table admits the walk's reason", () => {
+  it("permissive SELECT and UPDATE coverage naming 'migration', no restrictive policy", async () => {
+    const tables = [...new Set(CIPHERTEXT_COLUMNS.map((c) => c.table))];
+    const res = await db.execute(sql`
+      SELECT c.relname AS table_name,
+             bool_or(p.polpermissive AND p.polcmd IN ('*', 'r')
+                     AND pg_get_expr(p.polqual, p.polrelid) LIKE '%''migration''%') AS reads,
+             bool_or(p.polpermissive AND p.polcmd IN ('*', 'w')
+                     AND pg_get_expr(p.polqual, p.polrelid) LIKE '%''migration''%'
+                     AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), pg_get_expr(p.polqual, p.polrelid)) LIKE '%''migration''%') AS writes,
+             coalesce(bool_or(NOT p.polpermissive), false) AS restrictive
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+      LEFT JOIN pg_policy p ON p.polrelid = c.oid
+      WHERE c.relrowsecurity AND c.relname IN (${sql.join(tables.map((t) => sql`${t}`), sql`, `)})
+      GROUP BY c.relname ORDER BY c.relname
+    `);
+    const rows = (res as unknown as { rows: Array<{ table_name: string; reads: boolean | null; writes: boolean | null; restrictive: boolean }> }).rows;
+    expect(rows.length).toBeGreaterThan(0);
+    const broken = rows
+      .filter((r) => r.reads !== true || r.writes !== true || r.restrictive)
+      .map((r) => `${r.table_name}: reads=${r.reads} writes=${r.writes} restrictive=${r.restrictive}`);
+    expect(broken).toEqual([]);
   });
 });

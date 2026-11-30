@@ -59,7 +59,11 @@ export const RLS_SYSTEM_REASONS = [
   "approval_maintenance",
   /** entered only by the SET clause of the 0272 helper functions: users (read) */
   "rls_membership",
-  /** a later migration that touches rows of an RLS table: every slice-1 table */
+  /**
+   * a later migration that touches rows of an RLS table: every slice-1 table. Also the data-key re-encryption CLI
+   * (ADR-0063 amendment, `data-key-reencrypt.ts`), which sets it transaction-locally on its own login around every
+   * batch, count and audit row, because it is a data step over the RLS tables that hold ciphertext.
+   */
   "migration",
   /**
    * batch 2 (0313): entered only by the audit chain writer, for the INSERT of a row that names a user other than
