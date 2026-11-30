@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
 import { detectPII, type PiiHit } from "./pii.js";
 
 /** helper: the count for one category, or 0 if absent */
@@ -61,6 +62,56 @@ describe("detectPII", () => {
     });
     it("does not treat a 9-digit SSN as a card", () => {
       expect(countOf(detectPII("123-45-6789"), "credit_card")).toBe(0);
+    });
+
+    // #1005: a digit run inside an identifier is not a card.
+    it("does not read a digit run inside a UUID as a card (the #1005 example)", () => {
+      const uuid = "1a4c1a0e-598f-47e6-a413-254972050920";
+      expect(countOf(detectPII(uuid), "credit_card")).toBe(0);
+      expect(countOf(detectPII(JSON.stringify({ idempotencyKey: uuid, quantity: 4 })), "credit_card")).toBe(0);
+    });
+    it("does not read an upper-case UUID as a card", () => {
+      expect(countOf(detectPII("F47AC10B-58CC-4372-A413-254972050920"), "credit_card")).toBe(0);
+    });
+    // R8 [3] on #1367: hex letters glued to a card must not hide it.
+    it("still detects a card with hex letters glued to it", () => {
+      for (const text of [
+        "abcd4111111111111111", "aaaa4111111111111111", "face4111111111111111", "4111111111111111cafe",
+        "card: abcd4111111111111111", "5555555555554444eeee",
+        "378282246310005abcde", "sha deadbeef4111111111111111",
+      ]) expect(countOf(detectPII(text), "credit_card"), text).toBe(1);
+    });
+    // S6 on #1367: only UUIDs and hex tokens are exempt; a letter, word or
+    // `word-` beside a card must not hide it.
+    it("still detects a card with a letter, word or word- beside it", () => {
+      for (const text of [
+        "x4111111111111111", "4111111111111111z", "card-4111111111111111",
+        "visa-4111 1111 1111 1111", "PAN-4111111111111111", "4111111111111111-visa",
+        "ord_4111111111111111", "card4111111111111111", "4111111111111111ok",
+      ]) expect(countOf(detectPII(text), "credit_card"), text).toBe(1);
+    });
+    it("still detects a card right next to a UUID", () => {
+      const uuid = "f47ac10b-58cc-4372-a413-254972050920";
+      expect(countOf(detectPII(`${uuid} 4111111111111111`), "credit_card")).toBe(1);
+      expect(countOf(detectPII(`4111111111111111 ${uuid}`), "credit_card")).toBe(1);
+      expect(countOf(detectPII(`${uuid}-4111111111111111`), "credit_card")).toBe(1);
+    });
+    it("finds no card in 100,000 random UUIDs, bare or in JSON", () => {
+      let hits = 0;
+      for (let i = 0; i < 100_000; i++) {
+        const uuid = randomUUID();
+        hits += countOf(detectPII(uuid), "credit_card");
+        hits += countOf(detectPII(JSON.stringify({ idempotencyKey: uuid, quantity: 4 })), "credit_card");
+      }
+      expect(hits).toBe(0);
+    });
+    it("still detects a standalone card in text, JSON and form fields", () => {
+      expect(countOf(detectPII("card: 4111-1111-1111-1111."), "credit_card")).toBe(1);
+      expect(countOf(detectPII("(5555555555554444)"), "credit_card")).toBe(1);
+      expect(countOf(detectPII(JSON.stringify({ card: "4111111111111111", id: randomUUID() })), "credit_card")).toBe(1);
+      expect(countOf(detectPII(JSON.stringify({ pan: 4111111111111111 })), "credit_card")).toBe(1);
+      expect(countOf(detectPII("number=4111111111111111&cvc=123"), "credit_card")).toBe(1);
+      expect(countOf(detectPII("pay with 4111 1111 1111 1111 - thanks"), "credit_card")).toBe(1);
     });
   });
 

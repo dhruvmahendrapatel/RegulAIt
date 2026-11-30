@@ -43,6 +43,22 @@ const SSN_RE = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
 // arbitrary long number (an id, a nonce) does not read as a card.
 const CC_CANDIDATE_RE = /\d(?:[ -]?\d){12,18}/g;
 
+// UUIDs are not cards (#1005). About 0.25% of random UUIDs used to carry a
+// Luhn-valid digit run (`…-a413-254972050920`) and were refused `pii_blocked`.
+// Before the card scan, a copy of the text has every canonical 8-4-4-4-12 UUID
+// that holds at least one a–f letter overwritten with `_` of the same length,
+// so offsets are unchanged and a card next to a UUID is still found. Nothing
+// else is exempt: a letter, a hex-letter word or `word-` beside a card does not
+// hide it (`x4111…`, `abcd4111…`, `visa-4111 1111 1111 1111`). Known gaps, not
+// exemptions: an all-digit UUID shape is scanned (it holds no letter), and a
+// bare hex digest can still read as a card when it holds a Luhn-valid digit run.
+const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+
+function maskUuids(text: string): string {
+  if (!text.includes("-")) return text;
+  return text.replace(UUID_RE, (m) => (/[a-f]/i.test(m) ? "_".repeat(m.length) : m));
+}
+
 // US phone: 3-3-4 with MANDATORY separators (space, dot, or hyphen) between
 // groups, optional +1 and optional parens on the area code. Requiring a
 // separator keeps a bare 10-digit id from reading as a phone number.
@@ -123,8 +139,9 @@ function visitPII(
 ): void {
   visitEmails(text, (start, end) => onMatch("email", start, end));
   visitMatches(text, SSN_RE, (start, end) => onMatch("ssn", start, end));
-  visitMatches(text, CC_CANDIDATE_RE, (start, end) => {
-    const digits = text.slice(start, end).replace(/[ -]/g, "");
+  const cardText = maskUuids(text);
+  visitMatches(cardText, CC_CANDIDATE_RE, (start, end) => {
+    const digits = cardText.slice(start, end).replace(/[ -]/g, "");
     if (digits.length >= 13 && digits.length <= 19 && luhnValid(digits)) {
       onMatch("credit_card", start, end);
     }
