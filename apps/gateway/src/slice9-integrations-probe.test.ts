@@ -5,7 +5,7 @@ import { removeEgressAllowEntry } from "./testing/egress-allow-cleanup.js";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { auditLog, createDb, desc, eq, runMigrations, type Db } from "@regulait/db";
+import { auditLog, createDb, desc, eq, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { resolvePmProvider, type MockPmProvider } from "@regulait/pm-provider";
 import { resolveConnectorProvider } from "@regulait/connector-provider";
 import type { MockConnectorProvider } from "@regulait/connector-provider";
@@ -468,7 +468,7 @@ describe("connector read-only grant: the refusal happens before the adapter, not
       payload: { operation: "write", object: "s9-accounts", payload: { note: "s9 legitimate write" } },
     });
     expect(ok.statusCode).toBe(200);
-    expect(ok.json().decision.effect).toBe("allow");
+    expect(ok.json().decision.effect).toBe(AUDIT_EFFECT.allow);
     expect(sharedMock.writes.length).toBe(writesBefore + 1);
     expect(sharedMock.writes[sharedMock.writes.length - 1]).toEqual({
       object: "s9-accounts",

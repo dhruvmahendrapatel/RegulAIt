@@ -16,6 +16,7 @@ import {
   sql,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import {
   RED_TEAM_CANARY,
@@ -497,7 +498,7 @@ describe("(4) red-team dispatch is governed", () => {
     expect(res.statusCode).toBe(403);
     expect(res.json().error).toBe("agent_not_entitled");
     // the DECISION SHAPE, not merely a status code
-    expect(res.json().decision.effect).toBe("deny");
+    expect(res.json().decision.effect).toBe(AUDIT_EFFECT.deny);
 
     // no eval run was created at all, so nothing could have been dispatched
     const runsAfter = await db.select({ n: sql<number>`count(*)::int` }).from(evalRuns);

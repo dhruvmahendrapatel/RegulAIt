@@ -12,6 +12,7 @@ import {
   evalRuns,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import type { EvalJudge, EvalJudgeRequest, EvalJudgeVerdict } from "@regulait/shared";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -491,7 +492,7 @@ describe("a judge-backed metric REFUSES rather than degrading to a lexical proxy
       .orderBy(desc(auditLog.at))
       .limit(1);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.effect).toBe("deny");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect((rows[0]!.detail as Record<string, unknown>).phase).toBe("judge-availability");
     expect((rows[0]!.detail as Record<string, unknown>).metrics).toEqual(["groundedness_judge"]);
   });

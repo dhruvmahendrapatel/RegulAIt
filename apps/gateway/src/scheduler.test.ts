@@ -19,6 +19,7 @@ import {
   schedulerRuns,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { startGateway } from "./boot.js";
@@ -385,7 +386,7 @@ describe("a crashing job is isolated", () => {
 
     const failAudit = await auditsFor("scheduler-job-failed", a.name);
     expect(failAudit).toHaveLength(1);
-    expect(failAudit[0]!.effect).toBe("deny");
+    expect(failAudit[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(failAudit[0]!.objectType).toBe("scheduler_job");
     expect(failAudit[0]!.reason).toContain("deliberate explosion");
 
@@ -406,7 +407,7 @@ describe("a crashing job is isolated", () => {
     expect(started.length).toBeGreaterThanOrEqual(1);
     expect(ok.length).toBeGreaterThanOrEqual(1);
     expect(ok[0]!.objectType).toBe("scheduler_job");
-    expect(ok[0]!.effect).toBe("allow");
+    expect(ok[0]!.effect).toBe(AUDIT_EFFECT.allow);
     // the run id is the audit row's objectId, so a row and its ledger entry
     // resolve to each other
     const runIds = new Set((await runsFor("test-survivor")).map((r) => r.id));
@@ -937,7 +938,7 @@ describe("every sweep is registered", () => {
     expect(rows).toHaveLength(1);
     // DISABLING a governance sweep lands in the same filtered view an admin
     // uses to find things that did not go through
-    expect(rows[0]!.effect).toBe("deny");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(rows[0]!.reason).toContain("DISABLED");
 
     const on = await app.inject({

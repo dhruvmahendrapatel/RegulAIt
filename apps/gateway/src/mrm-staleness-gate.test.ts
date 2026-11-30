@@ -49,6 +49,7 @@ import {
   runMigrations,
   agents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
 
@@ -321,7 +322,7 @@ describe("armed — drift at the threshold refuses on the expiry gate's own 409 
       .where(eq(auditLog.ruleId, "mrm-staleness-recert-required"));
     const mine = rows.filter((r) => r.objectId === cardId);
     expect(mine.length).toBe(1);
-    expect(mine[0]!.effect).toBe("deny");
+    expect(mine[0]!.effect).toBe(AUDIT_EFFECT.deny);
     const detail = mine[0]!.detail as {
       staleness: { driftSinceCertification: { riskChanges: number }; totalChanges: number };
       stalenessThreshold: number;

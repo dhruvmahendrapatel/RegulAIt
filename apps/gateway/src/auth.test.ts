@@ -42,6 +42,7 @@ import {
   users,
   type Db,
   type OrgSettingsRow,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { hashToken, totpCode, totpStep } from "./auth.js";
@@ -568,7 +569,7 @@ describe("uniform errors + lockout", () => {
   it("failures are audited without leaking anything into the response", async () => {
     const row = await latestAudit("login-failed");
     expect(row).toBeTruthy();
-    expect(row!.effect).toBe("deny");
+    expect(row!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("5 failures inside the window engage a lockout (audited); even the CORRECT password then fails", async () => {
@@ -1235,7 +1236,7 @@ describe("ADR-0028 — session origin + API-key password recovery", () => {
     const row = await latestAudit("password-set-via-key-session");
     expect(row).toBeTruthy();
     expect(row!.objectId).toBe(uid);
-    expect(row!.effect).toBe("allow");
+    expect(row!.effect).toBe(AUDIT_EFFECT.allow);
     const detail = row!.detail as Record<string, unknown>;
     expect(detail.sessionOrigin).toBe("api_key");
     expect(detail.recoveryCondition).toBe("must_change_password");
@@ -1452,7 +1453,7 @@ describe("ADR-0030 — login by username", () => {
     expect(r.json()).toMatchObject({ id: uid, username: "dhruv", previousUsername: null });
     const audit = await latestAudit("username-set");
     expect(audit!.objectId).toBe(uid);
-    expect(audit!.effect).toBe("allow");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.allow);
     expect((audit!.detail as Record<string, unknown>).to).toBe("dhruv");
     expect((audit!.detail as Record<string, unknown>).via).toBe("admin");
     const list = await app.inject({ method: "GET", headers: AUTH, url: "/v1/users" });
@@ -1524,7 +1525,7 @@ describe("ADR-0030 — login by username", () => {
     });
     // the audit trail — and ONLY the audit trail — knows which it was
     const row = await latestAudit("login-failed");
-    expect(row!.effect).toBe("deny");
+    expect(row!.effect).toBe(AUDIT_EFFECT.deny);
     const detail = row!.detail as Record<string, unknown>;
     expect(detail.identifierKind).toBe("email");
     expect(detail.why).toBe("unknown_email");
@@ -1669,7 +1670,7 @@ describe("ADR-0030 — login by username", () => {
     expect(r.statusCode).toBe(403);
     expect(r.json().error).toBe("username_self_service_disabled");
     const audit = await latestAudit("username-self-service-denied");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(await usernameOf(uid)).toBe("dhruv");
   });
 

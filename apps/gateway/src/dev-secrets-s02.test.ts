@@ -27,7 +27,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { apiKeys, auditLog, authSessions, createDb, eq, runMigrations, sql, users, type Db } from "@regulait/db";
+import { apiKeys, auditLog, authSessions, createDb, eq, runMigrations, sql, users, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { CSRF_HEADER, SESSION_COOKIE, generateToken } from "./auth.js";
 import {
@@ -200,7 +200,7 @@ describe("S-02: the dev opt-in is recorded", () => {
     expect(await recordDevSecretsOptIn(db, accepted)).toBe(true);
     expect(await auditCount("dev-secrets-opt-in")).toBe(before + 1);
     const [row] = await db.select().from(auditLog).where(eq(auditLog.ruleId, "dev-secrets-opt-in"));
-    expect(row!.effect).toBe("allow");
+    expect(row!.effect).toBe(AUDIT_EFFECT.allow);
     expect(JSON.stringify(row!.detail)).not.toContain(PUBLISHED_DATA_KEY);
 
     const loopback = assessDevSecrets(
@@ -219,7 +219,7 @@ describe("S-02: the retirement relaxation is recorded", () => {
     expect(await auditCount("bootstrap-after-admin-relaxed")).toBe(before + 1);
     const rows = await db.select().from(auditLog).where(eq(auditLog.ruleId, "bootstrap-after-admin-relaxed"));
     const row = rows[rows.length - 1]!;
-    expect(row.effect).toBe("allow");
+    expect(row.effect).toBe(AUDIT_EFFECT.allow);
     expect(row.detail).toMatchObject({ relaxation: BOOTSTRAP_AFTER_ADMIN_ENV, activeAdminAtBoot: true });
     expect(JSON.stringify(row)).not.toContain(BOOT);
     expect(await recordBootstrapAfterAdmin(db, { bootstrapAfterAdmin: false, bootstrapToken: BOOT, activeAdmin: true })).toBe(false);

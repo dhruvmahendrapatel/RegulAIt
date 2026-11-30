@@ -32,6 +32,7 @@ import {
   toolGrants,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { AUTHZ_SESSION_ORIGINS, advisoryDetail, isAdvisoryDetail } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -123,7 +124,7 @@ describe("asking is not doing", () => {
     for (let i = 0; i < MAX_CALLS * 4; i += 1) {
       const res = await evaluate();
       expect(res.statusCode).toBe(200);
-      expect(res.json().effect).toBe("allow");
+      expect(res.json().effect).toBe(AUDIT_EFFECT.allow);
     }
   });
 
@@ -135,7 +136,7 @@ describe("asking is not doing", () => {
 
     const res = await evaluate();
     expect(res.statusCode).toBe(200);
-    expect(res.json().effect).toBe("deny");
+    expect(res.json().effect).toBe(AUDIT_EFFECT.deny);
     // the refusal names THE limit that refused it — a rate-limited decision
     // carries the limit row's id, not a symbolic string (M-039's lesson about
     // what a `ruleId` actually holds)

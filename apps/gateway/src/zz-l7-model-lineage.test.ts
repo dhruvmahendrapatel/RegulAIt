@@ -29,6 +29,7 @@ import {
   modelCards,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { computeCardStaleness } from "./mrm-autofill.js";
@@ -144,7 +145,7 @@ describe("lane L7 — recording model-file lineage", () => {
       .from(auditLog)
       .where(and(eq(auditLog.ruleId, MODEL_LINEAGE_RULE_IDS.refused), eq(auditLog.objectId, base)))
       .limit(1);
-    expect(row?.effect).toBe("deny");
+    expect(row?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("a parent the caller cannot see is refused like a missing one", async () => {

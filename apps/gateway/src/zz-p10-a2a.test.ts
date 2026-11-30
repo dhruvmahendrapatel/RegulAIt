@@ -19,7 +19,7 @@ import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { AgentCard, Role, type Message } from "@a2a-js/sdk";
 import { AgentEvent, DefaultRequestHandler, InMemoryTaskStore, JsonRpcTransportHandler, ServerCallContext, type AgentExecutor } from "@a2a-js/sdk/server";
-import { a2aAgentCredentials, a2aAgentGrants, a2aAgentSkillAcceptances, a2aAgents, and, auditLog, createDb, desc, eq, inArray, ORG_SETTINGS_ID, orgSettings, runMigrations, usageEvents, type Db } from "@regulait/db";
+import { a2aAgentCredentials, a2aAgentGrants, a2aAgentSkillAcceptances, a2aAgents, and, auditLog, createDb, desc, eq, inArray, ORG_SETTINGS_ID, orgSettings, runMigrations, usageEvents, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { A2A_RULE_IDS, A2A_SKILL_METADATA_KEY, executeGovernedA2aCall } from "./a2a.js";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
@@ -221,7 +221,7 @@ describe("A2A: the org setting", () => {
     const r = await register(`p10-off-${RUN}`, agentUp.base);
     expect(r.statusCode, r.body).toBe(409);
     expect(r.json()).toMatchObject({ error: "a2a_registration_refused", code: "a2a_disabled" });
-    expect((await lastAudit(A2A_RULE_IDS.registrationRefused))?.effect).toBe("deny");
+    expect((await lastAudit(A2A_RULE_IDS.registrationRefused))?.effect).toBe(AUDIT_EFFECT.deny);
     expect(agentUp.seen).toHaveLength(0);
 
     const c = await req("POST", `/v1/a2a/agents/${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}/messages`, { text: "hi" }, userKey);

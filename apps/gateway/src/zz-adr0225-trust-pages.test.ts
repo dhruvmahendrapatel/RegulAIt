@@ -43,6 +43,7 @@ import {
   trustCenterProfile,
   trustPublications,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { claimWordingProblems } from "@regulait/shared";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
@@ -239,7 +240,7 @@ describe("drafting an AI system card from the register", () => {
     expect(claimWordingProblems(Object.values(d.content).join("\n"))).toEqual([]);
     expect(UUID_RE.test(Object.values(d.content).join("\n"))).toBe(false);
     const a = await lastAudit(TRUST_RULE_IDS.drafted, d.id);
-    expect(a?.effect).toBe("allow");
+    expect(a?.effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("an unknown or retired use case is 404", async () => {
@@ -273,7 +274,7 @@ describe("publishing, with the pages on", () => {
     expect(refused.statusCode, refused.body).toBe(422);
     expect(refused.json()).toMatchObject({ error: "claim_wording", words: ["certified", "compliant"] });
     const a = await lastAudit(TRUST_RULE_IDS.publishRefused, d.id);
-    expect(a?.effect).toBe("deny");
+    expect(a?.effect).toBe(AUDIT_EFFECT.deny);
 
     const blank = await admin("PATCH", `/v1/trust/publications/${d.id}`, {
       expectedVersion: edited.version,
@@ -330,14 +331,14 @@ describe("publishing, with the pages on", () => {
     const un = await admin("POST", `/v1/trust/publications/${pub.id}/unpublish`, { expectedVersion: pub.version });
     expect(un.statusCode, un.body).toBe(200);
     expect(un.json()).toMatchObject({ status: "draft", publishedAt: null, version: pub.version + 1 });
-    expect((await lastAudit(TRUST_RULE_IDS.unpublished, pub.id))?.effect).toBe("allow");
+    expect((await lastAudit(TRUST_RULE_IDS.unpublished, pub.id))?.effect).toBe(AUDIT_EFFECT.allow);
     const after = (await inject("GET", "/v1/trust-center", {})).json();
     expect(after.items.map((i: { slug: string }) => i.slug)).not.toContain(pub.slug);
 
     // a draft can be deleted, audited
     const del = await admin("DELETE", `/v1/trust/publications/${draft.id}`);
     expect(del.statusCode).toBe(204);
-    expect((await lastAudit(TRUST_RULE_IDS.deleted, draft.id))?.effect).toBe("allow");
+    expect((await lastAudit(TRUST_RULE_IDS.deleted, draft.id))?.effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("the heading refuses claim wording", async () => {
@@ -416,7 +417,7 @@ describe("auditor access", () => {
     const [stored] = await db.select().from(auditorLinks).where(eq(auditorLinks.grantId, gr.id));
     expect(stored!.tokenHash).toBe(hashToken(token));
     expect(JSON.stringify(stored)).not.toContain(token);
-    expect((await lastAudit(TRUST_RULE_IDS.grantCreated, gr.id))?.effect).toBe("allow");
+    expect((await lastAudit(TRUST_RULE_IDS.grantCreated, gr.id))?.effect).toBe(AUDIT_EFFECT.allow);
 
     // the list never returns a token
     const list = await admin("GET", "/v1/trust/auditor-grants");
@@ -432,13 +433,13 @@ describe("auditor access", () => {
 
     const again = await redeem(token);
     expect(again.statusCode).toBe(401);
-    expect((await lastAudit(TRUST_RULE_IDS.linkRefused, gr.id))?.effect).toBe("deny");
+    expect((await lastAudit(TRUST_RULE_IDS.linkRefused, gr.id))?.effect).toBe(AUDIT_EFFECT.deny);
 
     const s = await inject("GET", "/v1/auditor/session", { cookie });
     expect(s.statusCode, s.body).toBe(200);
     expect(s.json().items.map((i: { slug: string }) => i.slug).sort()).toEqual([inScope.slug, auditorsOnly.slug].sort());
     expect(UUID_RE.test(s.body)).toBe(false);
-    expect((await lastAudit(TRUST_RULE_IDS.portalOpened, gr.id))?.effect).toBe("allow");
+    expect((await lastAudit(TRUST_RULE_IDS.portalOpened, gr.id))?.effect).toBe(AUDIT_EFFECT.allow);
 
     const view = await inject("GET", `/v1/auditor/items/${auditorsOnly.slug}`, { cookie });
     expect(view.statusCode, view.body).toBe(200);
@@ -450,7 +451,7 @@ describe("auditor access", () => {
     // default-deny: a published item outside the grant is 404, and the attempt is recorded
     const outside = await inject("GET", `/v1/auditor/items/${outOfScope.slug}`, { cookie });
     expect(outside.statusCode).toBe(404);
-    expect((await lastAudit(TRUST_RULE_IDS.viewRefused, gr.id))?.effect).toBe("deny");
+    expect((await lastAudit(TRUST_RULE_IDS.viewRefused, gr.id))?.effect).toBe(AUDIT_EFFECT.deny);
 
     // no cookie, or a forged one
     expect((await inject("GET", "/v1/auditor/session", {})).statusCode).toBe(401);

@@ -485,3 +485,38 @@ or writes), quorum, argument binding, approver pool and the limit's coverage, ca
   created by hand on the same server.
 
 A manifest sync reads the server row `FOR SHARE`, so it waits for a mark in progress and stores the kinds the mark set.
+
+## Amendment (2026-11-29): the read allow-list, the unmarked-server hint and the verified replay (lane N-SAP, first PR)
+
+Three P19 follow-ups from code review #882 and security review #798, built in the gateway.
+
+**The admin-confirmed read allow-list.** On a server marked `sap_business` every tool is still a write, unless an
+admin confirms it as a read: `PUT /v1/servers/:serverId/system-class/read-tools/:toolName`. A confirmation is a
+relaxation (the tool leaves the write approval rule, the write-only limit and the project requirement), so it needs a
+settings_relax step-up bound to the server and the tool, and it is audited (`sap-business-read-tool-confirmed`).
+`DELETE` on the same path revokes it; that tightens, so it needs no step-up, and it is audited too.
+- The list is the table from the `sap_business_read_tools` migration: one row per confirmed tool, keyed by the tool
+  (the server is joined, never copied). It has no row-level security, like `mcp_tools`.
+- Each row keeps a snapshot: the sha256 of the canonical description and input schema the admin confirmed. A
+  manifest sync that serves another definition deletes the row in the sync's transaction, audited
+  (`sap-business-read-tool-definition-changed`), so the tool is a write again until it is re-confirmed.
+- A fresh mark clears the server's list, so every mark starts with every tool a write.
+- Every reader agrees (`sap-tool-kind.ts`): the stored kind, the proxy at call time, the execution re-check, and the
+  write-only limit's counter. A confirmed read no longer counts against a write-only limit.
+- The upstream's `readOnlyHint` still counts for nothing on a marked server. The admin's confirmation is the authority.
+
+**The hint on an unmarked server.** `sapBusinessHint` reads the server's name, its URL path (`/sap/opu/`,
+`/sap/bc/`) and its stored tools: a known SAP business tool, an OData service name (`API_…_SRV`), an SAP entity set
+(`A_SalesOrder`), a BAPI, "SAP" or "S/4HANA". When an unmarked server matches, the registration response and the
+system-class GET carry `sapBusinessHint: { code: "looks_like_sap_business", matched, detail }`. The hint changes
+nothing: marking stays the admin's decision.
+
+**A replay is verified before it is charged 0 (code review #882).** The server's `replayed: true` is the upstream's own
+claim. It is now checked against the stored key's claim in the ADR-0179 request store. A call that did the work (not a
+replay, no SAP error code, no tool error) marks its claim (`response: { sapExecuted: true, documentNumber }`,
+identifiers only). A later `replayed: true` under that key is honoured and charged 0. A replay with no marked claim is
+charged as a run, and the usage and outcome rows record `replayUnverified: true`. Examples are a first use, a key whose
+first call failed in SAP, and a key whose claim the 30-day sweep removed.
+
+Still open from the P19 list: the tool-kind dimension for the policy-replay counter (the next PR of this lane), the
+create and edit path for `rate_limits.write_only`, the screens (#453) and the slice A0 items.

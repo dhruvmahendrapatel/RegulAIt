@@ -18,6 +18,7 @@ import {
   orgSettings,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { BUILTIN_EVAL_DATASETS, CYBERSECEVAL_FILES, type EvalJudge } from "@regulait/shared";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -208,7 +209,7 @@ describe("integrity: a drifted file or row is refused (decision 189)", () => {
       .select()
       .from(auditLog)
       .where(and(eq(auditLog.ruleId, "builtin_dataset_unverifiable"), eq(auditLog.objectType, "eval_run")));
-    expect(audit?.effect).toBe("deny");
+    expect(audit?.effect).toBe(AUDIT_EFFECT.deny);
 
     const [row] = await db.select().from(evalDatasets).where(eq(evalDatasets.id, ids[INTERPRETER.key]!));
     const check = await checkBuiltinEvalDatasetForRun(db, row!, tmp);

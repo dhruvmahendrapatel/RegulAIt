@@ -33,6 +33,7 @@ import {
   workflowTemplateVersions,
   complianceProfiles,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { canonicalJson, PIPELINE_STEP_CATALOGUE, sha256Hex } from "@regulait/shared";
 import { EXECUTABLE_STAGE_TYPES } from "@regulait/workflow-kernel";
@@ -208,7 +209,7 @@ describe("ADR-0232 governed pipeline runs", () => {
     expect(r.statusCode, r.body).toBe(422);
     expect(r.json()).toMatchObject({ error: "template_retired", run: { status: "refused", refusalCode: "template_retired", workflowInstanceId: null } });
     const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.objectId, r.json().run.id), eq(auditLog.ruleId, PIPELINE_RULE_IDS.refused)));
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
 
     // written directly: creating an intake variant through the API needs a decision-regression preview (ADR-0182)
     const [intakeRow] = await db.insert(workflowTemplates).values({ name: `ai-use-case-intake/pr-${RUN}`, definition: definition(`pr-${RUN}-intake`) }).returning();

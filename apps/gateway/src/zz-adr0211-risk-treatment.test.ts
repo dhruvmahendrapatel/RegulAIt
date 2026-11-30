@@ -31,6 +31,7 @@ import {
   runMigrations,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { loadOrgSettings } from "./org-settings.js";
@@ -113,7 +114,7 @@ describe("1. off by default", () => {
     expect(res.json().error).toBe("risk_treatments_off");
     const denied = await auditRows(riskId, "risk-treatment-refused");
     expect(denied).toHaveLength(1);
-    expect(denied[0]!.effect).toBe("deny");
+    expect(denied[0]!.effect).toBe(AUDIT_EFFECT.deny);
     const [row] = await db.select().from(aiRisks).where(eq(aiRisks.id, riskId));
     expect(row!.status).toBe("open");
     expect(row!.treatmentEvidence).toBeNull();

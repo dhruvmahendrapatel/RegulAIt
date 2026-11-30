@@ -106,7 +106,8 @@ describe("affordance census: a notBuilt route counts only when the file defines 
     // removals until the screen on #453, and the ADR-0357 §4 (lane E38) policy-layer removal until the
     // policy hierarchy screen on #453, and the ADR-0361 (lane E42) AI SaaS monitor credential revoke until the AI SaaS
     // monitoring screen on #453, and the ADR-0358 (lane E39) CMDB credential revoke until the CMDB connector screen on #453,
-    // and the ADR-0356 (lane E37) PM identity-link removal until its screen on #453
+    // and the ADR-0356 (lane E37) PM identity-link removal until its screen on #453, and the ADR-0230 read allow-list
+    // revoke (lane N-SAP) until the SAP server screen on #453
     // ADR-0311 (lane E1): the MCP endpoint's session-end DELETE, a 405 protocol answer that deletes nothing
     // CXR-REV-002 (ADR-0047 addendum): the report-definition DELETE, which archives and deletes nothing
     expect([...DELIBERATELY_API_ONLY.keys()]).toEqual([
@@ -126,6 +127,7 @@ describe("affordance census: a notBuilt route counts only when the file defines 
       "/v1/discovery/entitlements/apps/:x/agent-link",
       "/v1/discovery/sources/:x/control-credential",
       "/v1/servers/:x/system-class",
+      "/v1/servers/:x/system-class/read-tools/:x",
       "/v1/users/:x/spend-budget",
       "/v1/paid-call-prices/:x",
       "/v1/vendor-usage/connectors/:x/credential",

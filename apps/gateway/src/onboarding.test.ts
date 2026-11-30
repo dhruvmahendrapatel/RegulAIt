@@ -65,6 +65,7 @@ import {
   runMigrations,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import {
   COMPLIANCE_PACKS,
@@ -324,7 +325,7 @@ describe("an import cannot escalate privilege", () => {
 
       const after = await auditRows(ONBOARDING_RULE_IDS.importPrivilegeRefused);
       expect(after.length).toBe(before + 1);
-      expect(after.at(-1)!.effect).toBe("deny");
+      expect(after.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
 
       const refused = (await importRows()).filter(
         (r) => r.status === "refused" && r.ruleId === ONBOARDING_RULE_IDS.importPrivilegeRefused,
@@ -617,7 +618,7 @@ describe("an interrupted wizard resumes without a half-configured org", () => {
     const after = await auditRows(ONBOARDING_RULE_IDS.stepUpdated);
     expect(after.length).toBe(before + 1);
     expect(after.at(-1)!.objectType).toBe("onboarding_step");
-    expect(after.at(-1)!.effect).toBe("allow");
+    expect(after.at(-1)!.effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("an unknown step is a 404, not a silently created row", async () => {

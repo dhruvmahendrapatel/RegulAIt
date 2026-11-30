@@ -46,6 +46,7 @@ import {
   stepUpGrants,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { BATCH4_STRICT_DEFAULTS, DISCOVERY_STEP_UP_KEYS } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -506,7 +507,7 @@ describe("ADR-0331: directives and outcomes", () => {
     expect(off.json()).toEqual({ directives: [] });
     // owner answer (2026-11-15): every read is audited, the switch-off case included, with fixed fields only
     const r0 = await lastRead(A);
-    expect(r0.effect).toBe("allow");
+    expect(r0.effect).toBe(AUDIT_EFFECT.allow);
     expect(r0.detail).toMatchObject({ deviceId: A.deviceId, identityId: A.identityId, served: 0, outcome: "switch_off" });
     expect(Object.keys(r0.detail as object).sort()).toEqual(["adr", "deviceId", "identityId", "outcome", "served", "slice", "subsystem"]);
 
@@ -515,7 +516,7 @@ describe("ADR-0331: directives and outcomes", () => {
     expect(noSigner.statusCode).toBe(503);
     expect(noSigner.json()).toEqual({ error: "directive_signer_unavailable" });
     const deny = await lastRead(A);
-    expect(deny.effect).toBe("deny");
+    expect(deny.effect).toBe(AUDIT_EFFECT.deny);
     expect(deny.detail).toMatchObject({ deviceId: A.deviceId, identityId: A.identityId, served: 0, outcome: "signer_unavailable" });
     expect((await db.select().from(endpointAddonRemovalTargets).where(and(eq(endpointAddonRemovalTargets.identityId, A.identityId), eq(endpointAddonRemovalTargets.status, "delivered")))).length).toBe(0);
 

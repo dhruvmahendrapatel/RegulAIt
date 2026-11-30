@@ -17,6 +17,7 @@ import {
   runMigrations,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxDataPostureForTest } from "./testing/strict-data-posture.js";
@@ -347,7 +348,7 @@ describe("G1 agent revocation applies at EVERY evaluation site", () => {
 
     const res = await invokeAgent(roleAgentId);
     expect(res.statusCode).toBe(403);
-    expect(res.json().decision.effect).toBe("deny");
+    expect(res.json().decision.effect).toBe(AUDIT_EFFECT.deny);
     expect(res.json().decision.ruleId).toBe("agent-revoked");
     expect(res.json().decision.reason).toContain("off the analyst rotation");
     // still audited like any other decision
@@ -626,7 +627,7 @@ describe("G3 MCP PII enforcement", () => {
       .where(and(eq(auditLog.userId, ivaId), eq(auditLog.ruleId, "pii-blocked")));
     const mcpDeny = denies.find((d) => d.toolName === "gg_echo");
     expect(mcpDeny).toBeDefined();
-    expect(mcpDeny!.effect).toBe("deny");
+    expect(mcpDeny!.effect).toBe(AUDIT_EFFECT.deny);
     // §8.4: counts only — the matched substring is never persisted
     expect(JSON.stringify(mcpDeny!.detail)).not.toContain(SSN);
     expect(mcpDeny!.reason).not.toContain(SSN);

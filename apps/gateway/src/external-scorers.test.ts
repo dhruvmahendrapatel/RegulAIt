@@ -54,6 +54,7 @@ import {
   externalScorers,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
 import { removeEgressAllowEntry, trackEgressAllowHosts } from "./testing/egress-allow-cleanup.js";
@@ -285,7 +286,7 @@ describe("the scorer URL is a typed destination under the full egress guard", ()
       .where(and(eq(auditLog.objectType, "external_scorer"), eq(auditLog.ruleId, "egress-blocked")))
       .orderBy(desc(auditLog.at))
       .limit(1);
-    expect(deny?.effect).toBe("deny");
+    expect(deny?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("refuses an IMDS baseUrl outright, allow-listed or not", async () => {
@@ -586,7 +587,7 @@ describe("a named-but-unusable instrument refuses the run BEFORE any row is writ
       .where(eq(auditLog.ruleId, "external_scorer_unknown"))
       .orderBy(desc(auditLog.at))
       .limit(1);
-    expect(deny?.effect).toBe("deny");
+    expect(deny?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("disabled scorer → external_scorer_disabled", async () => {

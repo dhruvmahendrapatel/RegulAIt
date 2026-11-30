@@ -50,6 +50,7 @@ import {
   webauthnChallenges,
   webauthnCredentials,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { IDENTITY_SIGNING_KEY_ENV, MCP_IDENTITY_OIDC_JWKS_PATH, STEP_UP_HEADER, TOKEN_EXCHANGE_GRANT_TYPE, UPSTREAM_EXCHANGE_RULE_IDS } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -491,7 +492,7 @@ describe("ADR-0238 — every refusal denies the call and sends the upstream noth
     expect(out.kind).toBe("denied");
     expect(toolCalls(before)).toHaveLength(0);
     const row = await lastAudit(UPSTREAM_EXCHANGE_RULE_IDS.refused);
-    expect(row!.effect).toBe("deny");
+    expect(row!.effect).toBe(AUDIT_EFFECT.deny);
     expect((row!.detail as { code: string }).code).toBe(code);
     return row!;
   }

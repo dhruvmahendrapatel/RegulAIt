@@ -54,6 +54,7 @@ import {
   runMigrations,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
 import { buildApp } from "./app.js";
@@ -532,7 +533,7 @@ describe("ADR-0182 A12: containment and the Art. 73(6) evidence hold", () => {
     expect(refused.statusCode, refused.body).toBe(409);
     expect(refused.json()).toMatchObject({ error: "incident_evidence_hold", citation: "Regulation (EU) 2024/1689, Article 73(6)" });
     expect(refused.json().incidents).toEqual([{ id: d.incident.id, ref: d.incident.ref }]);
-    expect((await lastAudit("ai-incident-evidence-hold-refused", d.incident.id))?.effect).toBe("deny");
+    expect((await lastAudit("ai-incident-evidence-hold-refused", d.incident.id))?.effect).toBe(AUDIT_EFFECT.deny);
     const [unchanged] = await db.select({ p: agents.systemPrompt }).from(agents).where(eq(agents.id, agentId));
     expect(unchanged!.p).toBeNull();
     // a short reason is refused
@@ -600,7 +601,7 @@ describe("ADR-0182 A12: the export", () => {
       const refused = await inject("GET", `/v1/incidents/${d.incident.id}/export`, users.admin.auth);
       expect(refused.statusCode).toBe(409);
       expect(refused.json().error).toBe("export-signing-key-absent");
-      expect((await lastAudit("ai-incident-export-refused", d.incident.id))?.effect).toBe("deny");
+      expect((await lastAudit("ai-incident-export-refused", d.incident.id))?.effect).toBe(AUDIT_EFFECT.deny);
 
       const { privateKey } = generateKeyPairSync("ed25519");
       const keyPath = path.join(dir, "k.pem");

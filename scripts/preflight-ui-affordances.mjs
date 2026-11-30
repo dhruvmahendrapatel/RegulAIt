@@ -73,6 +73,7 @@ export const DELIBERATELY_API_ONLY = new Map([
   ["/v1/discovery/entitlements/apps/:x/agent-link", "unlinking a vendor app from its agent (audited, declared machine): API-only until the entitlement graph screen on #453 (route census KNOWN_UI_GAPS)"],
   ["/v1/discovery/sources/:x/control-credential", "revoking a source's vendor control credential (free, audited; destroys its stored secret). ADR-0338 slice 1b (lane E19): master brief, API-only; the vendor agent control screen is requested on #453 (route census KNOWN_UI_GAPS). Delete this entry when the screen lands"],
   ["/v1/servers/:x/system-class", "unmarking an SAP business server (settings_relax step-up): API-only until the SAP server screen on #453 (route census KNOWN_UI_GAPS)"],
+  ["/v1/servers/:x/system-class/read-tools/:x", "revoking a confirmed read on an SAP business server (ADR-0230 amendment 2026-11-29): API-only until the SAP server screen on #453 (route census KNOWN_UI_GAPS)"],
   // ADR-0312 (lane E2, pilot addendum): removing a person's spend budget (a step-up relaxation) is API-only until the
   // spend-budget screen on #453 lands (route census KNOWN_UI_GAPS holds the same route); delete this entry then.
   ["/v1/users/:x/spend-budget", "removing a person's spend budget (settings_relax step-up, audited): API-only until the spend-budget screen on #453 (ADR-0312 pilot addendum)"],
@@ -134,6 +135,7 @@ export const NO_REMOVE_BY_DESIGN = new Map([
   ["/v1/privacy/processing-records", "a record of processing is retired with PATCH status \"retired\", not deleted, so past dispatch decisions stay traceable to it"],
   ["/v1/servers/:x/high-risk-policy", "ADR-0246: not a collection of its own; applying the template writes an ordinary approval rule and rate limit, each removed with DELETE /v1/rules/:kind/:ruleId (audited)"],
   ["/v1/servers/:x/tools", "tools come from the server's manifest; a tool is stopped with halt, and the server's own lifecycle is G4"],
+  ["/v1/openapi-tool-sources", "ADR-0353: a source is its 'openapi' MCP server's import; it is removed with that server (DELETE /v1/servers/:serverId, FK cascade), and an operation is taken out of service with its revoke event"],
   ["/v1/agents/:x/usage-extractor/versions", "ADR-0241: a usage-mapping version is immutable evidence of how a usage row's counts were read (usage_events names it); a newer version supersedes it and POST .../usage-extractor/deactivate stops it, it is never deleted"],
   ["/v1/model-drift/monitors/:x/reports", "a drift report is the point-in-time comparison its alerts cite; reports go only with their monitor (DELETE /v1/model-drift/monitors/:id, audited with the count removed)"],
 ]);

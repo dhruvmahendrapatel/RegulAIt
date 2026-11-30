@@ -61,6 +61,7 @@ import {
   teams,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import {
   COPILOT_GROUNDED_REFUSAL,
@@ -364,7 +365,7 @@ describe("ADR-0096 — an unresolved subject is REFUSED BY NAME, never answered 
         and(eq(auditLog.ruleId, COPILOT_RULE_IDS.entityUnresolved), eq(auditLog.userId, memberId)),
       );
     expect(denies.length).toBeGreaterThan(0);
-    expect(denies[0]!.effect).toBe("deny");
+    expect(denies[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 });
 

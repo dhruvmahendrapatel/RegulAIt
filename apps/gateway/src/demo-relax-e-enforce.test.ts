@@ -36,6 +36,7 @@ import {
   runMigrations,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { runEnforceBeat } from "./demo-enforce-lib.js";
@@ -217,7 +218,7 @@ describe("beat E: the audited demo-data relaxation", () => {
     const rows = await db.select().from(auditLog).where(eq(auditLog.ruleId, DEMO_E_RELAX_AUDIT_RULE_ID));
     expect(rows).toHaveLength(before.length + 1);
     const row = rows.at(-1)!;
-    expect(row.effect).toBe("allow");
+    expect(row.effect).toBe(AUDIT_EFFECT.allow);
     expect((row.detail as { relaxed?: string[] }).relaxed).toEqual(expect.arrayContaining(["toolApprovalSensitiveQuorum", "approvalSignatureMode"]));
     expect(row.reason).toContain("RELAXED from the strict default");
     expect((row.detail as { transitions?: Record<string, unknown> }).transitions).toMatchObject({

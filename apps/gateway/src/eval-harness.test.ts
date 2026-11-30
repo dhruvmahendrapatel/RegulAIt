@@ -15,6 +15,7 @@ import {
   usageEvents,
   type Db,
   type GuardrailConfigRow,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import type { EvalJudge, EvalJudgeRequest, EvalJudgeVerdict } from "@regulait/shared";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -428,7 +429,7 @@ describe("(2) an eval is NOT a governance side channel", () => {
     const body = res.json();
     expect(body.error).toBe("agent_not_entitled");
     // the ORDINARY decision shape, not a bespoke error
-    expect(body.decision.effect).toBe("deny");
+    expect(body.decision.effect).toBe(AUDIT_EFFECT.deny);
     expect(body.decision.ruleChain.length).toBeGreaterThan(0);
 
     // nothing was dispatched and no run row was created

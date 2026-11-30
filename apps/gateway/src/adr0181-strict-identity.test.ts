@@ -36,6 +36,7 @@ import {
   samlProviders,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { resolveHsts } from "./hsts.js";
@@ -301,7 +302,7 @@ describe("ADR-0181 SA — OIDC JIT provisioning needs allowed email domains", ()
     expect(r.statusCode).toBe(422);
     expect(json(r).error).toBe("jit_requires_allowed_domains");
     const audit = await latestAudit("jit_requires_allowed_domains");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(await db.select().from(oidcProviders).where(eq(oidcProviders.name, "sa0181-jit-nodomains"))).toHaveLength(0);
   });
 

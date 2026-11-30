@@ -32,6 +32,7 @@ import {
   ORG_SETTINGS_ID,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 
@@ -191,7 +192,7 @@ describe("ADR-0039: per-session revocation (admin)", () => {
     expect((await me(cookie1)).statusCode).toBe(200); // ...the sibling is untouched
 
     const audit = await latestAudit("session-revoked-by-admin");
-    expect(audit?.effect).toBe("allow");
+    expect(audit?.effect).toBe(AUDIT_EFFECT.allow);
     expect(audit?.detail).toMatchObject({ sessionId: id2, reason: "suspicious device" });
 
     // second revoke of the same session is an honest 409, and an unknown id 404s
@@ -295,7 +296,7 @@ describe("ADR-0039: enforce_at_login", () => {
       expect(denied.json().error).toBe("ip_not_allowed");
       expect(denied.cookies.find((c) => c.name === "regulait_session")).toBeUndefined();
       const audit = await latestAudit("ip-policy-login-denied");
-      expect(audit?.effect).toBe("deny");
+      expect(audit?.effect).toBe(AUDIT_EFFECT.deny);
       expect(audit?.detail).toMatchObject({
         knob: "session_ip_policy",
         policy: "enforce_at_login",
@@ -353,7 +354,7 @@ describe("ADR-0039: enforce_continuous", () => {
       expect(refused.json().error).toBe("ip_not_allowed");
       expect((await sessionRow(sessionId))?.revokedAt).not.toBeNull();
       const audit = await latestAudit("ip-policy-session-revoked");
-      expect(audit?.effect).toBe("deny");
+      expect(audit?.effect).toBe(AUDIT_EFFECT.deny);
       expect(audit?.detail).toMatchObject({
         sessionId,
         knob: "session_ip_policy",
@@ -415,7 +416,7 @@ describe("ADR-0039: api_key_ip_policy is a SEPARATE knob", () => {
       expect(denied.statusCode).toBe(401);
       expect(denied.json().error).toBe("ip_not_allowed");
       const audit = await latestAudit("ip-policy-api-key-denied");
-      expect(audit?.effect).toBe("deny");
+      expect(audit?.effect).toBe(AUDIT_EFFECT.deny);
       expect(audit?.detail).toMatchObject({ knob: "api_key_ip_policy", clientIp: LOOPBACK });
 
       // ...but from inside the envelope it works

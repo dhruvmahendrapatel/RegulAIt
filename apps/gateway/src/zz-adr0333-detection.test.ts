@@ -29,6 +29,7 @@ import {
   withPrincipal,
   withSystemContext,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { dropScratchDatabase } from "./testing/scratch-db.js";
 import { buildApp } from "./app.js";
@@ -237,7 +238,7 @@ describe("ADR-0333 sweep: incidents with evidence, exported through the audit ch
     // two consecutive truncated batches, one audit row: the group is reported once per window
     expect(after.length - before.length).toBe(1);
     expect(after[0]!.detail).toMatchObject({ subsystem: "agent-detection", groups: [`user:${adminId}`], groupCount: 1, perGroupRows: DETECTION_SWEEP_LIMITS.lookbackRowsPerGroup });
-    expect(after[0]!.effect).toBe("deny");
+    expect(after[0]!.effect).toBe(AUDIT_EFFECT.deny);
     // still busy in the next pass, inside the same window: nothing new
     await db.insert(auditLog).values(
       Array.from({ length: 500 }, () => ({ userId: adminId, objectType: "mcp_tool" as const, toolName: "noop_tool", effect: "allow" as const, ruleId: "allow-list", ruleChain: [], reason: "test" })),

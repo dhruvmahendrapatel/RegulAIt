@@ -55,6 +55,7 @@ import {
   runMigrations,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import type { DelegationScope, GovernedActor } from "@regulait/policy-kernel";
 import { canonicalDelegationBody, IDENTITY_SIGNING_KEY_ENV, type DelegationBody } from "@regulait/shared";
@@ -286,7 +287,7 @@ describe("ADR-0188 S3 — creation refuses over-scope, never narrows (decisions 
     const r = await createRootGrant(db, { sponsorUserId: userId, actorIdentityId: ids[0]!, scope: toolScope([T.write]), capMicros: M(10), environment: ENV, expiresAt: hour(), projectId: null, binding: inProc });
     expect(r.depth).toBe(0);
     expect(r.scope).toEqual(toolScope([T.write]));
-    expect((await decide(r.id, T.write)).effect).toBe("allow");
+    expect((await decide(r.id, T.write)).effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("the sponsor lacks a tool the agent has → refused (an agent cannot lend its rights to a person)", async () => {
@@ -337,7 +338,7 @@ describe("ADR-0188 S3 — creation refuses over-scope, never narrows (decisions 
       parent = (await admitChildGrant(db, { environment: ENV, projectId: null, parentGrantId: parent.id, actorIdentityId: ids[i]!, scope: toolScope([T.write]), capMicros: null, expiresAt: parent.expiresAt, binding: inProc, idempotencyKey: `d${i}` })).grant;
     }
     expect(parent.depth).toBe(3);
-    expect((await decide(parent.id, T.write)).effect).toBe("allow");
+    expect((await decide(parent.id, T.write)).effect).toBe(AUDIT_EFFECT.allow);
     const e = await refusal(admitChildGrant(db, { environment: ENV, projectId: null, parentGrantId: parent.id, actorIdentityId: ids[4]!, scope: toolScope([T.write]), capMicros: null, expiresAt: parent.expiresAt, binding: inProc, idempotencyKey: "d4" }));
     expect(e.ruleId).toBe("delegation-depth");
   });
@@ -489,7 +490,7 @@ describe("ADR-0188 S3 — decision 22 budgets on edges (worked examples)", () =>
 
   it("an unpriced call under a capped grant is refused (an unknown cost never buys free authority)", async () => {
     const r = await root(10);
-    expect((await decide(r.id, T.write, "write", true)).effect).toBe("allow");
+    expect((await decide(r.id, T.write, "write", true)).effect).toBe(AUDIT_EFFECT.allow);
     const d = await decide(r.id, T.write, "write", false);
     expect([d.effect, d.ruleId]).toEqual(["deny", "delegation-budget"]);
   });
@@ -585,7 +586,7 @@ describe("ADR-0188 S3 — decision 17: the live chain, read fresh at every use",
     expect(live!.chain.actors.map((a) => a.identityId)).toEqual([ids[0], ids[1], ids[2]]);
     expect(live!.links.map((l) => l.grant.id)).toEqual([root.id, mid.id, leaf.id]);
     expect(live!.chain.depth).toBe(3);
-    expect((await decide(leaf.id, T.write)).effect).toBe("allow");
+    expect((await decide(leaf.id, T.write)).effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("suspending the MIDDLE identity (its grant untouched) refuses the leaf's next call; the sibling keeps exactly its own scope", async () => {
@@ -594,12 +595,12 @@ describe("ADR-0188 S3 — decision 17: the live chain, read fresh at every use",
     try {
       const d = await decide(leaf.id, T.write);
       expect([d.effect, d.ruleId]).toEqual(["deny", "actor-chain-invalid"]);
-      expect((await decide(sib.id, T.read, "read")).effect).toBe("allow");
+      expect((await decide(sib.id, T.read, "read")).effect).toBe(AUDIT_EFFECT.allow);
       expect((await decide(sib.id, T.write)).ruleId).toBe("delegation-scope");
     } finally {
       await db.execute(sql`update workload_identities set status = 'active' where id = ${ids[1]!}`);
     }
-    expect((await decide(leaf.id, T.write)).effect).toBe("allow");
+    expect((await decide(leaf.id, T.write)).effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("halting the MIDDLE agent (ADR-0124) refuses the leaf", async () => {
@@ -616,7 +617,7 @@ describe("ADR-0188 S3 — decision 17: the live chain, read fresh at every use",
 
   it("disabling the MIDDLE agent (agents.enabled = false) refuses the leaf's next call and any new grant to it; re-enabling restores both", async () => {
     const { root, leaf } = await chain3();
-    expect((await decide(leaf.id, T.write)).effect).toBe("allow");
+    expect((await decide(leaf.id, T.write)).effect).toBe(AUDIT_EFFECT.allow);
     await db.execute(sql`update agents set enabled = false where id = ${agentRows[1]!}`);
     try {
       const live = await loadLiveChain(db, leaf.id);
@@ -638,7 +639,7 @@ describe("ADR-0188 S3 — decision 17: the live chain, read fresh at every use",
       await db.execute(sql`update agents set enabled = true where id = ${agentRows[1]!}`);
     }
     expect((await loadLiveChain(db, leaf.id))!.failure).toBeNull();
-    expect((await decide(leaf.id, T.write)).effect).toBe("allow");
+    expect((await decide(leaf.id, T.write)).effect).toBe(AUDIT_EFFECT.allow);
     const again = await createRootGrant(db, { sponsorUserId: userId, actorIdentityId: ids[1]!, scope: toolScope([T.write]), capMicros: null, environment: ENV, expiresAt: hour(), projectId: null, binding: inProc });
     expect(again.actorIdentityId).toBe(ids[1]);
   });
@@ -684,7 +685,7 @@ describe("ADR-0188 S3 — decision 17: the live chain, read fresh at every use",
       expect(Math.abs(r.createdAt.getTime() - real)).toBeLessThan(60_000);
       const c = (await admitChildGrant(db, { environment: ENV, projectId: null, parentGrantId: r.id, actorIdentityId: ids[1]!, scope: toolScope([T.write]), capMicros: null, expiresAt: new Date(exp.getTime() - 1000), binding: inProc, idempotencyKey: "ahead" })).grant;
       expect((await loadLiveChain(db, c.id))!.failure).toBeNull();
-      expect((await decide(c.id, T.write)).effect).toBe("allow");
+      expect((await decide(c.id, T.write)).effect).toBe(AUDIT_EFFECT.allow);
     } finally {
       vi.useRealTimers();
     }
@@ -708,7 +709,7 @@ describe("ADR-0188 S3 — decision 17: the live chain, read fresh at every use",
     const { leaf } = await chain3();
     await db.execute(sql`delete from tool_grants where user_id = ${userId} and tool_name = ${T.write}`);
     try {
-      expect((await decide(leaf.id, T.write)).effect).toBe("deny");
+      expect((await decide(leaf.id, T.write)).effect).toBe(AUDIT_EFFECT.deny);
     } finally {
       expect((await inject("POST", "/v1/grants/tools", AUTH, { userId, serverId, toolName: T.write })).statusCode).toBe(201);
     }
@@ -718,7 +719,7 @@ describe("ADR-0188 S3 — decision 17: the live chain, read fresh at every use",
     } finally {
       await db.execute(sql`update users set disabled_at = null where id = ${userId}`);
     }
-    expect((await decide(leaf.id, T.write)).effect).toBe("allow");
+    expect((await decide(leaf.id, T.write)).effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("a turn held open across a revocation is refused at its next effect (a fresh read, no cache); cascade kills the leaf, the root stays usable", async () => {
@@ -732,7 +733,7 @@ describe("ADR-0188 S3 — decision 17: the live chain, read fresh at every use",
     expect([d.effect, d.ruleId]).toEqual(["deny", "actor-chain-invalid"]);
     expect((await grant(leaf.id)).revokedReason).toBe("cascade");
     expect((await grant(mid.id)).revokedReason).toBe("admin");
-    expect((await decide(root.id, T.write)).effect).toBe("allow");
+    expect((await decide(root.id, T.write)).effect).toBe(AUDIT_EFFECT.allow);
     const [a] = await db.select().from(auditLog).where(and(eq(auditLog.objectType, "delegation_grant"), eq(auditLog.objectId, mid.id))).orderBy(desc(auditLog.at));
     expect(a?.ruleId).toBe("delegation-revoke");
   });

@@ -36,6 +36,7 @@ import {
   eq,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { governedEvaluate } from "./governed-evaluate.js";
@@ -232,7 +233,7 @@ describe("ADR-0040 (1) — ABAC NEVER GRANTS", () => {
     expect(await loadActiveAbacPolicies(db)).toHaveLength(1);
 
     const { decision } = await evaluateTool("abac_read", "read", hipaaProjectId);
-    expect(decision.effect).toBe("deny");
+    expect(decision.effect).toBe(AUDIT_EFFECT.deny);
     expect(decision.ruleId).toBe("default-deny");
     // THE PROOF: ABAC left no trace, because an ungranted call is default-denied
     // before the ABAC step is reached at all.
@@ -267,7 +268,7 @@ describe("ADR-0040 (2) — EMPTY POLICY SET = TODAY, byte for byte", () => {
     expect(await loadActiveAbacPolicies(db)).toHaveLength(0);
 
     const allow = (await evaluateTool("abac_write", "write", hipaaProjectId)).decision;
-    expect(allow.effect).toBe("allow");
+    expect(allow.effect).toBe(AUDIT_EFFECT.allow);
     expect(allow.ruleChain).toEqual([
       { rule: "tool-allow-list", outcome: "allow", grantId: allow.ruleId },
       { rule: "data-scope", outcome: "no-match" },
@@ -276,7 +277,7 @@ describe("ADR-0040 (2) — EMPTY POLICY SET = TODAY, byte for byte", () => {
     ]);
 
     const deny = (await evaluateTool("abac_read", "read", hipaaProjectId)).decision;
-    expect(deny.effect).toBe("deny");
+    expect(deny.effect).toBe(AUDIT_EFFECT.deny);
     expect(deny.ruleId).toBe("default-deny");
     expect(deny.ruleChain).toEqual([
       { rule: "tool-allow-list", outcome: "no-match" },
@@ -292,12 +293,12 @@ describe("ADR-0040 (2) — EMPTY POLICY SET = TODAY, byte for byte", () => {
     const policyId = created.json().policy.id;
     const before = (await atTime("2026-08-02T23:00:00Z", () => evaluateTool("abac_write", "write", hipaaProjectId))).decision;
     // created but never activated
-    expect(before.effect).toBe("allow");
+    expect(before.effect).toBe(AUDIT_EFFECT.allow);
     expect(before.ruleChain.some((t) => t.rule === "abac-forbid")).toBe(false);
 
     await activate(policyId, 1);
     const active = (await atTime("2026-08-02T23:00:00Z", () => evaluateTool("abac_write", "write", hipaaProjectId))).decision;
-    expect(active.effect).toBe("deny");
+    expect(active.effect).toBe(AUDIT_EFFECT.deny);
 
     await app.inject({ method: "POST", headers: AUTH, url: `/v1/abac/policies/${policyId}/deactivate` });
     const after = (await atTime("2026-08-02T23:00:00Z", () => evaluateTool("abac_write", "write", hipaaProjectId))).decision;
@@ -346,8 +347,8 @@ describe("ADR-0040 (3) — a real conditional policy, end to end", () => {
     const noon = (await atTime("2026-08-02T12:00:00Z", () => evaluateTool("abac_write", "write", hipaaProjectId))).decision;
     const night = (await atTime("2026-08-02T23:00:00Z", () => evaluateTool("abac_write", "write", hipaaProjectId))).decision;
 
-    expect(noon.effect).toBe("allow");
-    expect(night.effect).toBe("deny");
+    expect(noon.effect).toBe(AUDIT_EFFECT.allow);
+    expect(night.effect).toBe(AUDIT_EFFECT.deny);
     // ruleId is the POLICY id, and the chain carries the new abac-forbid entry
     expect(night.ruleId).toBe(policyId);
     expect(night.ruleChain).toContainEqual({
@@ -468,7 +469,7 @@ describe("ADR-0040 (4) — require_approval rides the EXISTING Approvals Queue",
 
   it("turns the call into require_approval, naming the policy and its approver", async () => {
     const { decision } = await evaluateTool("abac_write", "write", plainProjectId);
-    expect(decision.effect).toBe("require_approval");
+    expect(decision.effect).toBe(AUDIT_EFFECT.requireApproval);
     expect(decision.ruleId).toBe(policyId);
     expect(decision.approverUserId).toBe(approverId);
     expect(decision.ruleChain).toContainEqual({
@@ -514,7 +515,7 @@ describe("ADR-0040 (4) — require_approval rides the EXISTING Approvals Queue",
     // the approved entry now SATISFIES the ABAC pause — same mechanism, not a
     // parallel one
     const after = (await evaluateTool("abac_write", "write", plainProjectId)).decision;
-    expect(after.effect).toBe("allow");
+    expect(after.effect).toBe(AUDIT_EFFECT.allow);
     expect(after.ruleChain).toContainEqual({
       rule: "abac-forbid", outcome: "satisfied-by-approval", grantId: row!.id,
     });
@@ -567,7 +568,7 @@ describe("ADR-0040 (5) — the context is SERVER-DERIVED and cannot be spoofed",
     // The derived environment set is empty, so `unless sandbox` fires — and no
     // header or body field the caller can set changes that.
     const { decision } = await evaluateTool("abac_write", "write", plainProjectId);
-    expect(decision.effect).toBe("deny");
+    expect(decision.effect).toBe(AUDIT_EFFECT.deny);
     expect(decision.ruleId).toBe(policyId);
     await deletePolicy(policyId);
   });
