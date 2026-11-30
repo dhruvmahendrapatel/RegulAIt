@@ -2101,3 +2101,21 @@ one re-run on a failure that wasn't its own.
 
 Rule: the post-merge audit also reads main's CI on the merge commit, and no further PR that shares files is released
 until that run is green.
+
+### M-130 (2026-11-30) - Owner questions sat in builder session replies, and idle builders never posted READY
+
+Two owner questions (H-CODEX's CMP-001 at 23:54, H-APPR's #1007 deletions at 23:20) were asked in the builders' own
+session replies, or on a PR the master's scan didn't cover, and went unrelayed for about 3 hours. Separately, builders
+went idle while CI was queued and never woke to post READY, so about 25 PRs sat with green-ish CI and no reviewers.
+
+Rule: every master check-in also runs `list_sessions(children=true)` and acts on every BLOCKED or `needs_action` entry.
+When CI is saturated, route reviews from the master's own CI view instead of waiting for READY, and ping the builder
+on every REQUEST CHANGES, since idle builders don't wake on review comments.
+
+### M-131 (2026-11-30) - The superseded-run canceller cancelled main's own CI
+
+The canceller treated every run whose head was neither an open PR head nor current main as superseded. Each new merge
+cancelled the previous main run, so with merges landing faster than CI, main never got a completed run. It was fixed
+the same night to skip `push` runs.
+
+Rule: never cancel main's push runs. Only a PR run whose head that PR has moved past is superseded.
