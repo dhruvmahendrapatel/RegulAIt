@@ -43,23 +43,20 @@ const SSN_RE = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
 // arbitrary long number (an id, a nonce) does not read as a card.
 const CC_CANDIDATE_RE = /\d(?:[ -]?\d){12,18}/g;
 
-// Identifiers that are not cards (#1005). About 0.25% of random UUIDs used to
-// carry a Luhn-valid digit run (`…-a413-254972050920`) and were refused
-// `pii_blocked`. Before the card scan, a copy of the text has every canonical
-// 8-4-4-4-12 UUID, and every run of 20+ hex characters that holds at least one
-// a–f letter (a hex token or digest), overwritten with `_` of the same length.
-// Offsets are unchanged and a card next to a masked span is still found. Only
-// those two shapes are exempt: a letter, a word or `word-` beside a card does
-// not hide it (`x4111…`, `visa-4111 1111 1111 1111` are still cards).
+// UUIDs are not cards (#1005). About 0.25% of random UUIDs used to carry a
+// Luhn-valid digit run (`…-a413-254972050920`) and were refused `pii_blocked`.
+// Before the card scan, a copy of the text has every canonical 8-4-4-4-12 UUID
+// that holds at least one a–f letter overwritten with `_` of the same length,
+// so offsets are unchanged and a card next to a UUID is still found. Nothing
+// else is exempt: a letter, a hex-letter word or `word-` beside a card does not
+// hide it (`x4111…`, `abcd4111…`, `visa-4111 1111 1111 1111`). Known gaps, not
+// exemptions: an all-digit UUID shape is scanned (it holds no letter), and a
+// bare hex digest can still read as a card when it holds a Luhn-valid digit run.
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
-const HEX_TOKEN_RE = /[0-9a-f]{20,}/gi;
 
-function maskIdentifiers(text: string): string {
-  if (!/[0-9a-f]{8}/i.test(text)) return text;
-  const blank = (m: string): string => "_".repeat(m.length);
-  return text
-    .replace(UUID_RE, blank)
-    .replace(HEX_TOKEN_RE, (m) => (/[a-f]/i.test(m) ? blank(m) : m));
+function maskUuids(text: string): string {
+  if (!text.includes("-")) return text;
+  return text.replace(UUID_RE, (m) => (/[a-f]/i.test(m) ? "_".repeat(m.length) : m));
 }
 
 // US phone: 3-3-4 with MANDATORY separators (space, dot, or hyphen) between
@@ -142,7 +139,7 @@ function visitPII(
 ): void {
   visitEmails(text, (start, end) => onMatch("email", start, end));
   visitMatches(text, SSN_RE, (start, end) => onMatch("ssn", start, end));
-  const cardText = maskIdentifiers(text);
+  const cardText = maskUuids(text);
   visitMatches(cardText, CC_CANDIDATE_RE, (start, end) => {
     const digits = cardText.slice(start, end).replace(/[ -]/g, "");
     if (digits.length >= 13 && digits.length <= 19 && luhnValid(digits)) {

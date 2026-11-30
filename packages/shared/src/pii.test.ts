@@ -70,11 +70,16 @@ describe("detectPII", () => {
       expect(countOf(detectPII(uuid), "credit_card")).toBe(0);
       expect(countOf(detectPII(JSON.stringify({ idempotencyKey: uuid, quantity: 4 })), "credit_card")).toBe(0);
     });
-    it("does not read an all-digit UUID or a hex token as a card", () => {
-      expect(countOf(detectPII("00000000-0000-4000-8000-411111111111"), "credit_card")).toBe(0);
+    it("does not read an upper-case UUID as a card", () => {
       expect(countOf(detectPII("F47AC10B-58CC-4372-A413-254972050920"), "credit_card")).toBe(0);
-      expect(countOf(detectPII("sha deadbeef4111111111111111"), "credit_card")).toBe(0);
-      expect(countOf(detectPII("1a4c1a0e598f47e6a413254972050920"), "credit_card")).toBe(0);
+    });
+    // R8 [3] on #1367: hex letters glued to a card must not hide it.
+    it("still detects a card with hex letters glued to it", () => {
+      for (const text of [
+        "abcd4111111111111111", "aaaa4111111111111111", "face4111111111111111", "4111111111111111cafe",
+        "card: abcd4111111111111111", "5555555555554444eeee",
+        "378282246310005abcde", "sha deadbeef4111111111111111",
+      ]) expect(countOf(detectPII(text), "credit_card"), text).toBe(1);
     });
     // S6 on #1367: only UUIDs and hex tokens are exempt; a letter, word or
     // `word-` beside a card must not hide it.
