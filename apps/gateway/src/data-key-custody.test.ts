@@ -53,6 +53,7 @@ import {
   runMigrations,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { startGateway } from "./boot.js";
@@ -457,7 +458,7 @@ describe("restore onto a new box", () => {
     expect(line).toContain("NO CUSTODY ATTESTATION");
 
     const audited = await lastAudit(DATA_KEY_RULE_IDS.recorded);
-    expect(audited?.effect).toBe("allow");
+    expect(audited?.effect).toBe(AUDIT_EFFECT.allow);
     expect((audited?.detail as { fingerprint?: string }).fingerprint).toBe(FP_A);
 
     // ... and a REAL encrypted credential is written through the real route,
@@ -521,7 +522,7 @@ describe("restore onto a new box", () => {
     // 4. and the refusal is IN THE AUDIT TRAIL, written before the throw, so
     //    the reason a deployment would not come up survives the console
     const audited = await lastAudit(DATA_KEY_RULE_IDS.mismatch);
-    expect(audited?.effect).toBe("deny");
+    expect(audited?.effect).toBe(AUDIT_EFFECT.deny);
     expect(audited?.objectType).toBe("data_key");
     expect((audited?.detail as { recorded?: string; running?: string })).toMatchObject({
       recorded: FP_A,
@@ -545,7 +546,7 @@ describe("restore onto a new box", () => {
     expect(attempt.error).toBeInstanceOf(DataKeyBootError);
     expect((attempt.error as DataKeyBootError).decision.code).toBe("key_missing");
     expect(await somethingIsListening()).toBe(false);
-    expect((await lastAudit(DATA_KEY_RULE_IDS.keyMissing))?.effect).toBe("deny");
+    expect((await lastAudit(DATA_KEY_RULE_IDS.keyMissing))?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("the DECLARED rotation is the documented way through, and is audited with both keys", async () => {
@@ -634,7 +635,7 @@ describe("first boot after upgrade", () => {
       .from(auditLog)
       .where(eq(auditLog.ruleId, DATA_KEY_RULE_IDS.undecryptable))
       .limit(1);
-    expect(audited?.effect).toBe("deny");
+    expect(audited?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("records the RIGHT key, and says it proved it against real ciphertext", async () => {
@@ -688,7 +689,7 @@ describe("first boot after upgrade", () => {
       .from(auditLog)
       .where(eq(auditLog.ruleId, DATA_KEY_RULE_IDS.malformed))
       .limit(1);
-    expect(filed?.effect).toBe("deny");
+    expect(filed?.effect).toBe(AUDIT_EFFECT.deny);
     expect(JSON.stringify(filed?.detail ?? {})).not.toContain(asBase64);
   });
 });

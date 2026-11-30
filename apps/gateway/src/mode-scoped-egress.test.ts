@@ -55,6 +55,7 @@ import {
   runMigrations,
   userModelCredentials,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxDataPostureForTest } from "./testing/strict-data-posture.js";
@@ -519,7 +520,7 @@ describe("air_gapped: the compiled vendor endpoint is refused, and never dialled
     await invokeAgent(googleAgentId);
     const row = await lastCompiledDeny();
     expect(row).toBeTruthy();
-    expect(row!.effect).toBe("deny");
+    expect(row!.effect).toBe(AUDIT_EFFECT.deny);
     expect(row!.ruleId).toBe(COMPILED_DEFAULT_RULE_ID);
     const detail = row!.detail as Record<string, unknown>;
     expect(detail.surface).toBe("model");

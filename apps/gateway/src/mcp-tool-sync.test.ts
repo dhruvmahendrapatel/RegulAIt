@@ -32,6 +32,7 @@ import {
   runMigrations,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { BATCH4_STRICT_DEFAULTS } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -219,7 +220,7 @@ describe("POST /v1/servers/:serverId/tools/sync", () => {
       expect(res.json().error).toBe("mcp_admission_held");
       expect(f.counts.requests).toBe(0);
       expect(await f.tools()).toEqual([]);
-      expect((await auditSince(f.id, "mcp-admission-held", since))[0]?.effect).toBe("deny");
+      expect((await auditSince(f.id, "mcp-admission-held", since))[0]?.effect).toBe(AUDIT_EFFECT.deny);
       const [refused] = await auditSince(f.id, MCP_TOOLS_SYNC_REFUSED_RULE_ID, since);
       expect(refused).toMatchObject({ effect: "deny", userId: adminId });
       expect(refused!.detail).toMatchObject({ code: "mcp_admission_held", status: 403 });
@@ -244,7 +245,7 @@ describe("POST /v1/servers/:serverId/tools/sync", () => {
       expect(typeof body.readyAt).toBe("string");
       expect(body.detail).toContain("release-age quarantine");
       expect(f.counts.requests).toBe(0);
-      expect((await auditSince(f.id, "mcp-release-quarantined", since))[0]?.effect).toBe("deny");
+      expect((await auditSince(f.id, "mcp-release-quarantined", since))[0]?.effect).toBe(AUDIT_EFFECT.deny);
       const [refused] = await auditSince(f.id, MCP_TOOLS_SYNC_REFUSED_RULE_ID, since);
       expect(refused!.detail).toMatchObject({ code: "mcp_release_age_cooldown" });
 

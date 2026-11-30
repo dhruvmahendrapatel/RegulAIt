@@ -26,6 +26,7 @@ import {
   semanticCacheEmbeddings,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { removeEgressAllowEntry } from "./testing/egress-allow-cleanup.js";
@@ -244,7 +245,7 @@ describe("ADR-0352 the meaning-based tier on the native invoke path", () => {
     expect(saved[0]!.detail).toMatchObject({ tier: "similarity" });
     const audits = await db.select().from(auditLog).where(and(eq(auditLog.userId, a.id), eq(auditLog.objectId, ag.id)));
     const hitRow = audits.find((r) => (r.detail as { semanticCache?: { tier?: string } }).semanticCache?.tier === "similarity");
-    expect(hitRow?.effect).toBe("allow");
+    expect(hitRow?.effect).toBe(AUDIT_EFFECT.allow);
     expect(JSON.stringify(hitRow?.detail)).not.toContain("refund");
 
     // a different question is not a match

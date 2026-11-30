@@ -15,7 +15,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 // an opt-in egress allow entry is a stepped-up relaxation (ADR-0186 A): its setup post relaxes step-up for that one call
 import { relaxStepUpAround } from "./testing/step-up-posture.js";
 import { removeEgressAllowEntry } from "./testing/egress-allow-cleanup.js";
-import { and, approvals, auditLog, builderAgents, eq, orgSettings, sql } from "@regulait/db";
+import { and, approvals, auditLog, builderAgents, eq, orgSettings, sql, AUDIT_EFFECT } from "@regulait/db";
 import { builderKit, type BuilderKit, type Person } from "./testing/builder-fixture.js";
 import { resolveToolbox } from "./builder-tools.js";
 import { drainBackgroundWork } from "./background-work.js";
@@ -175,7 +175,7 @@ describe("a connector write under the require_approval dial", () => {
     const before = (await k.db.select().from(approvals).where(eq(approvals.userId, stranger.id))).length;
     const r = await invoke(stranger, { note: "nope" });
     expect(r.statusCode).toBe(403);
-    expect(r.json().decision.effect).toBe("deny");
+    expect(r.json().decision.effect).toBe(AUDIT_EFFECT.deny);
     expect((await k.db.select().from(approvals).where(eq(approvals.userId, stranger.id))).length).toBe(before);
   });
 

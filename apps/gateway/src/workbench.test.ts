@@ -14,6 +14,7 @@ import {
   inArray,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxStrictAdmissionForTest } from "./testing/strict-admission.js";
@@ -644,7 +645,7 @@ describe("BULK — same per-item authorization, same per-item audit", () => {
     );
     expect(refusals.length).toBe(1);
     expect((refusals[0]!.detail as { approvalId: string }).approvalId).toBe(notMine);
-    expect(refusals[0]!.effect).toBe("deny");
+    expect(refusals[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("an admin bulk still needs the override reason the single path demands", async () => {

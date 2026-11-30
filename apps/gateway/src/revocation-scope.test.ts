@@ -5,7 +5,7 @@ import { relaxStrictAdmissionForTest } from "./testing/strict-admission.js";
 let restoreStrictAdmission: (() => Promise<void>) | undefined;
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { auditLog, createDb, eq, runMigrations, type Db } from "@regulait/db";
+import { auditLog, createDb, eq, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { evaluate, evaluateConnector } from "@regulait/policy-kernel";
 import { buildApp } from "./app.js";
 
@@ -73,23 +73,23 @@ describe("kernel — MCP role-derived revocations with scope", () => {
   });
 
   it("read_only scope: the write tool is revoked, the read tool stays allowed", () => {
-    expect(evaluate(base("o9_write", "write", "read_only")).effect).toBe("deny");
+    expect(evaluate(base("o9_write", "write", "read_only")).effect).toBe(AUDIT_EFFECT.deny);
     const read = evaluate(base("o9_read", "read", "read_only"));
-    expect(read.effect).toBe("allow");
+    expect(read.effect).toBe(AUDIT_EFFECT.allow);
     expect(read.ruleId).toBe("rg1");
   });
 
   it("full scope (and absent scope — every pre-O9 row) stays total: both denied", () => {
-    expect(evaluate(base("o9_read", "read", "full")).effect).toBe("deny");
-    expect(evaluate(base("o9_write", "write", "full")).effect).toBe("deny");
-    expect(evaluate(base("o9_read", "read")).effect).toBe("deny"); // absent = full
+    expect(evaluate(base("o9_read", "read", "full")).effect).toBe(AUDIT_EFFECT.deny);
+    expect(evaluate(base("o9_write", "write", "full")).effect).toBe(AUDIT_EFFECT.deny);
+    expect(evaluate(base("o9_read", "read")).effect).toBe(AUDIT_EFFECT.deny); // absent = full
   });
 
   it("a full revocation beats a coexisting read_only one — reads stay denied", () => {
     const input = base("o9_read", "read", "read_only");
     input.revocations.push({ id: "rev2", userId: "u1", serverId: "s1", toolName: null, scope: "full" });
     const d = evaluate(input);
-    expect(d.effect).toBe("deny");
+    expect(d.effect).toBe(AUDIT_EFFECT.deny);
   });
 });
 
@@ -110,21 +110,21 @@ describe("kernel — connector revocations with scope", () => {
 
   it("read_only scope: writes denied (reason names the scope), reads allowed", () => {
     const w = evaluateConnector(base("write", "read_only"));
-    expect(w.effect).toBe("deny");
+    expect(w.effect).toBe(AUDIT_EFFECT.deny);
     expect(w.ruleId).toBe("connector-revoked");
     expect(w.reason).toContain("scoped read_only");
-    expect(evaluateConnector(base("read", "read_only")).effect).toBe("allow");
+    expect(evaluateConnector(base("read", "read_only")).effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("full (and absent) stays total for both operations", () => {
-    expect(evaluateConnector(base("read", "full")).effect).toBe("deny");
-    expect(evaluateConnector(base("write")).effect).toBe("deny");
+    expect(evaluateConnector(base("read", "full")).effect).toBe(AUDIT_EFFECT.deny);
+    expect(evaluateConnector(base("write")).effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("full beats read_only when both exist", () => {
     const input = base("read", "read_only");
     input.connectorRevocations.push({ id: "rev2", userId: "u1", connectorId: "c1", scope: "full" });
-    expect(evaluateConnector(input).effect).toBe("deny");
+    expect(evaluateConnector(input).effect).toBe(AUDIT_EFFECT.deny);
   });
 });
 
@@ -176,16 +176,16 @@ describe("endpoint + end-to-end through governed evaluation", () => {
     const evalTool = (toolName: string) =>
       app.inject({ method: "POST", headers: AUTH, url: "/v1/evaluate", payload: { userId, serverId, toolName } });
     const write = await evalTool("o9_write");
-    expect(write.json().effect).toBe("deny");
+    expect(write.json().effect).toBe(AUDIT_EFFECT.deny);
     const read = await evalTool("o9_read");
-    expect(read.json().effect).toBe("allow");
+    expect(read.json().effect).toBe(AUDIT_EFFECT.allow);
     // restore full: the total semantics come back for reads too
     await app.inject({
       method: "PATCH", headers: AUTH, url: `/v1/revocations/mcp/${revocationId}/scope`,
       payload: { scope: "full" },
     });
     const readAgain = await evalTool("o9_read");
-    expect(readAgain.json().effect).toBe("deny");
+    expect(readAgain.json().effect).toBe(AUDIT_EFFECT.deny);
   });
 });
 

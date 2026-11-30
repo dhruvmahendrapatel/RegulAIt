@@ -20,6 +20,7 @@ import {
   runMigrations,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { resolveModelProvider, type MockModelProvider } from "@regulait/model-provider";
 import { buildApp } from "./app.js";
@@ -518,7 +519,7 @@ describe("S2 mcpDefaultMode is ENFORCED on attributed MCP tool calls", () => {
       .from(auditLog)
       .where(and(eq(auditLog.ruleId, "mcp-default-mode"), eq(auditLog.toolName, "sd_write")));
     expect(denials.length).toBe(1);
-    expect(denials[0]!.effect).toBe("deny");
+    expect(denials[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(denials[0]!.detail).toMatchObject({
       mcpDefaultMode: "read_only",
       projectId: roProject,
@@ -616,7 +617,7 @@ describe("S3 snowflake credential validation + governed execution", () => {
       },
     });
     expect(r.statusCode).toBe(200);
-    expect(r.json().decision.effect).toBe("allow");
+    expect(r.json().decision.effect).toBe(AUDIT_EFFECT.allow);
     expect(r.json().result.body).toMatchObject({ data: [["1"]] });
     expect(r.json().costUsd).toBe(0.003);
 
@@ -680,7 +681,7 @@ describe("S3 snowflake credential validation + governed execution", () => {
       },
     });
     expect(r.statusCode).toBe(403);
-    expect(r.json().decision.effect).toBe("deny");
+    expect(r.json().decision.effect).toBe(AUDIT_EFFECT.deny);
     expect(snowUpstream.calls.length).toBe(before);
   });
 });

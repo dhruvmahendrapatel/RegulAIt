@@ -27,6 +27,7 @@ import {
   sql,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { BATCH4_STRICT_DEFAULTS } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -158,7 +159,7 @@ describe("ADR-0354 (2) a response never changes what is enforced", () => {
     expect((await activate(policyId, 1)).statusCode).toBe(200);
 
     const { decision } = await evaluateTool("e35_gist");
-    expect(decision.effect).toBe("deny");
+    expect(decision.effect).toBe(AUDIT_EFFECT.deny);
     expect(decision.ruleId).toBe(policyId);
     expect(decision.response).toMatchObject({ kind: "correct", effect: "deny", guidance: GUIDANCE, endSession: false });
 
@@ -168,7 +169,7 @@ describe("ADR-0354 (2) a response never changes what is enforced", () => {
       response: "correct", message: GUIDANCE.message, alternative: GUIDANCE.alternative,
     });
     // the retry is decided afresh: still refused, the alternative is advice, not access
-    expect((await evaluateTool("e35_gist")).decision.effect).toBe("deny");
+    expect((await evaluateTool("e35_gist")).decision.effect).toBe(AUDIT_EFFECT.deny);
     await db.delete(abacPolicies).where(eq(abacPolicies.id, policyId));
   });
 
@@ -181,11 +182,11 @@ describe("ADR-0354 (2) a response never changes what is enforced", () => {
     expect((await activate(b.json().policy.id, 1)).statusCode).toBe(200);
 
     const allowed = (await evaluateTool("e35_gist")).decision;
-    expect(allowed.effect).toBe("allow");
+    expect(allowed.effect).toBe(AUDIT_EFFECT.allow);
     expect(allowed.response).toMatchObject({ kind: "advise", effect: "allow", guidance: { message: "Prefer the team share." } });
 
     const refused = (await evaluateTool("e35_ungranted")).decision;
-    expect(refused.effect).toBe("deny");
+    expect(refused.effect).toBe(AUDIT_EFFECT.deny);
     expect(refused.ruleId).toBe("default-deny");
     expect(refused.response).toBeUndefined();
 

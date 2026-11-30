@@ -45,6 +45,7 @@ import {
   users as usersTable,
   webauthnCredentials,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { STEP_UP_HEADER } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -301,7 +302,7 @@ describe("F48: IdP groups and approver roles", () => {
     await reconcileGroupRoles(db, member.id, "oidc", [group], { kind: "oidc-login", actor: "b4f test" });
     expect(await db.select().from(roleAssignments).where(and(eq(roleAssignments.userId, member.id), eq(roleAssignments.roleId, role)))).toHaveLength(0);
     const [withheld] = await db.select().from(auditLog).where(and(eq(auditLog.ruleId, "group-role-withheld"), eq(auditLog.objectId, member.id)));
-    expect(withheld?.effect).toBe("deny");
+    expect(withheld?.effect).toBe(AUDIT_EFFECT.deny);
     // control: an ordinary role is still granted
     const plain = await mkRole("plain");
     const plainGroup = `g-${RUN}-3`;

@@ -51,6 +51,7 @@ import {
   webauthnChallenges,
   webauthnCredentials,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { STEP_UP_HEADER, vendoredSecretSpans } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -397,7 +398,7 @@ describe("decision 32: MCP proxy dispatch", () => {
       const rows = await audienceRows(since);
       expect(rows).toHaveLength(1);
       const row = rows[0]!;
-      expect(row.effect).toBe("deny");
+      expect(row.effect).toBe(AUDIT_EFFECT.deny);
       expect(row.serverId).toBe(serverId);
       expect(row.toolName).toBe("send");
       const detail = row.detail as { violations: unknown; surface: string; destinationHosts: unknown };
@@ -446,7 +447,7 @@ describe("decision 32: MCP proxy dispatch", () => {
         .orderBy(desc(auditLog.seq))
         .limit(1);
       expect(egress?.ruleId).not.toBe(CREDENTIAL_AUDIENCE_RULE_ID);
-      expect(egress?.effect).toBe("deny");
+      expect(egress?.effect).toBe(AUDIT_EFFECT.deny);
       // the control: the same server, a credential outside its audience, IS refused by this check
       const since2 = await mark();
       await expect(client.callTool({ name: "send", arguments: { body: GH_TOKEN } })).rejects.toThrow(/credential_audience_violation/);

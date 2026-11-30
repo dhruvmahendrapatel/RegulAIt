@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getConstructionPlans } from "pg-boss";
-import { and, auditLog, createDb, eq, orchestrationRuns, runMigrations, sql, workflowInstances, workflowTemplates, type Db } from "@regulait/db";
+import { and, auditLog, createDb, eq, orchestrationRuns, runMigrations, sql, workflowInstances, workflowTemplates, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
 import { readMigration } from "./testing/migration-by-slug.js";
@@ -221,7 +221,7 @@ describe("ADR-0283: automatic retry with backoff, one chain per stage execution 
     await expect(runStageRetryJob(db, job, { attempt: 1, maxAttempts: 1, key }, DATA_KEY)).resolves.toBe("exhausted");
     const exhausted = await audits(id, "workflow:stage-retry-exhausted");
     expect(exhausted).toHaveLength(1);
-    expect(exhausted[0]!.effect).toBe("deny");
+    expect(exhausted[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect((await instanceRow(id)).status).toBe("awaiting_execution");
   });
 
@@ -449,7 +449,7 @@ describe("#808 review: the cap holds per execution, attempts are scoped to their
     expect(String((row.context as Record<string, unknown>).lastError)).toMatch(/unknown git connection/);
     const notScheduled = await audits(id, "workflow:stage-retry-not-scheduled");
     expect(notScheduled).toHaveLength(1);
-    expect(notScheduled[0]!.effect).toBe("deny");
+    expect(notScheduled[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(notScheduled[0]!.detail).toMatchObject({ notScheduled: "queue_unavailable" });
     expect(await jobsFor(stageExecutionKey(await jobOf(id)))).toHaveLength(0);
   });

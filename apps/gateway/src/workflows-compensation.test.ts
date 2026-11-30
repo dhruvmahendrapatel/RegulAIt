@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, auditLog, createDb, eq, runMigrations, type Db } from "@regulait/db";
+import { and, auditLog, createDb, eq, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
 
@@ -184,7 +184,7 @@ describe("ADR-0340 compensation", () => {
       .select()
       .from(auditLog)
       .where(and(eq(auditLog.objectType, "workflow"), eq(auditLog.objectId, id2), eq(auditLog.ruleId, "workflow:compensation-abandoned")));
-    expect(row?.effect).toBe("deny");
+    expect(row?.effect).toBe(AUDIT_EFFECT.deny);
     expect(row?.detail).toMatchObject({ notRun: ["revert_merge", "undo_branch"] });
   });
 

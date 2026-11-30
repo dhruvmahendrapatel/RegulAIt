@@ -1129,9 +1129,8 @@ caught on read. **The sweeps buy timeliness, never correctness.**
   `zz-zz-copilot-live.test.ts` asserted audit-row labels against the OUTCOME vocabulary, so a cited
   `require_approval` row could never satisfy it, and the test passed for as long as its scoped
   retrieval happened to sample none (fixed `d8aa906`). Recorded as a **cause**, not an instance:
-  any future assertion over either surface can repeat it. A cheap mitigation, if one is ever
-  wanted, is to export the enum from `@regulait/db` and assert against the constant rather than a
-  hand-typed literal.
+  any future assertion over either surface can repeat it. **Mitigated (lane N-TESTS):** `AUDIT_EFFECT` / `AUDIT_EFFECT_VALUES` are exported from
+  `@regulait/db`, and gateway tests assert audit rows against the constant.
 
 - **The gateway suite's EXIT CODE is not trustworthy (found 2026-09-06).** Two unhandled
   `TypeError: socket.destroySoon is not a function` exceptions escape while

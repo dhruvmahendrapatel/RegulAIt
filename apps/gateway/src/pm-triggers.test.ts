@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, auditLog, createDb, eq, pmLinks, pmWorkTriggers, runMigrations, sql, users, type Db } from "@regulait/db";
+import { and, auditLog, createDb, eq, pmLinks, pmWorkTriggers, runMigrations, sql, users, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { removeEgressAllowEntry } from "./testing/egress-allow-cleanup.js";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
@@ -233,7 +233,7 @@ describe("ADR-0356 trigger path", () => {
       .select()
       .from(auditLog)
       .where(and(eq(auditLog.objectId, t!.id), eq(auditLog.ruleId, "pm-trigger-denied")));
-    expect(a?.effect).toBe("deny");
+    expect(a?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("an @mention of the agent and an Automation rule each start work as the person (ported from #986)", async () => {

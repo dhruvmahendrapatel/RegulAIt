@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { and, auditLog, connectorPieceEnablements, createDb, desc, eq, orgSettings, runMigrations, type Db } from "@regulait/db";
+import { and, auditLog, connectorPieceEnablements, createDb, desc, eq, orgSettings, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { CONNECTOR_CATALOGUE_RULE_ID, CONNECTOR_PIECE_GATE_RULE_ID } from "./connector-catalogue.js";
 import { DEPLOY_MODE_ENV } from "./deploy-posture.js";
@@ -239,7 +239,7 @@ describe("the connector catalogue (ADR-0255)", () => {
       expect(res.json().decision).toMatchObject({ effect: "deny", ruleId: CONNECTOR_PIECE_GATE_RULE_ID });
       expect(hits).toHaveLength(0);
       const row = await lastRow(CONNECTOR_PIECE_GATE_RULE_ID);
-      expect(row!.effect).toBe("deny");
+      expect(row!.effect).toBe(AUDIT_EFFECT.deny);
       expect(row!.objectId).toBe(connectorId);
       expect(row!.detail).toMatchObject({ phase: "piece_gate", error: "piece_not_enabled", connectorKind: "piece_slack" });
     });

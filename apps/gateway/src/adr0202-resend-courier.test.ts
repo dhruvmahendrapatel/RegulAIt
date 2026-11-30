@@ -46,6 +46,7 @@ import {
   sql,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { resolveGatewayLogger } from "./gateway-logger.js";
@@ -384,7 +385,7 @@ describe("5. a governance alert is mailed to its owner only", () => {
     const rows = await refusals();
     expect(rows).toHaveLength(2);
     for (const r of rows) {
-      expect(r.effect).toBe("deny");
+      expect(r.effect).toBe(AUDIT_EFFECT.deny);
       expect(r.detail).toMatchObject({ subsystem: "chatops", alertId, label: "alert-mirror" });
       // the refused address is not copied into the audit row
       expect(JSON.stringify(r)).not.toContain("attacker@example.net");

@@ -17,6 +17,7 @@ import {
   runMigrations,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { executionGate } from "@regulait/policy-kernel";
 import { buildApp } from "./app.js";
@@ -518,7 +519,7 @@ describe("the gate itself, unit-level", () => {
       "tool 't'",
       true,
     );
-    expect(out?.effect).toBe("deny");
+    expect(out?.effect).toBe(AUDIT_EFFECT.deny);
     expect(out?.ruleId).toBe("execution-subject-halted");
   });
 });

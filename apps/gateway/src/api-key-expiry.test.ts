@@ -47,6 +47,7 @@ import {
   runMigrations,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { API_KEY_EXPIRING_WINDOW_DAYS } from "./api-key-expiry.js";
@@ -255,7 +256,7 @@ describe("ADR-0098 — enforcement in authenticate()", () => {
     const rows = (await db.select().from(auditLog).where(keyRows)).filter((r) => !before.has(r.id));
     expect(rows).toHaveLength(1);
     expect(rows[0]!.ruleId).toBe("api-key-refused-expired");
-    expect(rows[0]!.effect).toBe("deny");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(rows[0]!.objectType).toBe("api_key");
     expect(rows[0]!.userId).toBe(userId);
 

@@ -23,6 +23,7 @@ import {
   rateLimits,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 
@@ -185,7 +186,7 @@ describe("B1 — PATCH /v1/rules/:kind/:ruleId mints on a versioned rule and the
   it("both rules pause the call today — the reference decision", async () => {
     const res = await decide();
     expect(res.statusCode).toBe(200);
-    expect(res.json().effect).toBe("require_approval");
+    expect(res.json().effect).toBe(AUDIT_EFFECT.requireApproval);
   });
 
   it("versioning one rule changes nothing (the lazy v1 baseline is the rule as it stands)", async () => {
@@ -196,7 +197,7 @@ describe("B1 — PATCH /v1/rules/:kind/:ruleId mints on a versioned rule and the
       payload: { body: { writeOnly: true }, label: "rc v2 — draft, never activated" },
     });
     expect(created.statusCode).toBe(201);
-    expect((await decide()).json().effect).toBe("require_approval");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.requireApproval);
     const rows = await versionsOf(versionedRuleId);
     expect(rows.find((r) => r.version === 1)!.status).toBe("active");
     expect(rows.find((r) => r.version === 2)!.status).toBe("draft");
@@ -229,7 +230,7 @@ describe("B1 — PATCH /v1/rules/:kind/:ruleId mints on a versioned rule and the
     // dispatch would still resolve the active body's rc_write and this
     // decision would name versionedRuleId.
     const decided = await decide();
-    expect(decided.json().effect).toBe("require_approval");
+    expect(decided.json().effect).toBe(AUDIT_EFFECT.requireApproval);
     expect(decided.json().ruleId).toBe(unversionedRuleId);
   });
 
@@ -297,7 +298,7 @@ describe("B1 — DELETE /v1/rules/:kind/:ruleId: the row goes, the history stays
     // the kernel proof: the rule no longer loads, so the decision is carried
     // by the unversioned rule alone
     const decided = await decide();
-    expect(decided.json().effect).toBe("require_approval");
+    expect(decided.json().effect).toBe(AUDIT_EFFECT.requireApproval);
     expect(decided.json().ruleId).toBe(unversionedRuleId);
 
     // NO ACTIVE VERSION POINTS AT NOTHING: all three rows survive, none is
@@ -354,7 +355,7 @@ describe("B1 — DELETE /v1/rules/:kind/:ruleId: the row goes, the history stays
     expect(patched.statusCode).toBe(200);
     expect(patched.json().versionMinted).toBeNull();
     expect((await versionsOf(unversionedRuleId)).length).toBe(0);
-    expect((await decide()).json().effect).toBe("allow");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.allow);
 
     const res = await app.inject({
       method: "DELETE",
@@ -365,7 +366,7 @@ describe("B1 — DELETE /v1/rules/:kind/:ruleId: the row goes, the history stays
     expect(res.json().versionsRetired).toBe(0);
     expect(res.json().versionCount).toBe(0);
     expect(res.json().note).toMatch(/no stored versions/);
-    expect((await decide()).json().effect).toBe("allow");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.allow);
   });
 });
 
@@ -387,7 +388,7 @@ describe("B1 — the same surface for rate limits, proved through a kernel DENY"
     });
     expect(created.statusCode).toBe(201);
     rateLimitId = created.json().id;
-    expect((await decide()).json().effect).toBe("allow");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.allow);
 
     // version it (v1 baseline active + v2 draft), then edit through CRUD
     await app.inject({
@@ -409,7 +410,7 @@ describe("B1 — the same surface for rate limits, proved through a kernel DENY"
     // version can produce. Under the pre-B1 failure mode the row would say 0
     // while the active body said 5, and this stayed `allow`.
     const denied = await decide();
-    expect(denied.json().effect).toBe("deny");
+    expect(denied.json().effect).toBe(AUDIT_EFFECT.deny);
     expect(denied.json().ruleId).toBe(rateLimitId);
     expect(denied.json().reason).toMatch(/rate limit exhausted/);
 
@@ -421,7 +422,7 @@ describe("B1 — the same surface for rate limits, proved through a kernel DENY"
       payload: { reason: "rc suite: undo the zero limit" },
     });
     expect(rb.statusCode).toBe(200);
-    expect((await decide()).json().effect).toBe("allow");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.allow);
 
     // put a canary up too, so the delete demotes BOTH pointers
     const canary = await app.inject({
@@ -439,7 +440,7 @@ describe("B1 — the same surface for rate limits, proved through a kernel DENY"
     });
     expect(del.statusCode).toBe(200);
     expect(del.json().versionsRetired).toBe(2);
-    expect((await decide()).json().effect).toBe("allow");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.allow);
 
     const rows = await versionsOf(rateLimitId);
     expect(rows.filter((r) => r.status === "active" || r.status === "canary")).toEqual([]);

@@ -22,6 +22,7 @@ import {
   inArray,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { randomUUID } from "node:crypto";
 import { canaryBucket } from "@regulait/shared";
@@ -223,7 +224,7 @@ describe("ADR-0074 — a CRUD edit on a VERSIONED rule changes what the kernel e
   it("both rules pause the call today — the reference decision", async () => {
     const res = await decide();
     expect(res.statusCode).toBe(200);
-    expect(res.json().effect).toBe("require_approval");
+    expect(res.json().effect).toBe(AUDIT_EFFECT.requireApproval);
   });
 
   it("versioning one rule changes nothing (the lazy v1 baseline is the rule as it stands)", async () => {
@@ -234,7 +235,7 @@ describe("ADR-0074 — a CRUD edit on a VERSIONED rule changes what the kernel e
       payload: { body: { toolName: "rw_read" }, label: "rw v2 — draft, not activated" },
     });
     expect(created.statusCode).toBe(201);
-    expect((await decide()).json().effect).toBe("require_approval");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.requireApproval);
     const rows = await versionsOf(versionedRuleId);
     expect(rows.find((r) => r.version === 1)!.status).toBe("active");
     expect(rows.find((r) => r.version === 2)!.status).toBe("draft");
@@ -267,7 +268,7 @@ describe("ADR-0074 — a CRUD edit on a VERSIONED rule changes what the kernel e
     // OTHER rule. Before the fix, the versioned rule's row said air_gapped and
     // the active version's body said null, and applyRuleBody put null back.
     const decided = await decide();
-    expect(decided.json().effect).toBe("require_approval");
+    expect(decided.json().effect).toBe(AUDIT_EFFECT.requireApproval);
     expect(decided.json().ruleId).toBe(unversionedRuleId);
   });
 
@@ -284,7 +285,7 @@ describe("ADR-0074 — a CRUD edit on a VERSIONED rule changes what the kernel e
     expect(res.json().versionMinted).toBeNull();
     expect((await versionsOf(unversionedRuleId)).length).toBe(0);
 
-    expect((await decide()).json().effect).toBe("allow");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("the minted version is ROLLBACK-ABLE — the edit gained a history it did not have", async () => {
@@ -296,7 +297,7 @@ describe("ADR-0074 — a CRUD edit on a VERSIONED rule changes what the kernel e
     });
     expect(res.statusCode).toBe(200);
     // back to v1, i.e. mode-unscoped, i.e. the rule binds again
-    expect((await decide()).json().effect).toBe("require_approval");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.requireApproval);
     expect((await decide()).json().ruleId).toBe(versionedRuleId);
 
     // and forward again, so the rest of the suite runs against the scoped state
@@ -306,7 +307,7 @@ describe("ADR-0074 — a CRUD edit on a VERSIONED rule changes what the kernel e
       url: `/v1/config-versions/approval_rule/${versionedRuleId}/activate`,
       payload: { version: 3, reason: "rw suite: redo" },
     });
-    expect((await decide()).json().effect).toBe("allow");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("a re-PATCH with the SAME value mints nothing — an idempotent write is not a policy change", async () => {
@@ -346,7 +347,7 @@ describe("ADR-0074 — a CRUD edit on a VERSIONED rule changes what the kernel e
       .update(configVersions)
       .set({ status: "active" })
       .where(and(eq(configVersions.artifactId, versionedRuleId), eq(configVersions.version, 3)));
-    expect((await decide()).json().effect).toBe("allow");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.allow);
   });
 });
 

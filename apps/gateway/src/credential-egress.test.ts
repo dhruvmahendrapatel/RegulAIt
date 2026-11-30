@@ -39,6 +39,7 @@ import {
   runMigrations,
   userModelCredentials,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { encryptSecret } from "./secrets.js";
@@ -244,7 +245,7 @@ describe("write time: the endpoint refuses a destination before it is ever store
 
     const audit = await lastDeny("model-credential-egress-blocked");
     expect(audit).toBeDefined();
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(audit!.objectType).toBe("model_credential");
     expect((audit!.detail as { phase: string }).phase).toBe("platform_credential_write");
   });
@@ -358,7 +359,7 @@ describe("dispatch time: a row that never went through the endpoint is still ref
     expect(hits).toHaveLength(0);
 
     const audit = await lastDeny("model-credential-egress-blocked");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect((audit!.detail as { phase: string }).phase).toBe("dispatch");
 
     // AND IT IS NOT SILENTLY REPAIRED: the row keeps its baseUrl. Nulling
@@ -525,7 +526,7 @@ describe("the allow-listed loopback endpoint an air-gapped operator actually wan
 
     // the refusal is a governance event, filed against the credential surface
     const audit = await lastDeny("model-credential-egress-blocked");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect(audit!.objectType).toBe("model_credential");
   });
 

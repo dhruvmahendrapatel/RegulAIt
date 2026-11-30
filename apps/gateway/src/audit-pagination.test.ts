@@ -9,7 +9,7 @@
  * filters, and a 400 on a tampered cursor rather than a silent restart.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { auditLog, createDb, runMigrations, type Db } from "@regulait/db";
+import { auditLog, createDb, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp, AUDIT_MAX_PAGE_SIZE } from "./app.js";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -149,7 +149,7 @@ describe("ADR-0031: /v1/audit cursor pagination", () => {
 
     const denies = await get(`/v1/audit?userId=${userId}&effect=deny&limit=1000`);
     expect(denies.entries.length).toBe(TOTAL / 5);
-    for (const e of denies.entries) expect(e.effect).toBe("deny");
+    for (const e of denies.entries) expect(e.effect).toBe(AUDIT_EFFECT.deny);
 
     const agents = await get(`/v1/audit?userId=${userId}&objectType=agent&limit=1000`);
     expect(agents.entries.length).toBe(TOTAL / 2);
