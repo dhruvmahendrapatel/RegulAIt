@@ -411,6 +411,7 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
   }
   const {
     decision: evaluatedDecision,
+    rateRecheck,
     approvedApprovalId,
     argumentsDigest,
     approvalScope,
@@ -471,6 +472,12 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
   let responseEffects: AgentResponseEffects | null = null;
   const recorded = await db.transaction(async (tx) => {
     if (!(await decisionPolicyStillCurrent(tx as unknown as Db, { policyEpoch, killSwitch }, { serverId, toolName: grant }))) return false;
+    // ADR-0251 P-01b HARD WINDOW: an allowed call counts its rate windows again under the per-user rate lock, held to
+    // commit, before its decision row (the slot) is written; a concurrent call that took the last slot makes this a deny
+    if (decision.effect === "allow" && rateRecheck) {
+      const rechecked = await rateRecheck(tx as unknown as Db);
+      if (rechecked.effect !== "allow") decision = rechecked;
+    }
     responseEffects = await applyAgentResponseEffectsInTx(tx as unknown as Db, {
       response: decision.response,
       userId,

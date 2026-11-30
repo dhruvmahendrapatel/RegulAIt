@@ -474,7 +474,7 @@ async function batchedAllowCounts(
           AND a.at >= r.at - (${spec.windowSeconds}::int * interval '1 second')
           AND a.at < r.at
           AND (a.detail ->> ${AUDIT_ADVISORY_KEY}) IS DISTINCT FROM 'true'
-          ${spec.serverId ? sql`AND a.server_id = ${spec.serverId}` : sql``}
+          ${spec.serverId ? sql`AND a.server_id = ${spec.serverId}` : sql`AND a.server_id IS NOT NULL`}
           ${spec.toolName ? sql`AND a.tool_name = ${spec.toolName}` : sql``}
           ${spec.writeOnly ? sql`AND ${writeOnlyCountsSql(sql`a.server_id`, sql`a.tool_name`)}` : sql``}
       ) AS n
