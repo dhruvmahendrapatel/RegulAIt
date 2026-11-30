@@ -445,7 +445,7 @@ export async function managedSettingsDrift(db: Db, q: DriftQuery, publicUrl: str
       coverageNote: !collectionEnabled
         ? "Not measured: endpoint MCP config discovery is off (ADR-0259, the default), so no endpoint agent reads MCP config files and none is reported; drift is unknown, not zero. Any rows listed are historical evidence from while it was on (see each lastSeenAt), not a current measurement."
         : unmeasured.length
-        ? `Not fully measured: ${unmeasured.join(", ")}. The enabled endpoint catalogue has no config_path row for some of these vendors' MCP config files, so the endpoint agent does not read them; drift there is unknown, not zero. Add the catalogue rows (see each vendor's missingPaths) to measure it.`
+        ? `Not fully measured: ${unmeasured.join(", ")}. The enabled endpoint catalogue has no config_path row for some of these vendors' MCP config files, so the endpoint agent does not read them; drift there is unknown, not zero. Add the catalogue rows (see each vendor's missingPaths) to measure it. Project-scoped files (repoScopedPaths, such as .mcp.json) are never read by the endpoint agent, so a vendor that uses them stays partial.`
         : "Every managed vendor's MCP config files are collected by the enabled endpoint catalogue.",
       items,
       nextCursor: rows.length > q.limit ? page[page.length - 1]!.row.id : null,

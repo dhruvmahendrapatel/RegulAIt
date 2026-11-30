@@ -298,8 +298,9 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
   gateway still refuses its calls). Revisit if the endpoint agent ever reports a path shape-checked against `/mcp/<uuid>`.
 - ~~**Catalogue rows for Copilot and Codex MCP configs (ADR-0310 slice 2, #902 review).**~~ Built (lane N-CATALOG): the
   endpoint seed (`OWN_ROWS` in `endpoint-signatures.ts`) now has `assistant_config` `config_path` rows for VS Code user
-  `mcp.json` and `settings.json` on each OS prefix, `.vscode/mcp.json`, `.codex/config.toml`, and Claude Code's
-  `.mcp.json` and `.claude/settings.json`; `managed-settings.test.ts` fails when any managed vendor's path lacks a row.
+  `mcp.json` and `settings.json` on each OS prefix, `.codex/config.toml` and Claude Code's `.claude/settings.json`.
+  `.mcp.json` and `.vscode/mcp.json` are repo-scoped (`MANAGED_VENDOR_REPO_SCOPED_PATHS`): no endpoint row, and those
+  vendors report `partial`. Left: VS Code Insiders (`Code - Insiders`) and VSCodium user folders; `managed-settings.test.ts` fails when any managed vendor's path lacks a row.
   The osquery pack and manifest were regenerated. Paths follow the VS Code MCP and Codex MCP documentation.
 
 - **SoD rules cannot name a remote (A2A) agent yet** (lane L2, from the PR #810 review). The A2A grant mints call

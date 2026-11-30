@@ -7,6 +7,7 @@ import {
   canonicalPolicyJson,
   isGatewayHost,
   MANAGED_VENDOR_CONFIG_PATHS,
+  MANAGED_VENDOR_REPO_SCOPED_PATHS,
   managedVendorCoverage,
   managedVendorOfConfigPath,
   compileClaudeCode,
@@ -129,7 +130,8 @@ describe("vendor coverage (#902 review)", () => {
     const cov = new Map(
       managedVendorCoverage([".claude.json", ".mcp.json", ".claude/settings.json", ".cursor/mcp.json", "Library/Application Support/Code/User/mcp.json", ".codex"]).map((c) => [c.vendor, c]),
     );
-    expect(cov.get("claude-code")!.status).toBe("collected");
+    // repo-scoped .mcp.json can never be endpoint-collected, so claude-code is partial even with every home path covered
+    expect(cov.get("claude-code")).toMatchObject({ status: "partial", missingPaths: [], repoScopedPaths: [".mcp.json"] });
     expect(cov.get("cursor")!.status).toBe("collected");
     expect(cov.get("github-copilot")).toMatchObject({ status: "partial", collectedPaths: ["Code/User/mcp.json"] });
     // NEGATIVE: a directory row does not cover the file under it
@@ -138,24 +140,43 @@ describe("vendor coverage (#902 review)", () => {
   });
 
   it("names every MANAGED_VENDOR_CONFIG_PATHS entry exactly once", () => {
-    const all = managedVendorCoverage([]).flatMap((c) => c.missingPaths);
+    const all = managedVendorCoverage([]).flatMap((c) => [...c.missingPaths, ...c.repoScopedPaths]);
     expect(all.sort()).toEqual(Object.values(MANAGED_VENDOR_CONFIG_PATHS).flat().sort());
   });
 });
 describe("endpoint catalogue seed covers every managed vendor (ADR-0310 slice 2, N-CATALOG)", () => {
   const seededPaths = ENDPOINT_SIGNATURE_SEED.filter((s) => s.enabled && s.kind === "assistant_config" && s.matchType === "config_path").map((s) => s.value);
 
-  it("has a config_path row for every managed vendor's MCP config file, so no vendor reports not_collected", () => {
+  it("has a config_path row for every home-relative managed path, so no vendor reports not_collected or misses a file", () => {
     for (const c of managedVendorCoverage(seededPaths)) {
-      expect(c, `${c.vendor} lacks catalogue rows for ${c.missingPaths.join(", ")}`).toMatchObject({ status: "collected", missingPaths: [] });
+      expect(c.missingPaths, `${c.vendor} lacks catalogue rows for ${c.missingPaths.join(", ")}`).toEqual([]);
+      expect(c.collectedPaths.length, c.vendor).toBeGreaterThan(0);
     }
+  });
+
+  it("reports vendors that rely on repo-scoped files as partial, from the seed alone", () => {
+    const cov = new Map(managedVendorCoverage(seededPaths).map((c) => [c.vendor, c]));
+    expect(cov.get("claude-code")).toMatchObject({ status: "partial", repoScopedPaths: [".mcp.json"] });
+    expect(cov.get("github-copilot")).toMatchObject({ status: "partial", repoScopedPaths: [".vscode/mcp.json"] });
+    expect(cov.get("openai-codex")!.status).toBe("collected");
+    expect(cov.get("cursor")!.status).toBe("collected");
+  });
+
+  it("claims no repo-scoped file as an endpoint row, even under a home-looking prefix (NEGATIVE)", () => {
+    const repoScoped = Object.values(MANAGED_VENDOR_REPO_SCOPED_PATHS).flat();
+    expect(repoScoped.length).toBeGreaterThan(0);
+    for (const v of seededPaths) expect(repoScoped.some((r) => v === r), `${v} is a bare repo-scoped file name`).toBe(false);
+    // a row for a repo-scoped name would NOT lift the status: the model never counts it as collected
+    const forged = managedVendorCoverage([...seededPaths, ".mcp.json", ".vscode/mcp.json"]);
+    expect(forged.find((c) => c.vendor === "claude-code")!.status).toBe("partial");
+    expect(forged.find((c) => c.vendor === "github-copilot")!.status).toBe("partial");
   });
 
   it("fails when a vendor's rows are removed (NEGATIVE)", () => {
     const withoutCodexAndCopilot = seededPaths.filter((v) => !v.endsWith(".codex/config.toml") && !v.includes("Code/User/"));
     const cov = new Map(managedVendorCoverage(withoutCodexAndCopilot).map((c) => [c.vendor, c.status]));
     expect(cov.get("openai-codex")).toBe("not_collected");
-    expect(cov.get("github-copilot")).toBe("partial");
+    expect(cov.get("github-copilot")).toBe("not_collected");
   });
 
   it("covers the VS Code user files on every OS prefix", () => {
