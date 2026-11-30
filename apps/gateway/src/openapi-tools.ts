@@ -275,6 +275,44 @@ function dotSegmentValue(definition: OpenApiOperationDefinition, args: Record<st
   return null;
 }
 
+/**
+ * Does the built request's RAW path (before any `URL` normalisation) have exactly the shape of the approved template
+ * under the base URL? `new URL()` resolves `.` and `..` segments, so `insideBaseUrl` alone would let a path parameter
+ * whose serialised form is a dot segment (label style turns "." into "..", a simple-style array [".."] into "..")
+ * reach a different operation under the same base path, one nobody approved (review R3 F1). So:
+ * - no raw segment may be `.` or `..`, in any letter case or percent-encoding;
+ * - the raw path has the base path's segments, then one segment per template segment;
+ * - every literal part of the template is unchanged (only the `{param}` parts vary, and are not empty).
+ */
+export function builtPathMatchesTemplate(baseUrl: string, template: string, builtUrl: string): boolean {
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i.exec(builtUrl);
+  if (!authority) return false;
+  const rawPath = builtUrl.slice(authority[0].length).split(/[?#]/, 1)[0] ?? "";
+  let basePath: string;
+  try {
+    basePath = new URL(baseUrl).pathname;
+  } catch {
+    return false;
+  }
+  const segments = (p: string) => p.split("/").filter((seg, i, all) => !(seg === "" && (i === 0 || i === all.length - 1)));
+  const raw = segments(rawPath);
+  if (raw.some((seg) => /^(?:\.|%2e){1,2}$/i.test(seg))) return false;
+  const base = segments(basePath);
+  const tmpl = segments(template);
+  if (raw.length !== base.length + tmpl.length) return false;
+  for (let i = 0; i < base.length; i++) if (raw[i] !== base[i]) return false;
+  return tmpl.every((seg, i) => {
+    const got = raw[base.length + i] ?? "";
+    if (!seg.includes("{")) return got === seg;
+    // a segment with parameters (`{id}`, `{name}.json`): its literal parts are fixed, each parameter is non-empty
+    const pattern = seg
+      .split(/\{[^/{}]+\}/)
+      .map((lit) => lit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("[^/]+");
+    return new RegExp(`^${pattern}$`).test(got);
+  });
+}
+
 /** is `built` inside the base URL (same origin, and under its path)? */
 export function insideBaseUrl(baseUrl: string, built: string): boolean {
   let base: URL;
@@ -303,7 +341,7 @@ export function createOpenApiMcpServer(db: Db, source: { id: string; baseUrl: st
     return { tools };
   });
 
-  server.setRequestHandler(CallToolRequestSchema, async (req): Promise<CallToolResult> => {
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra): Promise<CallToolResult> => {
     // re-read per call: an operation revoked or drifted since the manifest was listed is not called
     const [row] = await db
       .select({ definition: openapiToolOperations.approvedDefinition })
@@ -338,8 +376,8 @@ export function createOpenApiMcpServer(db: Db, source: { id: string; baseUrl: st
     } catch (err) {
       return toolError(`the request could not be built: ${errMessage(err).slice(0, 300)}; nothing was sent`);
     }
-    if (!insideBaseUrl(source.baseUrl, built.url)) {
-      return toolError("the request would leave the API's base URL; nothing was sent");
+    if (!builtPathMatchesTemplate(source.baseUrl, definition.request.path, built.url) || !insideBaseUrl(source.baseUrl, built.url)) {
+      return toolError("the request would leave the API's base URL or the approved operation's path; nothing was sent");
     }
     for (const name of Object.keys(built.headers)) {
       if (headerReserved(name)) return toolError(`the header '${name}' is set by the gateway, never by a tool; nothing was sent`);
@@ -350,7 +388,8 @@ export function createOpenApiMcpServer(db: Db, source: { id: string; baseUrl: st
         method: built.method,
         headers: built.headers,
         ...(built.body !== undefined ? { body: built.body as RequestInit["body"] } : {}),
-        signal: AbortSignal.timeout(OPENAPI_TOOL_REQUEST_TIMEOUT_MS),
+        // the MCP request's cancellation (review R3 note 6) or our own timeout, whichever comes first
+        signal: AbortSignal.any([extra.signal, AbortSignal.timeout(OPENAPI_TOOL_REQUEST_TIMEOUT_MS)]),
       });
     } catch (err) {
       return toolError(`the API request failed: ${errMessage(err).slice(0, 300)}`);

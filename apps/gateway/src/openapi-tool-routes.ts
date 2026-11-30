@@ -49,6 +49,7 @@ import { REGISTRATION_ADMISSION_STATE } from "./mcp-admission.js";
 import { checkMcpTransportWrite, refuseMcpServerWrite } from "./mcp-egress.js";
 import { refuseIfExpansionBlocked } from "./licensing.js";
 import { resolveRegistrationOwner } from "./ownership.js";
+import { isUniqueViolation } from "./pg-errors.js";
 import { requireStepUp } from "./step-up.js";
 import { generateOpenApiOperations, OpenApiImportError, type GeneratedSource } from "./openapi-tools.js";
 import { whereFrom } from "./state-transition.js";
@@ -425,7 +426,19 @@ export function registerOpenApiToolRoutes(app: FastifyInstance, db: Db): void {
           `${plan.unchanged.length} unchanged. A changed approved operation is withheld until it is approved again.`,
       });
       return { transitions, unchanged: plan.unchanged.length };
+    }).catch((err: unknown) => {
+      // review R3 note 2: a re-import that would serve two approved operations under one tool name rolls back whole
+      if (isUniqueViolation(err, "openapi_tool_operations_served_name_uq")) return null;
+      throw err;
     });
+    if (!out) {
+      return reply.status(409).send({
+        error: "conflict",
+        detail:
+          "the re-imported document gives an operation the tool name another approved operation already serves. " +
+          "Nothing was changed; revoke one of them or rename the operation in the document.",
+      });
+    }
     const ops = await db.select().from(openapiToolOperations).where(eq(openapiToolOperations.sourceId, sourceId)).orderBy(asc(openapiToolOperations.operationKey));
     return reply.send({ sourceId, ...out, skipped: generated.skipped, operations: ops.map(operationView) });
   });

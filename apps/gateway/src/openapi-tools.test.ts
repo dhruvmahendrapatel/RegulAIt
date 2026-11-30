@@ -42,7 +42,8 @@ import {
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { executeGovernedToolCall } from "./mcp-proxy.js";
-import { insideBaseUrl } from "./openapi-tools.js";
+import { builtPathMatchesTemplate, insideBaseUrl } from "./openapi-tools.js";
+import { buildHttpRequest, type McpOpenAPITool } from "mcp-from-openapi";
 import { relaxStrictAdmissionForTest } from "./testing/strict-admission.js";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -398,5 +399,64 @@ describe("insideBaseUrl", () => {
     expect(insideBaseUrl("https://a.test/v2", "https://a.test/admin")).toBe(false);
     expect(insideBaseUrl("https://a.test/v2", "https://b.test/v2/orders")).toBe(false);
     expect(insideBaseUrl("https://a.test", "https://a.test/orders")).toBe(true);
+  });
+});
+
+describe("builtPathMatchesTemplate (review R3 F1: a serialised path value may not become a dot segment)", () => {
+  const BASE = "https://a.test/v1";
+  const TEMPLATE = "/users/{id}/profile";
+  /** the request the converter builds for `GET /users/{id}/profile` with this path style and argument */
+  const build = (style: "simple" | "label", explode: boolean, id: unknown): string =>
+    buildHttpRequest(
+      {
+        name: "getProfile",
+        description: "d",
+        inputSchema: { type: "object", properties: { id: {} } },
+        mapper: [{ inputKey: "id", type: "path", key: "id", required: true, style, explode }],
+        metadata: { path: TEMPLATE, method: "get", servers: [] },
+      } as unknown as McpOpenAPITool,
+      { id },
+      { baseUrl: BASE },
+    ).url;
+
+  it("accepts an ordinary value, and an encoded slash that stays one segment", () => {
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, build("simple", false, "42"))).toBe(true);
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, build("simple", false, "a/b"))).toBe(true);
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, build("label", false, "42"))).toBe(true);
+  });
+
+  it("refuses label style '.', which the converter serialises to '..' (insideBaseUrl alone lets it through)", () => {
+    const url = build("label", false, ".");
+    expect(url).toContain("/users/../profile");
+    expect(insideBaseUrl(BASE, url)).toBe(true); // new URL() resolves it to /v1/profile
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, url)).toBe(false);
+  });
+
+  it("refuses a simple-style array ['..'] and label-style arrays that join to a dot segment", () => {
+    const simple = build("simple", false, [".."]);
+    expect(simple).toContain("/users/../profile");
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, simple)).toBe(false);
+    const labelEmpty = build("label", true, [""]);
+    expect(labelEmpty).toContain("/users/./profile");
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, labelEmpty)).toBe(false);
+    const labelArray = build("label", true, ["."]);
+    expect(labelArray).toContain("/users/../profile");
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, labelArray)).toBe(false);
+    // "..." is an ordinary segment name, not a traversal
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, build("label", true, [".", ""]))).toBe(true);
+  });
+
+  it("refuses percent-encoded dot segments, an extra or missing segment, and a changed literal", () => {
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, "https://a.test/v1/users/%2E%2e/profile")).toBe(false);
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, "https://a.test/v1/users/1/2/profile")).toBe(false);
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, "https://a.test/v1/users/profile")).toBe(false);
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, "https://a.test/v1/users/1/settings")).toBe(false);
+    expect(builtPathMatchesTemplate(BASE, TEMPLATE, "https://a.test/v2/users/1/profile")).toBe(false);
+  });
+
+  it("matches a segment that mixes a literal and a parameter, and a base URL at the root", () => {
+    expect(builtPathMatchesTemplate("https://a.test", "/files/{name}.json", "https://a.test/files/report.json?x=1")).toBe(true);
+    expect(builtPathMatchesTemplate("https://a.test", "/files/{name}.json", "https://a.test/files/report.xml")).toBe(false);
+    expect(builtPathMatchesTemplate("https://a.test", "/files/{name}.json", "https://a.test/files/.json")).toBe(false);
   });
 });
