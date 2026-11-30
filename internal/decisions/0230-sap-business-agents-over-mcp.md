@@ -520,3 +520,13 @@ first call failed in SAP, and a key whose claim the 30-day sweep removed.
 
 Still open from the P19 list: the tool-kind dimension for the policy-replay counter (the next PR of this lane), the
 create and edit path for `rate_limits.write_only`, the screens (#453) and the slice A0 items.
+
+## Amendment (2026-11-30): a simulated write-only limit counts writes only (lane N-SAP, second PR)
+
+The policy-simulation replay counter had no tool-kind dimension. A replayed write-only limit counted every allowed
+call in its window, so it over-counted, and a simulation could only come out stricter than the live decision. The
+replay query (`ReplayCountQuery`) now carries `writeOnly`, and a write-only shape is its own entry in the batched
+replay. Both the replay and the live counter apply one predicate, `writeOnlyCountsSql` in `sap-tool-kind.ts`, so they
+cannot disagree. Under that predicate a call counts unless its tool is a known read on that server. A tool missing
+from the inventory counts, and so does every tool of an SAP business server that is not a confirmed read. The replay
+reads the tool inventory as it is now, as the rest of its rule state does.

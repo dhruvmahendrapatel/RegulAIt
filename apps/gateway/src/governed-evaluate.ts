@@ -18,7 +18,6 @@ import {
   orgSettings,
   ORG_SETTINGS_ID,
   rateLimits,
-  sapBusinessReadTools,
   users,
   workflowInstances,
   type Db,
@@ -26,7 +25,7 @@ import {
   type SQL,
   sql,
 } from "@regulait/db";
-import { sapEffectiveToolKind, serverSystemClass } from "./sap-tool-kind.js";
+import { sapEffectiveToolKind, serverSystemClass, writeOnlyCountsSql } from "./sap-tool-kind.js";
 import { evaluate, matchingApprovalRulesWith, withAgentResponse, type Decision, type GovernedActor, type ToolRef } from "@regulait/policy-kernel";
 // ADR-0239 slice 2: approval rules are matched on Cedar, here and in the kernel call below, so the gateway's reads of
 // the matched rules (consent scope, quorum) and the kernel's decision come from ONE engine and cannot disagree
@@ -206,6 +205,8 @@ export interface ReplayCountQuery {
   serverId: string | null;
   toolName: string | null;
   windowSeconds: number;
+  /** ADR-0230 A2: a write-only limit counts write calls only, in replay as live (`writeOnlyCountsSql`) */
+  writeOnly: boolean;
   /** the asking row's ceiling. The kernel only ever compares a count against
    * the ceiling of the limit it belongs to, and ABAC's usage percentage caps
    * at 100, so a batch caller may treat every count at or above the highest
@@ -704,9 +705,8 @@ export async function governedEvaluate(
     maxCalls: number;
     writeOnly?: boolean;
   }) => {
-    // ADR-0230 A2: a write-only limit is only ever loaded for a write call (above). In a REPLAY it counts every
-    // allowed call in its window (the replay counter has no tool-kind dimension): an over-count, so a simulation of a
-    // write-only limit can only read stricter than the live decision, never looser.
+    // ADR-0230 A2: a write-only limit is only ever loaded for a write call (above). In a REPLAY it counts the write
+    // calls in its window only, with the same predicate as the live count below (`writeOnlyCountsSql`)
     if (replay) {
       const windowStart = new Date(replay.asOf.getTime() - l.windowSeconds * 1000);
       if (typeof replay.countAllowed !== "function") {
@@ -718,6 +718,7 @@ export async function governedEvaluate(
         serverId: l.serverScope === "all" ? null : serverId,
         toolName: l.toolName,
         windowSeconds: l.windowSeconds,
+        writeOnly: l.writeOnly === true,
         maxCalls: l.maxCalls,
         from: windowStart,
         to: replay.asOf,
@@ -744,11 +745,9 @@ export async function governedEvaluate(
     // tool on that server: a tool missing from the inventory counts, the conservative reading (an unannotated tool
     // is a write, mcp-proxy.ts `toolKind`), and so does every tool of an SAP business server.
     if (l.writeOnly) {
-      conditions.push(
-        // ADR-0230 (review #798): a tool on an SAP business server is a write whatever its row says, as at call time,
-        // unless an admin confirmed it on the server's read allow-list
-        sql`NOT EXISTS (SELECT 1 FROM ${mcpTools} JOIN ${mcpServers} ON ${mcpServers.id} = ${mcpTools.serverId} WHERE ${mcpTools.serverId} = ${auditLog.serverId} AND ${mcpTools.name} = ${auditLog.toolName} AND ${mcpTools.kind} = 'read' AND (${mcpServers.systemClass} IS DISTINCT FROM 'sap_business' OR EXISTS (SELECT 1 FROM ${sapBusinessReadTools} WHERE ${sapBusinessReadTools.toolId} = ${mcpTools.id})))`,
-      );
+      // ADR-0230 (review #798): a tool on an SAP business server is a write whatever its row says, as at call time,
+      // unless an admin confirmed it on the server's read allow-list
+      conditions.push(writeOnlyCountsSql(sql`${auditLog.serverId}`, sql`${auditLog.toolName}`));
     }
     const [row] = await db
       .select({ value: count() })

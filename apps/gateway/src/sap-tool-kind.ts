@@ -8,7 +8,7 @@
  * without an import cycle.
  */
 import { createHash } from "node:crypto";
-import { and, eq, inArray, mcpServers, mcpTools, sapBusinessReadTools, type Db } from "@regulait/db";
+import { and, eq, inArray, mcpServers, mcpTools, sapBusinessReadTools, sql, type Db, type SQL } from "@regulait/db";
 import { canonicalJson } from "@regulait/shared";
 
 export function sapStoredToolKind(systemClass: string | null | undefined, kind: "read" | "write", confirmedRead = false): "read" | "write" {
@@ -24,6 +24,17 @@ export async function serverSystemClass(db: Db, serverId: string, opts: { lock?:
   const q = db.select({ systemClass: mcpServers.systemClass }).from(mcpServers).where(eq(mcpServers.id, serverId));
   const [row] = opts.lock ? await q.for("share") : await q;
   return row?.systemClass ?? null;
+}
+
+/**
+ * ADR-0230 A2: THE WRITE-ONLY PREDICATE over an audit row's server and tool, shared by the live rate-limit counter
+ * (governed-evaluate.ts) and the policy-simulation replay counter, so the two can never disagree. A row counts unless
+ * its tool is known to be a READ on that server: a tool missing from the inventory counts (an unannotated tool is a
+ * write), and so does every tool of an SAP business server that is not on its confirmed read allow-list. The replay
+ * reads the inventory as it is now, like the rest of the replay's rule state.
+ */
+export function writeOnlyCountsSql(auditServerId: SQL, auditToolName: SQL): SQL {
+  return sql`NOT EXISTS (SELECT 1 FROM ${mcpTools} JOIN ${mcpServers} ON ${mcpServers.id} = ${mcpTools.serverId} WHERE ${mcpTools.serverId} = ${auditServerId} AND ${mcpTools.name} = ${auditToolName} AND ${mcpTools.kind} = 'read' AND (${mcpServers.systemClass} IS DISTINCT FROM 'sap_business' OR EXISTS (SELECT 1 FROM ${sapBusinessReadTools} WHERE ${sapBusinessReadTools.toolId} = ${mcpTools.id})))`;
 }
 
 /** What an admin confirms when allow-listing a read: the tool's description and input schema, canonically hashed. */

@@ -528,9 +528,8 @@ activates (a golden-expected change, so its own reviewed PR).
 **P19 follow-ups from Lane L3, first PR ([ADR-0230 amendment](../decisions/0230-sap-business-agents-over-mcp.md)).**
 Open: identity release, subject-token
 retention and confirm-by-fresh-step-up (need slice A0); the screen for the three `system-class` routes (#453); a create
-and edit path for `rate_limits.write_only` in the rule API (today only the SAP seeding writes it); a tool-kind
-dimension for the policy-replay counter, so a simulated write-only limit counts writes only (it over-counts today). The screen for the four `sap*` org settings (owner decision 2026-11-15; API only today, #453), and a screen for the read allow-list (API only).
-Built by lane N-SAP (ADR-0230 amendment of 2026-11-29, the `sap_business_read_tools` migration): the cross-check of an SAP `replayed: true` result against the stored key's claim before it is charged 0 (code review #882); the admin-confirmed read allow-list per SAP business server, bound to the confirmed definition (review #798); and the hint on an unmarked server whose name, URL or tools look like SAP business tools (security review #798).
+and edit path for `rate_limits.write_only` in the rule API (today only the SAP seeding writes it). The screen for the four `sap*` org settings (owner decision 2026-11-15; API only today, #453), and a screen for the read allow-list (API only).
+Built by lane N-SAP (ADR-0230 amendment of 2026-11-29, the `sap_business_read_tools` migration): the cross-check of an SAP `replayed: true` result against the stored key's claim before it is charged 0 (code review #882); the admin-confirmed read allow-list per SAP business server, bound to the confirmed definition (review #798); and the hint on an unmarked server whose name, URL or tools look like SAP business tools (security review #798). Also built (ADR-0230 amendment of 2026-11-30): the tool-kind dimension of the policy-replay counter, so a simulated write-only limit counts writes only.
 
 **P22 and the Helm row: Kubernetes self-install (lane L12, 2026-11-14).** Built ([ADR-0304](../decisions/0304-kubernetes-operator-and-helm-chart.md)).
 `deploy/operator/` is a controller-runtime operator. Its `RegulaitInstallation` CRD rolls out only a version whose signed
