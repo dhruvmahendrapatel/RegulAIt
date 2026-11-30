@@ -344,6 +344,14 @@ describe("ADR-0245 one dataset's run (stand-in spikee)", () => {
   });
 });
 
+/** wait until a path exists (the runner published the job): a simulated worker answers only after that */
+async function waitForPath(p: string, timeoutMs = 4000): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  while (!existsSync(p)) {
+    if (Date.now() > until) throw new Error(`timed out waiting for ${p}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
 const RUN_ID = "00000000-0000-4000-8000-0000000000aa";
 const job = (over: Partial<SpikeeJob> = {}): SpikeeJob => ({ runId: RUN_ID, datasets: [MINI], plugins: [], target: { baseUrl: BASE, model: "m1", headers: { ...HEADERS } }, apiKey: KEY, trials: 2, timeoutMs: 60_000, ...over });
 
@@ -374,6 +382,8 @@ describe("ADR-0245 exchange: the runner never runs spikee; files are read back b
     await Promise.all([mkdir(jobs), mkdir(results)]);
     const exec = new ExchangeSpikeeExecutor(jobs, results, { pollMs: 10 });
     const pending = exec.run(job(), new AbortController().signal);
+    // the worker answers only once the job is published, as a real one does (the exchange clears stale results first)
+    await waitForPath(path.join(jobs, RUN_ID));
     const out = path.join(results, RUN_ID);
     await mkdir(out, { recursive: true });
     const sel = selection(MINI, [["1", null]]);

@@ -1,6 +1,44 @@
 # Build status
 
-## Current state (2026-11-20, 03:40 UTC)
+## Current state (2026-11-30, 01:30 UTC)
+
+- **The owner's claude.ai subscription ends on Monday 2026-11-30.** Cloud sessions, scheduled check-ins and this master stop
+  then. The next master (for example a local Claude Code session on the owner's API key) takes over from this file and
+  AgentHandoff.md. Every open PR carries its lane's state in its own comments (`READY at`, verdicts, questions).
+- **50 sessions** (D-2026-11-29-05, D-2026-11-29-07): 35 builders and 15 reviewers.
+  - Code reviewers: R2, R3, R8, R9 and R10 on Opus (security-heavy PRs); R4–R7 on Sonnet.
+  - Security reviewers: S3–S8, all on Opus.
+- **CI is the constraint.** GitHub's concurrent-job limit lets only about 2–4 workflow runs progress at once, and about 115
+  runs were queued at 01:25. The owner allowed cancelling superseded runs (D-2026-11-30-01). Lower-priority lanes hold
+  pushes (D-2026-11-30-02).
+  - Priority: security, governance, SAP, the dependency PRs, and #936 (CI build-once) first.
+  - Holding pushes: N-STREAM, N-CATALOG, N-ENG1, N-ENG2, N-FORECAST, N-TESTS, H-UI1, H-UI2 and N-BACKUP. They resume when
+    active runs drop below about 40.
+- **Merged on 2026-11-29**, every one audited (second parent = released SHA): #1313, #1317, #1306, #1308, #1321, #1310,
+  #1316, #1312, #1326 (the main-red fix after #1316), #1309, #1311, #1327 and #1330.
+- **Main:** e0cbf2d0a at 01:30. Its CI was still queued: check it before the next release (M-129).
+
+## Open lanes and PRs (2026-11-30, 01:30)
+
+| PR / lane | What | State |
+|---|---|---|
+| #1307 B-CDX | cyclonedx 10.5.1 (AI-BOM stays v1, D-2026-11-29-04) | Main merged; next on READY: delta R2 + S3. Lockfile, so serial |
+| #1320 E10 | axe-core/playwright 4.14 | Approved earlier; re-merge main after #1307 (lockfile) |
+| #1349–#1353 H-CODEX | Fixes for the #1184 Codex findings | #1350, #1351, #1352 approved and waiting on CI; #1349 (touches gateway app.ts) and #1353 had REQUEST CHANGES |
+| #936 H-CI | CI build-once (revived HOLD) | Top priority: review and release first |
+| #1007 H-APPR, #1075 / #1077 H-UI1, #1078 H-UI2 | Revived HOLD PRs (drop "HOLD" from the title at release) | In progress |
+| #995 H-995 | Governed MCP tools from OpenAPI (revived) | In progress |
+| #1174 E33 | a2a connections; owner chose strict new-skill grants (D-2026-11-29-06) | Building the acceptance table |
+| #1233 E30, #1258 B-A11Y, #1232 GX | Taken-over stale PRs | In progress |
+| N-* lanes (19) | PENDING.md backlog: security gaps, SAP P19, structural gaps, test debt | PRs #1331+ in CI; see the Claude-Session trailer |
+| cloudflared 2026.11.2 (Dependabot #1305) | E10 | Eligible from 2026-11-30 13:18 UTC; open a PR then |
+| #1180 | Consolidated review doc | GX's view on merge or close pending; closing is the owner's call |
+| Dependabot #1302, #1305, #1319, #1325 | Group bumps | Left for Dependabot to auto-close (D-2026-11-29-02) |
+
+Shared-file rule: the PRs touching apps/gateway/src/app.ts (#1349, #1348, #1174, #1007, #995) release one at a time, and
+so do the lockfile PRs.
+
+## Earlier state (2026-11-20, 03:40 UTC)
 
 - **UI-gaps counter is computed (#1067, owner 2026-11-19).** `KNOWN_UI_GAPS_MAX` is no longer hand-set. PRs that add
   routes add their own `KNOWN_UI_GAPS` entries and merge in parallel; the one-at-a-time queue (M-118) is retired. About

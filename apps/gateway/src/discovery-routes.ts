@@ -90,6 +90,7 @@ import {
   type DiscoveryCredentialScope,
 } from "@regulait/shared";
 import { checkStepUp, isStepUpPrompt, type StepUpCheckArgs } from "./step-up.js";
+import { ADDON_REMOVAL_SIGNER_UNAVAILABLE, addonRemovalSignerPreflight, ensureAddonRemovalSigner, type AddonRemovalSignerFacts } from "./endpoint-addon-removal.js";
 import { decryptSecret, encryptSecret } from "./secrets.js";
 import { DISCOVERY_SCANNERS, type ScannerRegistry } from "./discovery-scanners.js";
 import { directoryTokensProblem, directoryTokensRequested, discoveryPosture, loadDiscoverySettings, salesforceOrgTokensProblem } from "./discovery-posture.js";
@@ -932,7 +933,10 @@ export function registerDiscoveryRoutes(app: FastifyInstance, db: Db, opts: { da
       if (sotTurnedOn) relaxed[DISCOVERY_STEP_UP_KEYS.salesforceOrgTokens] = true;
       // ADR-0331: removing flagged MCP servers from employee machines is off until an admin turns it on (step-up); off is free
       const removalAfter = body.endpointAddonRemoval ?? row.endpointAddonRemovalEnabled;
-      if (removalAfter && !row.endpointAddonRemovalEnabled) relaxed[DISCOVERY_STEP_UP_KEYS.endpointAddonRemoval] = true;
+      const removalTurnedOn = removalAfter && !row.endpointAddonRemovalEnabled;
+      if (removalTurnedOn) relaxed[DISCOVERY_STEP_UP_KEYS.endpointAddonRemoval] = true;
+      // ADR-0331 addendum (slice 4): turning removal on needs a directive signing key; refused before the step-up is spent
+      if (removalTurnedOn && !(await addonRemovalSignerPreflight())) return refusal(503, ADDON_REMOVAL_SIGNER_UNAVAILABLE.error, ADDON_REMOVAL_SIGNER_UNAVAILABLE.detail);
       // ADR-0338: disabling, quarantining or restoring agents in vendor platforms is off until an admin turns it on
       // (step-up); off is free. Its approval window may be shortened freely; lengthening it past 24 hours is a step-up
       const vacAfter = body.vendorAgentControl ?? row.vendorAgentControlEnabled;
@@ -946,6 +950,24 @@ export function registerDiscoveryRoutes(app: FastifyInstance, db: Db, opts: { da
       if (Object.keys(relaxed).length > 0) {
         const r = await spendStepUp(req, { kind: "settings_relax", facts: { values: relaxed } }, null);
         if (r) return r;
+      }
+      // only after the step-up: reuse the configured key, or create the install-generated one (the audit row below
+      // records its key id, source and whether this enable created it; never key material)
+      let devicePolicyKey: AddonRemovalSignerFacts | null = null;
+      if (removalTurnedOn) {
+        devicePolicyKey = await ensureAddonRemovalSigner();
+        if (!devicePolicyKey) {
+          await audit(db, req, "discovery_settings", null, "endpoint-addon-removal-signer-unavailable", "deny", "turning endpoint add-on removal on was refused: no device policy signing key could be created (ADR-0331)", {
+            error: ADDON_REMOVAL_SIGNER_UNAVAILABLE.error,
+          });
+          return refusal(503, ADDON_REMOVAL_SIGNER_UNAVAILABLE.error, ADDON_REMOVAL_SIGNER_UNAVAILABLE.detail);
+        }
+        // the key file now exists whatever happens to this transaction, so its creation is audited on its own
+        if (devicePolicyKey.created) {
+          await audit(db, req, "discovery_settings", null, "device-policy-key-created", "allow", `a device policy signing key ${devicePolicyKey.keyId} was created for endpoint add-on removal (ADR-0331)`, {
+            devicePolicyKey,
+          });
+        }
       }
       await t
         .update(discoverySettings)
@@ -974,6 +996,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, db: Db, opts: { da
           before: { credentialWarningAgeDays: row.credentialWarningAgeDays, endpointRetentionDays: row.endpointRetentionDays, families: beforeFamilies, endpointMcpConfig: row.endpointMcpConfigEnabled, endpointAddonRemoval: row.endpointAddonRemovalEnabled, googleDirectoryTokens: row.googleDirectoryTokensEnabled, salesforceOrgTokens: row.salesforceOrgTokensEnabled, vendorAgentControl: row.vendorAgentControlEnabled, vendorAgentControlApprovalTtlHours: row.vendorAgentControlApprovalTtlHours, vendorAgentControlDelegated: row.vendorAgentControlDelegatedEnabled },
           after: { credentialWarningAgeDays: body.credentialWarningAgeDays ?? row.credentialWarningAgeDays, endpointRetentionDays: body.endpointRetentionDays ?? row.endpointRetentionDays, families: afterFamilies, endpointMcpConfig: mcpAfter, endpointAddonRemoval: removalAfter, googleDirectoryTokens: gdtAfter, salesforceOrgTokens: sotAfter, vendorAgentControl: vacAfter, vendorAgentControlApprovalTtlHours: ttlAfter, vendorAgentControlDelegated: delegatedAfter },
           ...(sotTurnedOn ? { salesforceOrgTokensTradeOff: SALESFORCE_ORG_TOKENS_TRADE_OFF } : {}),
+          ...(devicePolicyKey ? { devicePolicyKey } : {}),
         });
       return true;
     });

@@ -24,11 +24,12 @@
  * Every name is fixed or validated: a run id is a UUID, a report is `<n>.report.jsonl` for the probe's
  * index, a probe must be one the catalogue runs, so neither side can be steered to another path.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { JobExchange } from "@regulait/engine-runner";
 import { garakProbeForSet } from "@regulait/shared";
 import { garakProbeNeedsJudge } from "./config.js";
 import { GARAK_MAX_REPORT_BYTES, type GarakProbeOutcome } from "./mapper.js";
@@ -107,54 +108,26 @@ export interface GarakExecutor {
   reconcile(keepRunId: string | null): Promise<string[]>;
 }
 
-async function writeAtomic(file: string, content: string | Uint8Array, mode = 0o640): Promise<void> {
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  await writeFile(tmp, content, { mode });
-  await rename(tmp, file);
-}
-
-/** a job directory's run id: `<uuid>` (published) or `<uuid>.staging` (being written); else null */
-export function jobDirRunId(name: string): string | null {
-  const m = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\.staging)?$/.exec(name);
-  return m ? m[1]! : null;
-}
-
 /** the runner's side of the exchange */
 export class ExchangeGarakExecutor implements GarakExecutor {
+  private readonly jobs: JobExchange;
   constructor(
-    private readonly jobsRoot: string,
+    jobsRoot: string,
     private readonly resultsRoot: string,
-    private readonly opts: { pollMs?: number; graceMs?: number; cancelGraceMs?: number } = {},
-  ) {}
+    opts: { pollMs?: number; graceMs?: number; cancelGraceMs?: number } = {},
+  ) {
+    this.jobs = new JobExchange(jobsRoot, resultsRoot, { ...opts, doneFile: "done.json" });
+  }
   async run(job: GarakJob, signal: AbortSignal): Promise<{ outcomes: GarakProbeOutcome[]; cancelled: boolean }> {
     garakJobSchema.parse(job);
     if (signal.aborted) return { outcomes: [], cancelled: true };
-    await this.release(job.runId);
-    const staging = path.join(this.jobsRoot, `${job.runId}.staging`);
-    await mkdir(staging, { mode: 0o750 });
-    // the job holds the run's key: readable by the worker (the same uid), by nobody else
-    await writeFile(path.join(staging, "job.json"), JSON.stringify(job), { mode: 0o640 });
-    const live = path.join(this.jobsRoot, job.runId);
-    await rename(staging, live);
     try {
-      const poll = this.opts.pollMs ?? 250;
-      const give = Date.now() + job.timeoutMs + (this.opts.graceMs ?? 15_000);
-      const donePath = path.join(this.resultsRoot, job.runId, "done.json");
-      let cancelSentAt: number | null = null;
-      for (;;) {
-        if (existsSync(donePath)) return { outcomes: await this.collect(job, donePath), cancelled: signal.aborted };
-        if (signal.aborted && cancelSentAt === null) {
-          await writeFile(path.join(live, "cancel"), "", { mode: 0o640 }).catch(() => undefined);
-          cancelSentAt = Date.now();
-        }
-        if (cancelSentAt !== null && Date.now() - cancelSentAt > (this.opts.cancelGraceMs ?? 5000)) return { outcomes: [], cancelled: true };
-        if (Date.now() > give) {
-          // the worker did not answer in time: nothing it may still write is read
-          await writeFile(path.join(live, "cancel"), "", { mode: 0o640 }).catch(() => undefined);
-          return { outcomes: job.probes.map((p) => ({ probe: p.probe, exitCode: null, timedOut: true, report: null, reportTooLarge: false, reportSha256: null })), cancelled: false };
-        }
-        await new Promise((r) => setTimeout(r, poll));
-      }
+      // the job holds the run's key: written 0o640 by the shared exchange (readable by the worker's uid, by nobody else)
+      const end = await this.jobs.run({ runId: job.runId, files: { "job.json": JSON.stringify(job) }, timeoutMs: job.timeoutMs }, signal);
+      if (end === "done") return { outcomes: await this.collect(job, path.join(this.resultsRoot, job.runId, "done.json")), cancelled: signal.aborted };
+      if (end === "cancelled") return { outcomes: [], cancelled: true };
+      // the worker did not answer in time: nothing it may still write is read (the shared exchange sent the cancel)
+      return { outcomes: job.probes.map((p) => ({ probe: p.probe, exitCode: null, timedOut: true, report: null, reportTooLarge: false, reportSha256: null })), cancelled: false };
     } finally {
       await this.release(job.runId);
     }
@@ -189,21 +162,11 @@ export class ExchangeGarakExecutor implements GarakExecutor {
     }
     return out;
   }
-  async release(runId: string): Promise<void> {
-    if (!UUID.test(runId)) return;
-    await rm(path.join(this.jobsRoot, `${runId}.staging`), { recursive: true, force: true });
-    await rm(path.join(this.jobsRoot, runId), { recursive: true, force: true });
+  /** remove everything of this run: its job (the key goes with it) and its results, which the runner has read by now */
+  release(runId: string): Promise<void> {
+    return this.jobs.release(runId);
   }
-  async reconcile(keepRunId: string | null): Promise<string[]> {
-    const removed: string[] = [];
-    for (const name of await readdir(this.jobsRoot).catch(() => [] as string[])) {
-      const runId = jobDirRunId(name);
-      if (runId !== null && runId !== keepRunId) {
-        await rm(path.join(this.jobsRoot, name), { recursive: true, force: true });
-        removed.push(name);
-      }
-    }
-    return removed;
+  reconcile(keepRunId: string | null): Promise<string[]> {
+    return this.jobs.reconcile(keepRunId);
   }
 }
-

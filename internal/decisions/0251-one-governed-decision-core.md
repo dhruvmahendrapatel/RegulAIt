@@ -376,7 +376,7 @@ Supersedes the interim in slice 2 and in "Consequences" ("approval rules on mode
 - **ABAC `require_approval` on these call types refuses** (fail closed). Their consent binds approval rules and the
   execution dial only, so an ABAC hold could otherwise be released by a rule's approver, or queued with no consent
   bound to the policy version. Queueing it needs the policy version in the consent's context digest, as the MCP path
-  has (follow-up).
+  has (follow-up). Done for model and connector calls in slice 4c (below); A2A still refuses.
 - **Latency** (`REGULAIT_BENCH=1`): no rules p95 2.4 ms, ten rules 4.6 ms, within the budget; the added cost with no
   v5 policy is one concurrent policy load.
 - **Tests.** `abac-v5.test.ts` (kernel, 8): the schema, write-time refusal of a governed action under v4, the
@@ -419,6 +419,43 @@ facts and defaults as a tool call:
   - depth and chain-membership policies on a two-hop chain, leaving the person's own call alone;
   - an `Agent`-scoped forbid refusing a chain that contains the matching actor;
   - an unreadable identity and an unreadable grant each refusing.
+
+#### Slice 4c (2026-11-21): an ABAC hold on a model or connector call is queued
+
+P-01c item 1. An ABAC v5 `require_approval` on a governed call is now a hold, decided beside the execution dial and the
+approval rules, instead of a refusal:
+
+- **Kernel** (`composeResourceDecision`). The ABAC hold joins step 4:
+  - it answers `require_approval` naming the policy's approver (asked after the dial's and before any rule's);
+  - it is released only by `approvedApprovalId`;
+  - it is refused where the call type cannot queue (`canQueue: false`, A2A) or where the policy names no approver.
+  - The chain records `abac-require-approval: require-approval`, and `satisfied-by-approval` once released.
+- **Consent binding.** The ABAC hold is its own required consent, never merged with a rule whose approver happens to be
+  the same person:
+  - model: `modelConsentState`;
+  - connector: the `required` slots in `executeGovernedConnectorCall`.
+  - Its context digest carries `abacPolicies: [{policyId, version}]`. Versions are immutable rows, so a new active
+    version, a deactivation or a re-activation makes an approved consent stale.
+  - The gateway passes `approvedApprovalId` only when every binding (dial, ABAC, rules) holds an approved, bound
+    consent, and each is spent exactly once, as before. A rule's approver can therefore never release an ABAC hold, nor
+    the reverse.
+- **A2A** has no approval queue yet, so its ABAC hold still refuses: 403 `approval_required`, the same answer as a
+  matching approval rule.
+- **An unbindable hold refuses (takeover fix, 2026-11-29).** A `require_approval` verdict without an approver, a policy
+  id or a policy version cannot be given its own consent. The gateway's `abacHoldOf` would add no ABAC binding, so a
+  rule's consent alone could release it. The kernel therefore refuses such a hold in step 4, even with a consent, and
+  `abacHoldOf` applies the same test, so a held call always has its ABAC binding.
+- **Supersedes** review #836 items 3 and 4 below for model and connector calls. Those items describe the slice 4a
+  refusal, which still applies to A2A.
+- **Tests.**
+  - Kernel `resource.test.ts`: the hold, its release, the dial's precedence, and refusal without a queue, an approver,
+    a policy id or a policy version (with a consent and a matching rule present).
+  - `zz-adr0251-abac-v5.test.ts`: the connector hold, refused without a queue, and a read left alone.
+  - `zz-adr0251-abac-v5-approval-queue.test.ts` (own scratch database), on the model path:
+    - held (202, nothing billed), released once, then held again;
+    - a new policy version makes an approved consent stale;
+    - a rule beside the policy gets a separate consent, its approver cannot sign the ABAC hold, and both are spent.
+  - The same file, on the connector path: a write held with nothing sent, released once, and a read not held.
 
 #### Review #836 (2026-11-14)
 
@@ -491,3 +528,42 @@ Closes review #715 finding 4 ("no admin routes yet"). `apps/gateway/src/resource
 - **Tests.** `zz-adr0251-resource-rule-routes.test.ts` (admin only; create, list, export, tighten, loosen and delete
   with the step-up refusal naming the exact change; every refusal reason; the core loads what the routes wrote and
   stops loading a deleted limit); `resource-rules.test.ts` (the rate-limit loosening predicate and the request shapes).
+
+### P-01b: hard windows for model rate limits (2026-11-29, lane N-GOV)
+
+Closes the model half of PENDING P-01b ("Not in this slice" of slice 3): concurrent dispatches can no longer overrun a
+model rate limit (`model_rate_limits`, ADR-0212). The MCP tool path's `rate_limits` stay soft under concurrency, the
+remaining half of P-01b.
+
+- **A slot per allowed dispatch, taken under a lock.** `governedModelGate` loads the binding model limits once
+  (`bindingModelRateLimits`; none while enforcement is off). When the composed decision is allow,
+  `reserveModelRateSlot` runs one transaction: `pg_advisory_xact_lock` on (user, model), the window count (its own
+  statement, so its READ COMMITTED snapshot is taken after the lock), then, if no limit is exhausted, one
+  `model_rate_reservations` row. A model limit always names its model, so the key is per model, not per type. An
+  exhausted limit answers ADR-0212's 429 `model_rate_limited` with its audit row, unchanged.
+- **Order of answers unchanged.** A call that would be held or refused anyway counts its window without the lock
+  (`checkModelRateLimit`) before the hold or refusal, so the rate limit still answers first and a call over its limit
+  is never put to an approver. A held or refused call takes no slot. The slot is taken before any consent is spent, so
+  a 429 there leaves every consent unspent; a call refused at the consent replay gives its slot back
+  (`releaseModelRateSlot`; a slot that cannot be removed stays counted, the stricter reading). A later gate in the
+  dispatch core (virtual key, model policy) can still refuse a call that took a slot: an over-count, never an under-count.
+- **What a window counts.** For each limit, two sources that never overlap: `usage_events` agent rows dated before the
+  limit's new `slots_since`, plus the slots from it. `slots_since` is set when a limit is created, and existing limits
+  take the time the migration runs, so the calls already in a window still count after the upgrade. No slot is taken
+  while enforcement is off, so turning it back on resets `slots_since` to now for every limit, in the same transaction
+  as the switch. A dispatch decided just before a limit's `slots_since` whose usage row lands just after is the one case
+  neither source sees; it is bounded by the calls in flight at that moment. Each source is read up to `maxCalls` rows,
+  so a count costs O(maxCalls) and a refusal reports at most `maxCalls/maxCalls`.
+- **Data.** Migration `model_rate_reservations` (pending): the table (FKs to users and agents, cascade), the index
+  (user, agent, at), and `model_rate_limits.slots_since`. Rows older than the longest window (30 days) are pruned by
+  the reserving statement. Not RLS-scoped yet, like `resource_rate_reservations`; it joins the ADR-0234 batches.
+- **Latency, measured** (`REGULAIT_BENCH=1`, local Postgres 16, warm, 2,000 iterations after 200 warm-up, four runs,
+  `governedModelGate`): no model limit p95 3.7 to 4.3 ms; five binding limits on an allowed dispatch that reserves p95
+  8.9 to 10.0 ms, so the gate adds +4.9 to +6.3 ms at p95. That figure includes the window count the gate already paid
+  before this change. On the same machine main's connector bench measured 20 to 30 per cent above slice 3's figures. The
+  bench asserts an added-p95 budget of 8 ms.
+- **Tests.** `zz-adr0251-model-core.test.ts`: twenty concurrent dispatches against a limit of five allow exactly five
+  and take exactly five slots (twelve got through with the lock removed); another user is untouched; a call no limit
+  binds takes no slot, yet its usage row counts against a limit added later; a refused call, a held call and a call
+  while enforcement is off take no slot; a slot outside the window does not count. `zz-adr0212-modality-model-limits.test.ts`:
+  turning enforcement on resets `slots_since`.

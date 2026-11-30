@@ -111,7 +111,7 @@ export class GoogleProvider implements ModelProvider {
       // AER-021 for the WHOLE dispatch: the SDK continues a long Gemini output on its own
       // (`CONTINUATION`), one HTTP request per hop, and `deadlineBoundFetch` arms its timer per
       // request. One signal for the dispatch bounds every hop and every body read together.
-      abortSignal: AbortSignal.timeout(modelDispatchTimeout()),
+      abortSignal: req.signal ? AbortSignal.any([req.signal, AbortSignal.timeout(modelDispatchTimeout())]) : AbortSignal.timeout(modelDispatchTimeout()),
     };
 
     const useStream = req.onText !== undefined || maxTokens > STREAM_THRESHOLD_TOKENS;
@@ -125,9 +125,10 @@ export class GoogleProvider implements ModelProvider {
      * `usageSource` and `usage` always describe the same tokens (see ADR-0253, As built). */
     let usageSource: unknown;
     let responseId: string | null;
+    let truncated = false;
 
     if (useStream) {
-      const s = await collectStream(model, options, req.onText, "google");
+      const s = await collectStream(model, options, req.onText, "google", req.signal);
       let carrier: GeminiRaw | undefined;
       for (const chunk of s.rawChunks as GeminiRaw[]) {
         raw.responseId ??= chunk?.responseId;
@@ -143,6 +144,7 @@ export class GoogleProvider implements ModelProvider {
       calls = toolCallsOf(s.content);
       finishRaw = s.finishRaw;
       responseId = s.responseId ?? raw.responseId ?? null;
+      truncated = s.truncated === true;
     } else {
       let result: Awaited<ReturnType<LanguageModelV4["doGenerate"]>>;
       try {
@@ -168,6 +170,21 @@ export class GoogleProvider implements ModelProvider {
     // a prompt block arrives with no candidate, so the SDK reports the block
     // reason as the finish reason; only a real candidate finish counts as one here
     const refusal = blocked || mapStop(finishRaw) === "refusal";
+    if (truncated) {
+      // ADR-0352: only what arrived; no tool calls; usage only if Gemini had sent a usageMetadata chunk
+      return {
+        outputText: text,
+        stopReason: "other",
+        refusal: false,
+        truncated: { reason: "consumer_abort" },
+        usage: {
+          inputTokens: usageMeta?.promptTokenCount ?? 0,
+          outputTokens: usageMeta?.candidatesTokenCount ?? 0,
+        },
+        providerMessageId: responseId,
+        servedModel: raw.modelVersion ?? null,
+      };
+    }
     return {
       // a refusal's content must never be surfaced as an answer
       outputText: refusal ? "" : text,

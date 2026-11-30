@@ -2081,3 +2081,41 @@ Lane B-A11Y subscribed to #1307 before reading the number back from `create_pull
 unsubscribed and subscribed to #1317 within the same turn.
 
 Rule: take the PR number from the create call's result, never from a guess, before subscribing or posting.
+
+### M-128 (2026-11-29) - An owner question on a PR went unrelayed for six and a half hours
+
+Lane B-CDX posted "Question for the owner, via the master" on #1307 at 06:31: should the AI-BOM evidence format get a
+new version for a one-token change? The master's status checks grepped PR comments only for `READY at`, `APPROVE at`
+and `REQUEST CHANGES`, so the question was invisible until 13:03. The same filter hid a builder (B-OTEL) that had gone
+idle on a green PR without posting READY.
+
+Rule: every master status check also scans open PRs for owner questions and "blocked" comments since the last check,
+and pings the builder of any PR that has been green and clean with no READY for more than 30 minutes.
+
+### M-129 (2026-11-29) - Released onto a red main because the post-merge audit skipped main's CI
+
+#1316 (Playwright 1.65.1) was green at its released head, but main went red on `spa-mock / shard 1` from its merge
+commit on: an SPDX dialog focus bug that the new browser exposed (fixed by #1326). The master's post-merge audit checked
+only that the merge's second parent was the released SHA, so it released #1312 onto the red main, and #1309 spent its
+one re-run on a failure that wasn't its own.
+
+Rule: the post-merge audit also reads main's CI on the merge commit, and no further PR that shares files is released
+until that run is green.
+
+### M-130 (2026-11-30) - Owner questions sat in builder session replies, and idle builders never posted READY
+
+Two owner questions (H-CODEX's CMP-001 at 23:54, H-APPR's #1007 deletions at 23:20) were asked in the builders' own
+session replies, or on a PR the master's scan didn't cover, and went unrelayed for about 3 hours. Separately, builders
+went idle while CI was queued and never woke to post READY, so about 25 PRs sat with green-ish CI and no reviewers.
+
+Rule: every master check-in also runs `list_sessions(children=true)` and acts on every BLOCKED or `needs_action` entry.
+When CI is saturated, route reviews from the master's own CI view instead of waiting for READY, and ping the builder
+on every REQUEST CHANGES, since idle builders don't wake on review comments.
+
+### M-131 (2026-11-30) - The superseded-run canceller cancelled main's own CI
+
+The canceller treated every run whose head was neither an open PR head nor current main as superseded. Each new merge
+cancelled the previous main run, so with merges landing faster than CI, main never got a completed run. It was fixed
+the same night to skip `push` runs.
+
+Rule: never cancel main's push runs. Only a PR run whose head that PR has moved past is superseded.
