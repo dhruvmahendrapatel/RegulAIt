@@ -727,7 +727,8 @@ admin's connection delete still cascades: the foreign-key action runs as the tab
 - Inserted only in the principal's own name, on an object it may write (or as an admin).
 - UPDATE, DELETE and TRUNCATE are revoked from the app role.
 
-Only `pm.ts`'s two `/v1/decisions` routes read or write the table, both under `pm_sync`.
+Only `pm.ts`'s two `/v1/decisions` routes read or write the table. They did so under `pm_sync` until the
+2026-11-29 narrowing below; they now do so as the plain request principal, which these policies already admit.
 
 **Every `pm_sync` call site still runs for a principal whose rows the helper admits:**
 
@@ -762,6 +763,44 @@ alert they own no longer sees its ticket in the response, because they are no lo
 
 `zz-adr0234-rls-pm.test.ts` now seeds the alert its link points at, owned by the `pm_sync` principal. It expects
 that link to be read-only.
+
+### Amendment: `pm_sync` covers only the PM statements (lane N-PM, 2026-11-29)
+
+Closes the `pmSyncRoute` follow-up from the #828 code re-review. Before this, `pmSyncRoute` wrapped the whole handler
+of the five non-admin PM routes in the `pm_sync` step:
+
+- `POST /v1/runs/:runId/pm-sync`;
+- `POST /v1/workflows/instances/:instanceId/pm-sync`;
+- `POST /v1/decisions` and `GET /v1/decisions`;
+- `GET /v1/pm/links`.
+
+So every `pm_connections` row, ciphertext columns included, was visible to every statement of the handler. Only the
+route's own predicate decided what came back.
+
+**Decision.** `pmSyncRoute` is removed. Each of the five handlers takes a `pm = pmStatements("pm.route.<name>")`
+runner and wraps only its statements on `pm_connections` and `pm_links` in it. Each wrapped statement is one
+`asPmSync` step, under the same static path label as before. The rest of the handler runs as the plain request
+principal:
+
+- the run or instance read;
+- the `decisions` insert and reads;
+- the `users` read;
+- the `audit_log` rows;
+- the egress guard inside `providerFor`.
+
+Row-level security now bounds those statements too, so a forgotten predicate there is caught. No policy changes: the
+`decisions`, run, instance, users and audit policies never named `pm_sync`. A drizzle builder is lazy, and
+`runInScope` starts a returned thenable inside the scope, so `pm(() => db.select()…)` runs inside the step.
+
+No migration, no new reason, no route or response change. The other `asPmSync` callers already ran one statement or
+one helper per step and are unchanged: the mirror helpers, the alert-ticket helpers, and `alert-ownership.ts`.
+
+**Tests.** `pm-sync-statement-scope.test.ts` (4) gives the app a recording view of its database. Each select, insert
+and update notes its table and the RLS scope it was built in. For a non-admin principal it checks four routes: the run
+sync, the links read, the decision record (with its mirror link) and the decision list. On each, every
+`pm_connections` and `pm_links` statement ran under `pm_sync` with the route's path, and every other statement ran
+with no reason. All four fail against the handler-wide wrapper. The instance sync has the same shape and is covered by
+the existing suites. The PM, RLS and runtime-login suites pass unchanged.
 
 ## Appendix: the inventory (2026-11-06, migrated head)
 

@@ -161,13 +161,12 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
 - **Lane E31 emits through `decisionlog.Emitter` (ADR-0350 §7).** Command, file and package decisions use emitter
   `command-rules` and the action kinds `command`, `file_read`, `file_write` and `package`. No second audit path.
 
-- **Move the four older engines onto engine-runner's shared helpers (ADR-0242 L4.4, #874 review).** garak, spikee,
-  modelscan and promptfoo each still carry their own job-directory exchange (`jobDirRunId`, staging to live, the cancel
-  poll, release, reconcile) in `src/exchange.ts`, and garak and spikee their own worker self-test in `src/selftest.ts`.
-  Replace them with `@regulait/engine-runner`'s `JobExchange` and worker self-test helpers (`workerSelfTestSchema`,
-  `observeWorkerSandbox`, `writeWorkerSelfTestFile`, `readWorkerSelfTest`, `workerSelfTestFresh`,
-  `workerIsolationFailures`), keeping each engine's done-file schema, job files and switches in its package. Note the
-  shared `release` also removes the run's results directory, which none of the four copies does today (decide per engine whether its worker or the runner owns that removal).
+- **Move modelscan and promptfoo onto engine-runner's shared helpers (ADR-0242 L4.4, #874 review).** garak and spikee
+  are done (lane N-ENG1). modelscan and promptfoo each still carry their own job-directory exchange (`jobDirRunId`,
+  staging to live, the cancel poll, release, reconcile) in `src/exchange.ts`. Replace them with
+  `@regulait/engine-runner`'s `JobExchange`, keeping each engine's done-file schema, job files and switches in its
+  package. The shared `release` also removes the run's results directory, which neither copy does today (decide per
+  engine whether its worker or the runner owns that removal).
 
 - **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** MCP tool results (`decodeMcpBlobs`),
   browser-extension uploads and endpoint hooks reuse `readEmbeddedLabels` and `decideLabels` unchanged; only the
@@ -364,17 +363,14 @@ today); owner questions on a second approver for publish, non-admin draft editin
   - source and licence verification for open-weight models (E006.2).
 
 **ADR-0234 PM batch follow-ups (lane L6, #828 code re-review, 2026-11-15).** The PM tables are under forced
-row-level security (`rls_pm_tables`). Two follow-ups remain open:
+row-level security (`rls_pm_tables`). One follow-up remains open; the `pmSyncRoute` scope is done (ADR-0234
+amendment of 2026-11-29: each handler steps only its PM statements).
 
 - **The `reencrypt` CLI** (`data-key-reencrypt.ts`) walks the `pm_connections.*_ciphertext` columns with no RLS
   scope. Like the existing `users.totp_secret_ciphertext` case, this is safe only on a superuser or owner login. On
   a non-superuser login it would silently skip the PM secrets.
   - Fix: run its pass under the `migration` reason (or a dedicated key-rotation reason).
   - Fix: make it fail loudly when a table it must rewrite reads as empty.
-- **`pmSyncRoute` scope.** It wraps the whole handler of each of the five non-admin PM routes, so every
-  `pm_connections` row (ciphertext columns included) is visible for that handler's duration. The application
-  predicate still decides what is returned.
-  - Fix: narrow the step to the PM statements of each handler, so RLS stops a forgotten predicate there too.
 
 **S3 follow-ups (ADR-0324, 2026-11-15, lane E9).** (1) The operator (ADR-0304) verifies `keyring.json` (roots,
 threshold, revocations) instead of trusting every `.pub` in the directory (`apply-update-bundle.sh` already calls
@@ -479,11 +475,8 @@ suppression list; a dry-run of a pack over a past window; the incident and rule-
 **E12 / ADR-0327 — rule-step suggestions: retention, erasure and RLS — DONE in slice 3 (first part).** Suggestions
 are pruned on the §8.3 floor with traces, located and deleted by a data-subject erasure, and classified deployment-wide
 in ADR-0234.
-Also from review #862 (second round, non-blocking): `POST /v1/rule-steps/scan` answers when the scan finishes; move it
-to 202 with the scan's audit id (the console reads the audit row and suggestions) together with the scheduler entry.
-Also from review #901 (security, non-blocking): the §8.3 prune pass swallows a failed trace or suggestion prune and
-reports 0, so retention can fail silently. Record a content-free error code on the prune's audit row for both, in one
-change.
+Review #862's 202 scan answer and review #901's prune error codes are DONE (lane N-RULES, ADR-0327 "As built").
+Still open: a scheduler entry that calls `runScan` on the same slot claim.
 
 **E12 / ADR-0327 — rule-like AI step → deterministic rule, remaining slices.** (2) settings singleton (off by default,
 step-up, audited) plus a background detection job over captured `trace_spans` for builder and workflow AI steps, and
@@ -502,7 +495,7 @@ read-only admin route (route census + KNOWN_UI_GAPS entry for UI-D). (3) shadow 
 
 **E11-5 — Coding-tool coverage beyond Claude Code (G1-3 to G1-7).** Codex runbook and client-compat test (`config.toml` `base_url`, `wire_api = "responses"`); a key-pinned default project so Cursor's header-less calls are attributed; audit reporting and a signer key for the ADR-0298 on-device hook; an owner decision on Copilot model calls (MCP-only governance, or ingesting GitHub audit and usage data).
 
-**E11-6 — Entra SCIM default mapping and groups overage (G0-2, G0-3).** Accept (store or ignore) the core User attributes Entra's default mapping PATCHes (`name.*`, `title`, ...), and follow the groups overage claim. The live SCIM test pins today's 400 and flips with the fix.
+**E11-6 — Entra SCIM default mapping and groups overage (G0-2, G0-3).** Accept (store or ignore) the core User attributes Entra's default mapping PATCHes (`name.*`, `title`, ...), and follow the groups overage claim (**overage done**, lane N-OIDC, ADR-0038 amendment 2026-11-29: Microsoft Graph through the guarded fetch, fail closed). The live SCIM test pins today's 400 and flips with the fix.
 
 **E11-7 — AWS BYOC runbook (G4-1, G4-3, G4-4, G4-6).** An AWS-specific install guide (VPC, EC2 or EKS sizing, RDS, IAM, DNS/TLS) and customer Terraform, a published operator image, a decision on GHCR package visibility, and scripted IdP, egress and backup setup after install.
 
@@ -579,9 +572,9 @@ default (and `demo-relax-e-lib.ts` reads it) for one release. Next release: dele
 limits (no evaluator = refuse), keeping a transcription as the differential oracle. Data scope (slice 3) still waits
 for a typed argument model.
 
-**P-01c — ABAC v5 follow-ups (ADR-0251 slice 4a, 2026-11-14, lane L1).** (1) An ABAC `require_approval` on a model,
-connector or A2A call refuses: queue it once the consent's context digest binds the policy version, as the MCP path
-does. (2) Done 2026-11-21 (slice 4b): the governed core receives the request's session facts and the delegation chain,
+**P-01c — ABAC v5 follow-ups (ADR-0251 slice 4a, 2026-11-14, lane L1).** (1) Done 2026-11-21 (slice 4c) for model and
+connector calls: an ABAC `require_approval` holds the call in the approvals queue, its consent bound to the policy
+version. A2A still refuses (no A2A approval queue yet). (2) Done 2026-11-21 (slice 4b): the governed core receives the request's session facts and the delegation chain,
 each actor evaluated as `Agent`; a missing fact reads as its strict value. `context.rateLimitUsagePct` is still not
 supplied for these calls, and the write-time guard still refuses a v5 policy on a governed action that reads it. (3) Make v5 the default schema version once the policy editor has an action
 picker (UI builder, #453).

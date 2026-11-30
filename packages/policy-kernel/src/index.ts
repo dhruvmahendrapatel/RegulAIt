@@ -644,7 +644,8 @@ export interface AbacDecision {
   policyId?: string | null;
   /** display name of the matched policy — reason prose only */
   policyName?: string | null;
-  /** the activated version number of the matched policy — reason prose only */
+  /** the activated version number of the matched policy: reason prose, and (ADR-0251 slice 4c) the version an ABAC
+   * hold's consent is bound to; a require_approval without it is refused by `composeResourceDecision` */
   policyVersion?: number | null;
   /** every policy that matched, for the audit prose (the first one governs) */
   matchedPolicyIds?: readonly string[];

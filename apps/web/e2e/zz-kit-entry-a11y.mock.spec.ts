@@ -134,6 +134,26 @@ test("FS-15: with no drawer open the toast keeps its corner", async ({ page }) =
   expect(parseFloat(right)).toBeLessThan(64);
 });
 
+test("shell-home-account-01: Tab out of the user menu closes it even when nothing on the page can take focus yet", async ({ page }) => {
+  // the use-case list never answers, so the page body stays in its loading state with nothing tabbable after the menu:
+  // Tab from the last item takes focus out of the document, and the menu must still close
+  await page.route("**/v1/use-cases*", () => {});
+  await page.goto("/ui/admin/use-cases");
+  const button = page.getByRole("button", { name: "Avery Admin" });
+  await button.click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await menu.getByRole("menuitem", { name: "Sign out" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(menu).toHaveCount(0);
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  // Shift+Tab out of the first item closes it too
+  await button.click();
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(menu).toHaveCount(0);
+});
+
 test("shell-home-account-01: the user menu takes focus, moves with the arrows, closes on Escape and on Tab out", async ({ page }) => {
   await page.goto("/ui/admin/use-cases");
   const button = page.getByRole("button", { name: "Avery Admin" });
