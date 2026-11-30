@@ -1,7 +1,7 @@
 /**
  * ADR-0189 slice B3 — OFFLINE validation of AI BOM CycloneDX renderings
  * against the OFFICIAL 1.7 and 1.6 JSON schemas shipped in
- * `@cyclonedx/cyclonedx-library` 10.3.0 (amendment 1: the library is used for
+ * `@cyclonedx/cyclonedx-library` 10.5.1 (amendment 1: the library is used for
  * its schema files only), compiled with the pinned `ajv` 8.20.0 and
  * `ajv-formats` 3.0.1. Ported from spike B0 `validators.mjs` (R12 §2):
  *
