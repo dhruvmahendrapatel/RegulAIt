@@ -7,7 +7,9 @@
  *    approval per required approver, audited, no usage row); the approved IDENTICAL call runs once and spends its
  *    consent; it binds only its subject (and its model: resource.test.ts);
  *  - an error inside the core is a deny;
- *  - DIFFERENTIAL: with no approval rule, the gate's answer is exactly ADR-0212's `checkModelRateLimit` answer.
+ *  - DIFFERENTIAL: with no approval rule, the gate's answer is exactly ADR-0212's `checkModelRateLimit` answer;
+ *  - P-01b HARD WINDOWS: an allowed dispatch takes a slot under the rate lock, so concurrent dispatches cannot
+ *    overshoot a model limit; a refused or held call takes no slot; usage rows before the limit counted slots count.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -20,6 +22,7 @@ import {
   interceptionSettings,
   INTERCEPTION_SETTINGS_ID,
   modelRateLimits,
+  modelRateReservations,
   orgSettings,
   ORG_SETTINGS_ID,
   resourceApprovalRules,
@@ -439,5 +442,94 @@ describe("ADR-0251 differential: with no approval rule the gate answers exactly 
       }
     await k.db.update(orgSettings).set({ modelRateLimitsEnabled: true }).where(eq(orgSettings.id, ORG_SETTINGS_ID));
     expect(compared).toBe(6);
+  });
+});
+
+describe("ADR-0251 P-01b: hard windows for model rate limits", () => {
+  const slots = async (userId: string, agentId: string) =>
+    (await k.db.select({ id: modelRateReservations.id }).from(modelRateReservations).where(and(eq(modelRateReservations.userId, userId), eq(modelRateReservations.agentId, agentId)))).length;
+  const gate = (who: Person, agentId: string) =>
+    governedModelGate(k.db, { userId: who.id, agentId, agentName: "hard", mode: "execute", projectId: who.projectId });
+
+  it("twenty concurrent dispatches against a limit of five allow exactly five and take exactly five slots", async () => {
+    const agentId = await k.model("hard-concurrent", { price: 1 });
+    const [limit] = await k.db.insert(modelRateLimits).values({ scope: "user", userId: caller.id, agentId, maxCalls: 5, windowSeconds: 3600 }).returning();
+    try {
+      const out = await Promise.all(Array.from({ length: 20 }, () => gate(caller, agentId)));
+      expect(out.filter((o) => o === null)).toHaveLength(5);
+      expect(out.filter((o) => o !== null).every((o) => o!.status === 429 && o!.error === "model_rate_limited")).toBe(true);
+      expect(await slots(caller.id, agentId)).toBe(5);
+      // a refusal reports at most maxCalls (each source is read only up to the limit)
+      expect(out.find((o) => o !== null)!.detail).toContain("5/5 calls in 3600s");
+      // the subject is the user: another user on the same model with the same limit shape is not touched
+      await k.db.insert(modelRateLimits).values({ scope: "user", userId: other.id, agentId, maxCalls: 5, windowSeconds: 3600 });
+      expect(await gate(other, agentId)).toBeNull();
+    } finally {
+      await k.db.delete(modelRateLimits).where(eq(modelRateLimits.agentId, agentId));
+      if (limit) await k.db.delete(modelRateReservations).where(eq(modelRateReservations.agentId, agentId));
+    }
+  });
+
+  it("a call no limit binds takes no slot, and usage rows from before a limit counted slots still count", async () => {
+    const agentId = await k.model("hard-history", { price: 1 });
+    // one model grant only, so cost routing can never move a call onto another model
+    const solo = await k.person("hard-history");
+    await k.grantModel(solo.id, agentId);
+    try {
+      for (let i = 0; i < 2; i++) expect((await invoke(solo, agentId)).statusCode).toBe(200);
+      expect(await slots(solo.id, agentId)).toBe(0);
+      expect(await usage(solo.id, agentId)).toBe(2);
+      // the two calls already in the window (usage rows, no slots) count against a limit added afterwards
+      await k.db.insert(modelRateLimits).values({ scope: "user", userId: solo.id, agentId, maxCalls: 3, windowSeconds: 3600 });
+      expect(await gate(solo, agentId)).toBeNull();
+      expect(await slots(solo.id, agentId)).toBe(1);
+      const over = await gate(solo, agentId);
+      expect(over).toMatchObject({ status: 429, error: "model_rate_limited" });
+      expect(over!.detail).toContain("3/3 calls");
+      // a refused call takes no slot
+      expect(await slots(solo.id, agentId)).toBe(1);
+    } finally {
+      await k.db.delete(modelRateLimits).where(eq(modelRateLimits.agentId, agentId));
+      await k.db.delete(modelRateReservations).where(eq(modelRateReservations.agentId, agentId));
+    }
+  });
+
+  it("a call held for approval takes no slot, and nor does a call while enforcement is off", async () => {
+    const agentId = await k.model("hard-held", { price: 1 });
+    await k.db.insert(modelRateLimits).values({ scope: "user", userId: caller.id, agentId, maxCalls: 10, windowSeconds: 3600 });
+    const [rule] = await k.db
+      .insert(resourceApprovalRules)
+      .values({ resourceType: "model", agentId, scope: "user", userId: caller.id, approverUserId: approver.id })
+      .returning();
+    try {
+      const held = await gate(caller, agentId);
+      expect(held).toMatchObject({ status: 202, error: "approval_pending" });
+      expect(await slots(caller.id, agentId)).toBe(0);
+      await k.db.delete(resourceApprovalRules).where(eq(resourceApprovalRules.id, rule!.id));
+      await k.db.update(orgSettings).set({ modelRateLimitsEnabled: false }).where(eq(orgSettings.id, ORG_SETTINGS_ID));
+      expect(await gate(caller, agentId)).toBeNull();
+      expect(await slots(caller.id, agentId)).toBe(0);
+    } finally {
+      await k.db.update(orgSettings).set({ modelRateLimitsEnabled: true }).where(eq(orgSettings.id, ORG_SETTINGS_ID));
+      await k.db.delete(resourceApprovalRules).where(eq(resourceApprovalRules.agentId, agentId));
+      await k.db.delete(modelRateLimits).where(eq(modelRateLimits.agentId, agentId));
+      await k.db.delete(modelRateReservations).where(eq(modelRateReservations.agentId, agentId));
+    }
+  });
+
+  it("a slot in the window counts, and one older than the window does not", async () => {
+    const agentId = await k.model("hard-window", { price: 1 });
+    const [limit] = await k.db.insert(modelRateLimits).values({ scope: "fleet", agentId, maxCalls: 1, windowSeconds: 60, slotsSince: sql`now() - interval '1 hour'` }).returning();
+    try {
+      await k.db.insert(modelRateReservations).values({ userId: caller.id, agentId, at: sql`now() - interval '2 minutes'` });
+      // the limit counts slots since an hour ago; the slot two minutes old is outside its 60 s window, so the first
+      // call is allowed and the second refused
+      expect(limit).toBeTruthy();
+      expect(await gate(caller, agentId)).toBeNull();
+      expect(await gate(caller, agentId)).toMatchObject({ status: 429 });
+    } finally {
+      await k.db.delete(modelRateLimits).where(eq(modelRateLimits.agentId, agentId));
+      await k.db.delete(modelRateReservations).where(eq(modelRateReservations.agentId, agentId));
+    }
   });
 });
