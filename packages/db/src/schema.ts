@@ -21775,13 +21775,13 @@ export const pmWriteBacks = pgTable(
     triggerId: uuid("trigger_id")
       .notNull()
       .references(() => pmWorkTriggers.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["started", "signoff_request", "approval", "pr_link", "outcome"] }).notNull(),
+    kind: text("kind", { enum: ["started", "signoff_request", "approval", "pr_link", "compensating", "outcome"] }).notNull(),
     sourceKey: text("source_key").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("pm_write_backs_key_uq").on(t.triggerId, t.kind, t.sourceKey),
-    check("pm_write_backs_kind_ck", sql`${t.kind} IN ('started', 'signoff_request', 'approval', 'pr_link', 'outcome')`),
+    check("pm_write_backs_kind_ck", sql`${t.kind} IN ('started', 'signoff_request', 'approval', 'pr_link', 'compensating', 'outcome')`),
   ],
 );
 

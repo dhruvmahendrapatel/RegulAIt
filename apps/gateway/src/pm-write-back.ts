@@ -10,7 +10,14 @@
  *                    `PmMapping.approval` stage map for an approved transition (the ADR-0010 sign-off mirror, which
  *                    skips PM-triggered instances so the item is told once)
  *   pr_link          once per pull-request url the instance recorded
+ *   compensating     once, when a cancel or a denial is undoing the steps already taken (ADR-0340, E21 (3)); the
+ *                    instance's own status there is its compensation stage's resting status, not "compensating"
  *   outcome          once, at a terminal status; then the trigger moves running → written_back
+ *
+ * IN ORDER. What the item has been told of the workflow's lifecycle (started, compensating, the outcome) is the
+ * declared machine `PM_ITEM_MIRROR_MACHINE`, derived from this ledger; a lifecycle write-back is made only when the
+ * machine allows it from what the ledger records, so the item is never told "compensating" after its outcome, nor the
+ * outcome before the start.
  *
  * IDEMPOTENT. Each write-back is recorded in `pm_write_backs` (trigger, kind, source) BEFORE the PM call and the record
  * is released when the call fails, so a successful write-back is made once however often the reconcile runs and a
@@ -40,7 +47,8 @@ import {
   workflowInstances,
   type Db,
 } from "@regulait/db";
-import { mappingFor, PM_WORK_TRIGGER_MACHINE, resolveApprovalAction, type PmWriteBackKind } from "@regulait/pm-provider";
+import { mappingFor, PM_ITEM_MIRROR_MACHINE, PM_WORK_TRIGGER_MACHINE, resolveApprovalAction, type PmWriteBackKind } from "@regulait/pm-provider";
+import { isCompensating, type InstanceState } from "@regulait/workflow-kernel";
 import { whereFrom } from "./state-transition.js";
 import { settingsOf } from "./pm-trigger-settings.js";
 import { providerFor } from "./pm.js";
@@ -72,6 +80,23 @@ const OUTCOME_WORDS: Record<Terminal, string> = {
   denied: "was denied",
   rolled_back: "was rolled back",
 };
+
+export type PmItemMirrorState = (typeof PM_ITEM_MIRROR_MACHINE.def.states)[number];
+type PmItemMirrorEvent = (typeof PM_ITEM_MIRROR_MACHINE.events)[number];
+/** the mirror machine's event for each terminal status (the outcome write-back) */
+const OUTCOME_EVENT: Record<Terminal, PmItemMirrorEvent> = { completed: "complete", aborted: "abort", denied: "deny", rolled_back: "roll_back" };
+
+/**
+ * What a trigger's item has been told of the workflow's lifecycle, from its write-back ledger: the outcome (its source
+ * key is the terminal status), else `compensating`, else `started`; null before the start was written.
+ */
+export function pmItemMirrorStateOf(ledger: ReadonlyArray<{ kind: string; sourceKey: string }>): PmItemMirrorState | null {
+  const outcome = ledger.find((r) => r.kind === "outcome");
+  if (outcome && PM_ITEM_MIRROR_MACHINE.isState(outcome.sourceKey)) return outcome.sourceKey;
+  if (ledger.some((r) => r.kind === "compensating")) return "compensating";
+  if (ledger.some((r) => r.kind === "started")) return "started";
+  return null;
+}
 
 /** a pull-request url the instance recorded, if it is a bounded http(s) url (untrusted: an executor wrote it) */
 function prUrlOf(context: unknown): string | null {
@@ -198,14 +223,48 @@ async function syncInScope(db: Db, dataKey: string | undefined, instanceId: stri
     });
   }
 
+  // what the item has been told of the lifecycle, read from the ledger before each lifecycle write-back
+  const told = async (): Promise<PmItemMirrorState | null> =>
+    pmItemMirrorStateOf(
+      await db.select({ kind: pmWriteBacks.kind, sourceKey: pmWriteBacks.sourceKey }).from(pmWriteBacks).where(eq(pmWriteBacks.triggerId, trigger.id)),
+    );
+  const instanceState = instance.state as InstanceState;
+  const compensation = instanceState?.compensation;
+
+  // compensating: a cancel or a denial is undoing the steps already taken (ADR-0340); the item is told once
+  if (compensation && isCompensating(instanceState)) {
+    const from = await told();
+    if (from !== null && PM_ITEM_MIRROR_MACHINE.can(from, "compensate")) {
+      await once("compensating", compensation.cause, async () => {
+        if (wb.compensating.state) await transition(wb.compensating.state);
+        if (wb.compensating.comment) {
+          await comment(
+            `[RegulAIt] The workflow for this item was ${compensation.cause === "aborted" ? "cancelled" : "denied"} and is undoing the steps it ` +
+              "already took (compensating). This item is told the final outcome when that ends.",
+          );
+        }
+        return { cause: compensation.cause, fromStageId: compensation.fromStageId, plan: compensation.plan, state: wb.compensating.state ?? null };
+      });
+    }
+  }
+
   // the final outcome, then the trigger is done
   if ((PM_TERMINAL_STATUSES as readonly string[]).includes(instance.status)) {
     const status = instance.status as Terminal;
+    const from = await told();
+    // the start must be written first; a contradiction (an outcome the machine does not allow) is never written
+    if (from === null || (from !== status && !PM_ITEM_MIRROR_MACHINE.can(from, OUTCOME_EVENT[status]))) return summary;
+    const undone =
+      compensation?.outcome === "completed"
+        ? "; the steps it had taken were undone"
+        : compensation?.outcome === "abandoned"
+          ? "; an operator stopped undoing the steps it had taken, so some may remain (see RegulAIt)"
+          : "";
     const ok = await once("outcome", status, async () => {
       const state = wb.outcome.states[status];
       if (state) await transition(state);
-      if (wb.outcome.comment) await comment(`[RegulAIt] The workflow for this item ${OUTCOME_WORDS[status]}.`);
-      return { status, state: state ?? null };
+      if (wb.outcome.comment) await comment(`[RegulAIt] The workflow for this item ${OUTCOME_WORDS[status]}${undone}.`);
+      return { status, state: state ?? null, compensation: compensation?.outcome ?? null };
     });
     if (ok && summary.failed.length === 0) {
       const moved = await db
@@ -233,6 +292,7 @@ function defaultWriteBack() {
     signoffRequest: { comment: true, state: undefined },
     approval: { comment: true },
     prLink: { comment: true, field: undefined },
+    compensating: { comment: true, state: undefined },
     outcome: { comment: true, states: {} as Partial<Record<Terminal, string>> },
   };
 }
@@ -264,7 +324,7 @@ export function pmWriteBackJobDefinitions(opts: { dataKey?: string | undefined }
       name: "pm-write-back-sweep",
       description:
         "Write the progress of workflows started from a PM tool back to their work items: the start, sign-off requests, " +
-        "sign-off outcomes, the pull request and the final outcome, each once (pm_write_backs) and audited. Catches " +
+        "sign-off outcomes, the pull request, a compensation and the final outcome, each once (pm_write_backs) and audited. Catches " +
         "transitions no route reports and retries write-backs that failed.",
       adr: "ADR-0356",
       defaultIntervalSeconds: 5 * 60,
