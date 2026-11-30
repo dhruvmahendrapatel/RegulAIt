@@ -18,6 +18,148 @@ this file.
 
 <!-- fold:pending newest-first -->
 
+**E43 follow-ups (ADR-0362 §Cost, 2026-11-24).**
+1. Give the `contentextract` runner a short idle interval or a long-poll lease. Today an idle runner polls every 5 s,
+   and that wait dominates an inspected dispatch's latency. Extraction itself takes about 40–130 ms for text formats
+   and about 350 ms per scanned page.
+2. Once the image is admissible, time it end to end under gVisor.
+
+**P8a and P8b — DONE (ADR-0239 "As built: P8a and P8b", 2026-11-21, lane E48).** The hand-written MCP and resource
+approval-rule matchers are removed; with no engine the kernel refuses, and each Cedar evaluator keeps a transcription
+of the old predicate as its oracle. What remains of P8: data scope (slice 3) still waits for a typed argument model.
+Resource rate limits are still matched by the `resource.ts` predicate, and they move into the same Cedar request if a
+third rule type joins.
+
+**E47 follow-ups — ADR-0224 records of processing (2026-11-21).** All governed paths are now limited. Still open:
+per-call declared purpose, per-subject objection enforcement at call time, and an erasure step-up kind. Owner
+question unchanged: should `privacy_ops_enabled` stay default-off (owner rule 2026-10-30) or move to on under ADR-0180?
+
+- **P2 context graph follow-ups after slice 2 (ADR-0365, lane E46):** the scheduled sync and the work-item-to-run edges are built. Still open:
+  - a git source (repositories and pull requests, with per-repository scope rows; lane E46 next);
+  - identity and connector sources;
+  - workflow-instance edges;
+  - a live title read-through via the PM adapters;
+  - the admin bindings screen and the member graph view (#453);
+  - provenance and retention by the compliance cascade;
+  - the depth-2 neighbourhood walk limit (triage-low).
+
+**E19 slice 2 and the owner-gated checks — what remains of governed vendor agent control (ADR-0338, 2026-11-21, lane
+E19).** Slice 1c supersedes the "Slice 1c" bullet of the 2026-11-20 item: connecting a delegated credential and its
+refresh-token rotation are built, with a second administrator's approval before the credential is stored.
+
+Remaining:
+- **Slice 2: Agentforce, OpenAI and n8n control members.**
+- **Owner-gated, needs a live tenant.** Whether Copilot Studio's quarantine calls accept an app-only token, and the
+  delegated sign-in against a real Entra app registration (its redirect URI must name the gateway's
+  `/v1/discovery/control-credential/delegated/callback`). Until then every control credential reports
+  `controlScope: unverified`.
+- **#1160 (triage-low): final rows are kept.** Final `vendor_control_delegated_requests` rows are not deleted; each is
+  a few hundred bytes, holds no secret (CHECKs tie the verifier and the held token to the open states) and is the
+  two-person evidence. Open rows past their window are expired by the `vendor-control-delegated-expiry-sweep` job.
+- **Screen.** The admin screen is on #453.
+
+- **MCP 2026-07-28, after slice 2 (ADR-0311 decision 4).** Slices 1 and 2 serve `tools/*` and the governed resources,
+  prompts and completions on the 2026-07-28 path. Still to do, in slices:
+  - subscriptions (`subscriptions/listen` is refused and audited today);
+  - `InputRequiredResult`;
+  - per-request log levels (`io.modelcontextprotocol/logLevel`), if wanted at all (logging is deprecated in
+    2026-07-28; the new path relays no log lines today);
+  - `Mcp-Param-*` header validation (the SDK checks it only for its high-level `McpServer`);
+  - the upstream client side: speak 2026-07-28 to upstreams that offer it, fall back to 2025-11-25 (d);
+  - the governance of MCP Apps `ui://` resources, default-deny (e);
+  - dropping 2024-11-05 and 2024-10-07 once telemetry shows no clients use them (f).
+
+**E19 slice 1c and slice 2 — what remains of governed vendor agent control (ADR-0338, 2026-11-20, lane E19).**
+Slice 1b supersedes the "E19 slice 1b" item above: the control credential and the Copilot Studio member are built.
+
+Remaining:
+- **Slice 1c: connecting a delegated control credential.** The authorization-code flow with PKCE through
+  `@azure/msal-node`, signed in as the named admin, with a `settings_relax` step-up bound to
+  `{op: "vendor_control_delegated", sourceId, account}`. The refresh token rotates on use in the same row.
+- **Slice 2: Agentforce, OpenAI and n8n control members.**
+- **Owner-gated.** Whether Copilot Studio accepts an app-only token needs a live tenant. Until then every control
+  credential reports `controlScope: unverified`.
+- **Screen.** The admin screen is on #453.
+
+- **AI SaaS remediation follow-ups (ADR-0361 slice 3, lane E42).** (a) The remediation screen on #453 (seven API-only
+  routes). (b) Register `ai_saas_monitor_run` and `ai_saas_remediation` in lane E29's `STATE_MACHINES` registry so
+  `GET /v1/state-machines` lists them (E29 owns the registry). (c) Owner question: whether a conversation delete
+  should stay blocked under a non-`normal` execution mode (built: blocked, through `runExternalWrite`) or be allowed
+  as a narrowing action during an incident.
+
+| **E41** | **Endpoint fleet operations and EDR (owner, 2026-11-17).** Slice 1a built by [ADR-0360](../decisions/0360-endpoint-fleet-operations-and-edr.md): the per-device-group self-update relaxation, staged rollouts over ADR-0350 device groups with a bounded halt threshold, one-line enrolment. | Slices 1b (#968), 2 (#979) and 1c (the signed update offer, binary route, spool writer, results that halt a rollout, two people for a rollout's start and resume over a captured device set, and the per-device attempts read, ADR-0360 §4a) are built. Remaining: the operator's release-publishing step (the signed release directory and the release-keys file the gateway reads), and applying lane E15's device quarantine on an `isolated` EDR request when it lands. Both owner questions answered (D-2026-11-22-04) and applied in slice 1a. The fleet screens (#453), which close the nine entries in `scripts/known-ui-gaps/adr-0360-e41-endpoint-fleet-operations.json`. |
+
+**E41 EDR follow-ups (ADR-0360 slice 2, 2026-11-17).** (a) Apply lane E15's device quarantine when an EDR isolation
+reaches `isolated` (E15 has none yet; no parallel one was built). (b) List EDR isolation requests in the Approvals Queue
+screen (#453). (c) Confirm the Falcon webhook signature format and SentinelOne's custom-header option against live
+tenants before GA (built from vendor documentation; contract tests pin it), including whether SentinelOne can send a
+delivery timestamp, so freshness need not rest on the event's own `createdAt` (review of #979). (d was done on 2026-11-23: the
+isolation lifecycle is `EDR_ISOLATION_MACHINE`, an ADR-0348 `defineMachine` registered in `STATE_MACHINES`.)
+
+- **E39 CMDB sync follow-ups (ADR-0358).** (a) The CMDB connector screen for the nine `/v1/cmdb/*` routes (#453); remove
+  the affordance-census exemption for the credential DELETE when it lands. (b) Apply a CMDB-reported owner to a RegulAIt
+  agent as an explicit, audited admin act per item (today it is recorded only). (c) OAuth client-credentials auth for
+  ServiceNow. (d) A live test against a ServiceNow developer instance (owner-gated, lane E11). (e) A second adapter
+  (NetBox, Apache-2.0) if a customer asks.
+
+**E37 follow-ups (ADR-0356).** A retention sweep for `pm_audit_events` following the audit floor (as ADR-0302 does for
+third-party ingest); Linear, Asana, monday and generic-webhook trigger signals (one extractor case each); a Jira
+Forge/Connect app that registers the webhooks for the customer; the screens for the eleven API-only routes (#453).
+
+**E37 — work assigned from the PM tool (owner, 2026-11-17; MARKET_ANALYSIS_2026-11 G4).** PR 1 built
+([ADR-0356](../decisions/0356-pm-assigned-work-triggers.md)): Jira and Azure Boards triggers start a governed workflow
+as the linked, entitled person; denials are commented on the item. Open: write-back (PR 2), Rovo/MCP audit-event
+ingest (PR 3), trigger signals for Linear, Asana, monday and the generic webhook (one extractor case each), and the
+screens for the six API-only routes (#453). Owner questions open: whether triggering needs a dedicated grant rather
+than the agent grant, and whether to auto-link people by a verified email.
+
+| **E36** | **Repository agent-config audit (owner, 2026-11-17, from the Manifold review).** Phase 1 built by [ADR-0355](../decisions/0355-repository-agent-config-audit.md): agentaudit v0.1.2 in our offline driver and image, the scored rule catalogue with fix hints, the complementary rules and the PR-check verdict. | Remaining: phase 2 (agentaudit in the engine manifest with the subject shim, the repro matrix and CI image scan, the findings table, the ADR-0195 repo-scan hook, a read-only route with a KNOWN_UI_GAPS entry on #453) and phase 3 (the `automated_check` binding). Owner questions open: the F × S scores, and `failOn` default `low` vs `medium`. |
+
+- **E34 follow-ups (ADR-0353):** (a) the import and review screens for OpenAPI tool sources (five API-only routes, #453); (b) fetching a spec from a URL through the guarded fetch (today the document is sent in the request body); (c) per-user credentials for the target API through the ADR-0238 token exchange (today one static ADR-0204 header); (d) multipart and binary request bodies (skipped at import with a reason); (e) owner questions: whether a drifted operation should keep serving its last-approved definition (built: withheld), and whether `openapi` should stay off by default (built: off, like SSE and stdio).
+- **MCP 2026-07-28 (ADR-0353 part 3): a new lane to move the MCP proxy to SDK v2 (`@modelcontextprotocol/server` and `/client` 2.x) and speak both protocol eras.** Gaps scored F×S 15, 15 and 16: a 2026-07-28-only client cannot use the gateway, a 2026-07-28-only upstream is unreachable, and the new era's `inputRequests` and `subscriptions/listen` must be refused and audited before it is enabled. The four binding conditions are in ADR-0353 part 3. Not fixable on SDK 1.32.2 (protocol 2025-11-25 is its newest). DELETE 405 is #997 (`triage-low`).
+
+- **ADR-0352 slice 3 follow-ups (lane E33).** (a) Admin screen for `streamOutputInspection` (design builder, #453).
+  (b) A windowed path for streamed thinking (today a request that streams thinking keeps the buffer). (c) Cancel the
+  provider call on a window block to stop billing the rest of the answer (needs an abort signal on the adapter
+  contract). (d) In-flight redaction instead of stop, once ADR-0137's span contract exists.
+
+- **ADR-0352 slice 2 follow-ups (lane E33).** (a) Admin screen for the meaning-based tier's three org settings and the
+  `text_embedding` embedder registration (design builder, #453; API complete). (b) Decide whether the OpenAI/Anthropic
+  compat path gets the tier, and which part of a message list is compared by meaning (its key commits to the whole
+  request, ADR-0136). (c) Bring `semantic_cache` and `semantic_cache_embeddings` under row-level security in the
+  ADR-0234 user-owned batch. (d) Measure hit rate and false-match rate on a real paraphrase set before recommending a
+  bar below 0.95.
+
+**E30-5 (lane E30 slice 5, decision in PR #925; UI for #453): instance search fields and the pending-work view have no
+screen yet.** The API is built: `GET /v1/workflows/instances` takes `template`, `target`, `workItem`, `owner`, `stage`,
+`status` and `complianceTag` (each index-served), and `GET /v1/workflows/instances/:id/pending` says what the instance
+waits for. For the design builder: the filters on the Workflows list, and a "waiting on" panel on the instance screen.
+Follow-ups: a `deadline` search field once lane E21's stage SLA stores its due time as a column (today it is a
+context marker, which the pending view already shows), and `describe` transitions from lane E29 in the pending view
+once its state-machine helper merges.
+
+**E30-2 (lane E30 slice 2, PR #925 records the decision; UI for #453): the workflow start conflict policy has no screen yet.** The API is built:
+`workItem` on `POST /v1/workflows/instances` (409 `workflow_start_conflict`, or 200 `reused: true` under
+`use_existing`) and the org setting `workflowStartConflictPolicy` (a `settings_relax` step-up). For the design builder:
+a work-item field on the intake form, the 409 shown with a link to the open instance, and the policy on the
+Organisation page's workflow gates tab (`orgPageRelaxed.ts` lists it once the page edits it).
+
+**E30-4 (lane E30 slice 4, decision in PR #925; UI for #453): workflow schedules have no screen yet.** The API is built
+(`/v1/workflows/schedules`: create, list, read with recent fire times, edit, pause, resume, backfill, run-due), and the
+`workflow-schedules` scheduler job starts due schedules as their creators. For the design builder: a schedules list on
+the workflow templates area, a create/edit form (cron, time zone, overlap, catch-up, jitter; a relaxed overlap policy
+asks for the step-up), pause and resume with a note, and the fire-time history with each outcome.
+
+**E30-6 (lane E30 incident console, ADR-0349 addition; UI for #453): the incident console has no screen yet.** The API is
+built: `GET /v1/workflows/incidents` (stuck or failed instances, with the allowed actions and why not) and retry, skip
+(step-up, only a check stage marked `skippable`) and cancel under `/v1/workflows/instances/:id/incident/`. For the design
+builder: an incidents list on the Workflows area with the three actions, each asking for a note, and skip asking for the
+step-up. Templates gain a `skippable` checkbox on check stages in the pipeline builder.
+
+- **E22 sub-process catalogue: canvas palette.** Calling a sub-process from the builder's palette (and showing a call
+  stage as one node) is the lane's next slice, now that the canvas (#893, #895) is on `main`. Until then a call stage
+  is written in the stage's Advanced JSON or through the API.
+
 - **AI SaaS monitoring follow-ups (ADR-0361, lane E42).** (a) The AI SaaS monitoring screen on #453 (ten API-only
   routes). (b) Run the ADR-0220 trained detectors on monitored text, with their cost attribution. (c) A federated
   (client-assertion) Entra credential for the Copilot connector, so no client secret is stored. (d) Gemini for
