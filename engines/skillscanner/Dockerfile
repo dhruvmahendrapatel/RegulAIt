@@ -41,7 +41,7 @@ WORKDIR /build
 RUN python -I -c "import hashlib, sys, urllib.request; u = 'https://files.pythonhosted.org/packages/d8/77/c064e189682f5516579cba6dcc664c3c6243be8990f8fccabb7c188ab73c/cisco_ai_skill_scanner-2.3.2.tar.gz'; b = urllib.request.urlopen(u, timeout=120).read(); h = hashlib.sha256(b).hexdigest(); h == 'd019afd9c491794e4dda6cc05e629f2a0b2ce015bc65fbe91e514d5547b5e883' or sys.exit(f'sdist sha256 {h}'); open('/build/sdist.tar.gz', 'wb').write(b)" \
  && mkdir /src && tar -xzf /build/sdist.tar.gz -C /src --strip-components=1 cisco_ai_skill_scanner-2.3.2/tools/cel_runtime
 
-FROM --platform=linux/amd64 golang:1.27-trixie@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS cel
+FROM --platform=linux/amd64 golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee AS cel
 COPY --from=sdist /src/tools/cel_runtime /src/cel_runtime
 WORKDIR /src/cel_runtime
 RUN test "$(go env GOVERSION)" = "go1.27.4" \
