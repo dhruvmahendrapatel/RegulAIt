@@ -68,6 +68,15 @@ test.describe("Cross-vendor consolidation", () => {
     await expectAxeClean(page, "consolidation overview", ['[role="tablist"]', "[data-preview]"]);
   });
 
+  test("CXR-CST-008: both previews say what they record, never that they write nothing", async ({ page }) => {
+    await mockOps(page);
+    await page.goto("/ui/admin/cost-consolidation");
+    await expect(page.getByTestId("ci-dry-run")).toHaveText("Preview (applies no cost lines)");
+    await page.goto("/ui/admin/cost-consolidation?tab=mapping");
+    await expect(page.getByTestId("ro-dry-run")).toHaveText("Preview (changes no aliases)");
+    await expect(page.getByText(/writes nothing/)).toHaveCount(0);
+  });
+
   test("a failed refused-count read says the count is unavailable, on the tab and on the preview", async ({ page }) => {
     await mockOps(page);
     // only the refused count read fails; the preview's own rows still load
