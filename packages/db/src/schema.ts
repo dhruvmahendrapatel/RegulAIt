@@ -1341,6 +1341,26 @@ export const mcpTools = pgTable(
 );
 
 /**
+ * ADR-0230 (review #798, the pending `sap_business_read_tools` migration) — THE ADMIN-CONFIRMED READ ALLOW-LIST of an
+ * SAP business server. On a marked server every tool is a write (sap-tool-kind.ts) unless an admin confirmed it here,
+ * behind a settings_relax step-up. One row per confirmed tool; the server is the tool's (joined, never copied). Marking
+ * a server clears its rows, so a fresh mark starts with every tool a write.
+ */
+export const sapBusinessReadTools = pgTable("sap_business_read_tools", {
+  toolId: uuid("tool_id")
+    .primaryKey()
+    .references(() => mcpTools.id, { onDelete: "cascade" }),
+  /** POINT-IN-TIME SNAPSHOT (deliberate ADR-0200 exception): sha256 of the canonical {description, inputSchema} the
+   * admin confirmed. A manifest sync that serves another definition drops the row, so the tool is a write again. */
+  definitionDigest: text("definition_digest").notNull(),
+  confirmedByUserId: uuid("confirmed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check("sap_business_read_tools_digest_check", sql`${t.definitionDigest} ~ '^[0-9a-f]{64}$'`),
+  index("sap_business_read_tools_confirmed_by_idx").on(t.confirmedByUserId),
+]);
+
+/**
  * ADR-0246 (the pending `mcp_definition_pins` migration) — MCP DEFINITION PINNING (rug-pull detection). One row per tool, prompt, resource or
  * resource template a server has served since its admission baseline, keyed by (server, kind, name). A tool's
  * name is its name; a resource's is its URI; a template's is its URI template.
@@ -12159,12 +12179,15 @@ export type GrantCertificationItemRow = typeof grantCertificationItems.$inferSel
 // ADR-0091 (migration 0093) — toxic-combination segregation of duties (L23)
 // ---------------------------------------------------------------------------
 
-/** the capability kinds an SoD rule side may name — the four grantable
- * gateway object families. A side is either CONCRETE (one id, plus tool name
- * for mcp_tool; plus an optional mode qualifier for connector) or — since the
+/** the capability kinds an SoD rule side may name — the grantable gateway
+ * object families. A side is either CONCRETE (one id, plus tool name for
+ * mcp_tool; plus an optional mode qualifier for connector) or — since the
  * ADR-0091 amendment (migration 0097) — a PATTERN over one of the enumerable
- * dimensions in SOD_PATTERN_DIMENSIONS below. */
-export const SOD_CAPABILITY_KINDS = ["agent", "connector", "mcp_tool", "mcp_server"] as const;
+ * dimensions in SOD_PATTERN_DIMENSIONS below. `a2a_agent` (ADR-0219 amendment
+ * of 2026-11-29, migration `pending/sod_a2a_agent_selector`) names a remote
+ * agent (`a2a_agents.id`); it is concrete only, and any grant on the agent
+ * (whole agent or one skill) holds it. */
+export const SOD_CAPABILITY_KINDS = ["agent", "connector", "mcp_tool", "mcp_server", "a2a_agent"] as const;
 export type SodCapabilityKind = (typeof SOD_CAPABILITY_KINDS)[number];
 
 /** ADR-0091 amendment (migration 0097) — the CLOSED pattern vocabulary. A

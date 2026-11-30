@@ -483,7 +483,7 @@ export default function CostConsolidationPage() {
     const res = await act.run<RosterResult>(
       () => api.post<RosterResult>("/v1/cost-imports/roster", body),
       mode === "dry_run"
-        ? "Roster dry run complete — nothing was written."
+        ? "Roster preview complete — no aliases or cost centres changed; the preview is in the audit log."
         : "Roster applied through the existing alias and cost-centre write paths.",
     );
     if (res) setRosterResult(res);
@@ -536,7 +536,7 @@ export default function CostConsolidationPage() {
     const res = await act.run<ImportResult>(
       () => api.post<ImportResult>("/v1/cost-imports", body),
       mode === "dry_run"
-        ? "Dry run complete — nothing was written."
+        ? "Preview complete — no cost lines applied; the plan is recorded."
         : "Import applied. These figures are IMPORTED, not metered.",
     );
     if (res) setResult(res);
@@ -754,7 +754,7 @@ export default function CostConsolidationPage() {
                           onClick={() => void submitImport("dry_run")}
                           data-testid="ci-dry-run"
                         >
-                          Dry run (writes nothing)
+                          Preview (applies no cost lines)
                         </Button>
                         <Button
                           variant="primary"
@@ -777,7 +777,7 @@ export default function CostConsolidationPage() {
                 {/* --- the dry-run / apply result ---------------------------------- */}
                 {result && (
                   <Card
-                    title={result.mode === "dry_run" ? "Dry run — nothing was written" : "Applied"}
+                    title={result.mode === "dry_run" ? "Preview — no cost lines applied; the plan is recorded" : "Applied"}
                     actions={
                       <Button size="sm" variant="ghost" onClick={() => setResult(null)}>
                         Close
@@ -1178,7 +1178,7 @@ export default function CostConsolidationPage() {
                         onClick={() => void submitRoster("dry_run")}
                         data-testid="ro-dry-run"
                       >
-                        Dry run (writes nothing)
+                        Preview (changes no aliases)
                       </Button>
                       <Button
                         variant="primary"

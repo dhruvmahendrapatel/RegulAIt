@@ -790,7 +790,7 @@ describe("stored tool definitions (ADR-0311: outputSchema on stdio stored manife
       description: "the stored description",
       inputSchema: { type: "object", properties: { amount: { type: "number" } } },
       outputSchema: { type: "object" },
-      // an SAP business server stores every tool as a write, whatever the served hint said
+      // the stored kind wins over the served hint (an SAP business server stores an unconfirmed tool as a write)
       annotations: { readOnlyHint: false, destructiveHint: false },
     });
   });

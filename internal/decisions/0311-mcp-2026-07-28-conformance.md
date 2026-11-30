@@ -195,8 +195,9 @@ It found the following:
      field like `annotations`; a later change to any served field is held by ADR-0246 definition pinning, and every
      sync re-scans the whole definition.
    - The stored manifest serves that definition whole, but the row's columns win where governance reads them: the
-     name, the description and the input schema are the row's, and `readOnlyHint` is the stored kind (which an SAP
-     business server forces to `write`), so the kernel and `toolKind` still read the same value.
+     name, the description and the input schema are the row's, and `readOnlyHint` is the stored kind (on an SAP
+     business server, `write` unless an admin confirmed the read), so the kernel and `toolKind` still read the same
+     value.
    - A row synced before the column existed has no definition and serves its columns, as before, until the next sync
      of that server rewrites it. No backfill: the product is not live, and the next listing fills it.
 

@@ -517,7 +517,7 @@ import { registerMcpToolSyncRoutes } from "./mcp-tool-sync.js";
 import { registerMcpDefinitionPinRoutes } from "./mcp-definition-pins.js";
 import { registerAgentRiskProofRoutes } from "./agent-risk-proof-routes.js";
 import { registerMcpHighRiskRoutes } from "./mcp-high-risk.js";
-import { registerMcpSapBusinessRoutes } from "./mcp-sap-business.js";
+import { registerMcpSapBusinessRoutes, sapBusinessHint } from "./mcp-sap-business.js";
 import { sapStoredToolKind, serverSystemClass } from "./sap-tool-kind.js";
 // ADR-0101 — federated MCP registries. Admin-only through the default gate;
 // a sync writes only the catalogue and an import is an explicit operator act.
@@ -531,6 +531,8 @@ import {
 import { registerConversationRoutes } from "./conversations.js";
 import {
   applyProjectApprovalDecision,
+  lockReclassificationForDecisionTx,
+  RECLASSIFICATION_STAGE,
   reapplyReclassificationToInFlight,
   registerProjectRoutes,
   requiredTemplateIdsFor,
@@ -2405,7 +2407,9 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
       }
       return created;
     });
-    return reply.status(201).send(mcpServerView(row));
+    // ADR-0230 (security review #798): a server whose name or URL looks like SAP is told it is not marked SAP business
+    const sapHint = sapBusinessHint({ name: row.name, url: row.url, systemClass: row.systemClass ?? null });
+    return reply.status(201).send({ ...mcpServerView(row), ...(sapHint ? { sapBusinessHint: sapHint } : {}) });
   });
 
   /** ADR-0043: update an MCP server's destination / private-range posture.
@@ -5499,6 +5503,12 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
       // ADR-0187 decision 100 (PR #205 review round 15): an engine run's approval is decided under the
       // lock order every engine path keeps — the run row first, then the approval — so a cancel (or a
       // switch-off) holding the run cannot deadlock with this decision
+      // CXR-CMP-001: a reclassification is decided under the project lock taken BEFORE the approval row (the
+      // order every classification writer keeps), and only while it is the project's one live proposal
+      if (row.objectType === "project" && row.stageId === RECLASSIFICATION_STAGE) {
+        const unbound = await lockReclassificationForDecisionTx(tx as unknown as Db, row);
+        if (unbound) return { updated: null, postCommit: [], aiBomSignoffs: [], refusal: unbound };
+      }
       if (row.objectType === "engine_run") await lockEngineRunOfApprovalTx(tx as unknown as Parameters<typeof lockEngineRunOfApprovalTx>[0], row.id);
       const [updated] = await tx
         .update(approvals)

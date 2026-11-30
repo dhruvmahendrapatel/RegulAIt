@@ -958,6 +958,8 @@ export const ROUTE_STABILITY: Readonly<Record<string, Stability>> = {
   "GET /v1/servers/:serverId/system-class": "internal",
   "POST /v1/servers/:serverId/system-class": "internal",
   "DELETE /v1/servers/:serverId/system-class": "internal",
+  "PUT /v1/servers/:serverId/system-class/read-tools/:toolName": "internal",
+  "DELETE /v1/servers/:serverId/system-class/read-tools/:toolName": "internal",
   // ADR-0175 A6/A5 — the builder-skill review queue and the release-age
   // cooldown's admin surface (operator console, admin-only)
   "GET /v1/admission/skills": "internal",
@@ -2727,6 +2729,8 @@ export const ROUTE_TAGS: Readonly<Record<string, string>> = {
   "GET /v1/servers/:serverId/system-class": "servers",
   "POST /v1/servers/:serverId/system-class": "servers",
   "DELETE /v1/servers/:serverId/system-class": "servers",
+  "PUT /v1/servers/:serverId/system-class/read-tools/:toolName": "servers",
+  "DELETE /v1/servers/:serverId/system-class/read-tools/:toolName": "servers",
   "GET /v1/admission/skills": "builder",
   "GET /v1/admission/skills/export.xlsx": "builder",
   "POST /v1/admission/skills/:id/admit": "builder",
