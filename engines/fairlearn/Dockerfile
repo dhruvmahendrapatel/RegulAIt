@@ -29,7 +29,7 @@
 # linux/amd64 ONLY: the hashes in requirements.txt are the cp312 manylinux x86_64 wheels.
 
 # ---- stage 1: the Python closure ----------------------------------------------------------------
-FROM --platform=linux/amd64 node:22-trixie-slim@sha256:68c76cfad89921b927eae28ba21407475e29d0ce450afcdbe70c1532db042b64 AS node
+FROM --platform=linux/amd64 node:22-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6 AS node
 FROM --platform=linux/amd64 python:3.12-slim-trixie@sha256:4840d514c583a4d3d8cad3940e68dee6f0f6f3635c12fcd0a3d74c21a5b93a54 AS closure
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /build
@@ -52,7 +52,7 @@ RUN --network=none cd "$(mktemp -d)" \
  && /opt/fairlearn/venv/bin/python -I -B -c "import json, sys; got = json.load(open('out.json')); want = {'fairlearn': '0.15.0', 'attributes': {'g': {'demographic_parity_difference': 0.5, 'disparate_impact_ratio': 0.0, 'equal_opportunity_difference': 1.0, 'equalized_odds_difference': 1.0}}}; sys.exit(0 if got == want else f'offline proof: got {got}')"
 
 # ---- stage 2: the runner and worker shim --------------------------------------------------------
-FROM --platform=linux/amd64 node:22-trixie-slim@sha256:68c76cfad89921b927eae28ba21407475e29d0ce450afcdbe70c1532db042b64 AS shim
+FROM --platform=linux/amd64 node:22-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6 AS shim
 RUN corepack enable
 WORKDIR /src
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json tsconfig.base.json ./
