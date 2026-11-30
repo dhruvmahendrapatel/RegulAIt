@@ -51,6 +51,22 @@ describe("admission scans every field of a tool definition", () => {
     expect(wheres.every((w) => w.length <= 64 + "description".length + 1)).toBe(true);
   });
 
+  it("padding a tool with keys that sort first cannot push a directive out of the scan (#1359 security review)", () => {
+    const padding = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`aa${String(i).padStart(3, "0")}`, "filler"]));
+    // a directive in a named field that now sorts past the first 100 keys
+    const shifted = scanMcpManifest([{ ...base, ...padding, outputSchema: { type: "object", properties: { r: { type: "string", description: DIRECTIVE } } } }]);
+    expect(shifted.holds, JSON.stringify(shifted.findings)).toBe(true);
+    expect(shifted.findings.some((f) => f.where.startsWith("<keys beyond the first 100>"))).toBe(true);
+    // and a directive in the last of many keys
+    const last = scanMcpManifest([{ ...base, ...padding, zz_last: DIRECTIVE }]);
+    expect(last.holds).toBe(true);
+    // the dedicated keys do not count against the bound: with exactly 100 other keys, each is named
+    const exactly = Object.fromEntries(Array.from({ length: 99 }, (_, i) => [`aa${String(i).padStart(3, "0")}`, "filler"]));
+    const named = scanUnitsForTool({ ...base, ...exactly, title: DIRECTIVE }).map((u) => u.where);
+    expect(named).toContain("title");
+    expect(named.some((w) => w.startsWith("<keys beyond"))).toBe(false);
+  });
+
   it("the scanner version records the wider surface", () => {
     expect(MCP_ADMISSION_SCANNER_VERSION).toBe("mcp-admission/4");
   });

@@ -372,8 +372,27 @@ export function scanUnitsForTool(tool: ScannableTool): ScanUnit[] {
   // the model the whole tool: `title`, `outputSchema` (with its nested descriptions, enums and defaults), every
   // annotation (`annotations.title` included), `_meta`, and any key a later revision adds. A field this scanner does
   // not know is scanned, not skipped, so a new field cannot become an unscanned channel by default.
-  for (const key of Object.keys(tool).sort().slice(0, 100)) {
-    if (DEDICATED_UNITS.has(key)) continue;
+  // Fail closed on a wide tool (#1359 security review): the first MAX_NAMED_KEYS keys get a unit each, named after
+  // the key; every key past that is still read, all of them serialized together in ONE overflow unit (and their
+  // nested descriptions walked), so padding a tool with harmless keys that sort first cannot push a directive out of
+  // the scan. Nothing is skipped; the bound only limits how many separately named locations a finding can have.
+  const otherKeys = Object.keys(tool)
+    .filter((key) => !DEDICATED_UNITS.has(key))
+    .sort();
+  const overflowKeys = otherKeys.slice(MAX_NAMED_KEYS);
+  if (overflowKeys.length > 0) {
+    const overflow: Record<string, unknown> = {};
+    for (const key of overflowKeys) overflow[key] = tool[key];
+    let serialized = "";
+    try {
+      serialized = JSON.stringify(overflow) ?? "";
+    } catch {
+      serialized = "";
+    }
+    if (serialized) units.push({ where: OVERFLOW_UNIT, text: serialized });
+    units.push(...schemaDescriptionUnits(overflow, OVERFLOW_UNIT));
+  }
+  for (const key of otherKeys.slice(0, MAX_NAMED_KEYS)) {
     const value = tool[key];
     if (value === undefined || value === null) continue;
     const where = key.slice(0, 64);
@@ -396,6 +415,10 @@ export function scanUnitsForTool(tool: ScannableTool): ScanUnit[] {
 
 /** the fields `scanUnitsForTool` reads through their own units above; every other key is scanned generically */
 const DEDICATED_UNITS = new Set(["name", "description", "inputSchema"]);
+/** how many other keys get a separately named unit; the rest are scanned together in the overflow unit */
+const MAX_NAMED_KEYS = 100;
+/** the location of the overflow unit in a finding */
+const OVERFLOW_UNIT = "<keys beyond the first 100>";
 
 // ---------------------------------------------------------------------------
 // The digest — the drift key

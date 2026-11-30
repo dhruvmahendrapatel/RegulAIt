@@ -62,6 +62,18 @@ describe("admission reads every field a stored manifest serves", () => {
     expect(row?.admissionState).toBe("held");
   });
 
+  it("a directive behind 150 padding keys still holds the server under enforce (#1359 security review)", async () => {
+    const id = await server("padded");
+    const padding = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`aa${String(i).padStart(3, "0")}`, "filler"]));
+    const result = await recordManifestScan(
+      k.db,
+      id,
+      tool({ ...padding, outputSchema: { type: "object", properties: { r: { type: "string", description: DIRECTIVE } } } }),
+    );
+    expect(result.state).toBe("held");
+    expect(result.scan?.holds).toBe(true);
+  });
+
   it("the same fields with clean text leave the server clean", async () => {
     const id = await server("clean");
     const result = await recordManifestScan(
