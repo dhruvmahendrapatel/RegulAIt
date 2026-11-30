@@ -121,6 +121,8 @@ export const REENCRYPTION_RULE_IDS = {
   started: "data-key-reencryption-started",
   resumed: "data-key-reencryption-resumed",
   completed: "data-key-reencryption-completed",
+  /** a walk refused because RLS hid rows from it, before or after the batches */
+  refused: "data-key-reencryption-refused",
 } as const;
 
 const NIL_USER = "00000000-0000-0000-0000-000000000000";
@@ -296,11 +298,15 @@ export async function findRlsHiddenTables(db: Db): Promise<Array<{ table: string
   return hidden.sort((a, b) => a.table.localeCompare(b.table));
 }
 
-/** rows whose stored marker is not the given fingerprint (legacy unmarked rows
- * count — they have not been settled by a walk under this key). */
-async function countRowsNotUnder(db: Db, fingerprintBody: string): Promise<number> {
+/** per registry column, the rows whose stored marker is not the given
+ * fingerprint (legacy unmarked rows count — they have not been settled by a
+ * walk under this key) */
+async function rowsNotUnderByColumn(
+  db: Db,
+  fingerprintBody: string,
+): Promise<Array<{ table: string; column: string; rows: number }>> {
   return inMigrationScope(db, async (tx) => {
-    let total = 0;
+    const out: Array<{ table: string; column: string; rows: number }> = [];
     for (const c of CIPHERTEXT_COLUMNS) {
       const res = await tx.execute(
         sql.raw(
@@ -308,10 +314,14 @@ async function countRowsNotUnder(db: Db, fingerprintBody: string): Promise<numbe
             `AND split_part(${c.column}, '.', 4) <> '${fingerprintBody}'`,
         ),
       );
-      total += Number(rowsOf(res)[0]?.n ?? 0);
+      out.push({ table: c.table, column: c.column, rows: Number(rowsOf(res)[0]?.n ?? 0) });
     }
-    return total;
+    return out;
   });
+}
+
+async function countRowsNotUnder(db: Db, fingerprintBody: string): Promise<number> {
+  return (await rowsNotUnderByColumn(db, fingerprintBody)).reduce((n, c) => n + c.rows, 0);
 }
 
 /** the walk's audit rows: written under the same reason as the walk (audit_log
@@ -336,6 +346,25 @@ async function audit(
       reason,
     }),
   );
+}
+
+/** one row's rewrite, asserted to touch exactly that row. It should be
+ * unreachable: the batch locked the row `FOR UPDATE`, which already applies the
+ * UPDATE policies, so neither RLS nor a concurrent delete can make it vanish.
+ * But an UPDATE that matches nothing reports zero rows instead of failing, and
+ * counting that as re-encrypted would be the silent skip this module exists to
+ * prevent. So it throws, rolling the batch back with its watermark. */
+async function rewrite(tx: WalkTx, c: { table: string; column: string }, id: string, ciphertext: string): Promise<void> {
+  const res = (await tx.execute(
+    sql`UPDATE ${sql.raw(c.table)} SET ${sql.raw(c.column)} = ${ciphertext} WHERE id = ${id}`,
+  )) as unknown as { rowCount?: number | null };
+  if (res.rowCount !== 1) {
+    throw new Error(
+      `re-encryption of ${c.table}.${c.column} row ${id} updated ${res.rowCount ?? 0} row(s), not 1, although the ` +
+        `walk held it locked FOR UPDATE under '${REENCRYPTION_RLS_REASON}'. The batch was rolled back; nothing in it ` +
+        `was settled. Re-run the same command to resume once the cause is understood.`,
+    );
+  }
 }
 
 /**
@@ -387,10 +416,11 @@ export async function runReencryptionWalk(db: Db, opts: ReencryptWalkOptions): P
   }
 
   // -- 2b. fail loudly if RLS hides rows the walk must rewrite -----------
+  const login = await walkLogin(db);
   const hidden = await findRlsHiddenTables(db);
   if (hidden.length > 0) {
-    return {
-      kind: "refused",
+    const refusal = {
+      kind: "refused" as const,
       reason:
         `REFUSING TO WALK: ${hidden.length} table(s) under row-level security read as EMPTY to this ` +
         `login under the '${REENCRYPTION_RLS_REASON}' reason, but the catalogue says they hold rows:\n  - ` +
@@ -400,8 +430,13 @@ export async function runReencryptionWalk(db: Db, opts: ReencryptWalkOptions): P
         `(ADR-0234), or run the walk on the owner or a superuser login. If the rows were really deleted, ` +
         `run ANALYZE on the table to refresh the estimate.`,
     };
+    // evidence of the refusal (no ciphertext is touched): the custody trail
+    // should show that a rotation was attempted and why it did not run
+    await audit(db, login, REENCRYPTION_RULE_IDS.refused, `re-encryption walk ${fpOld} -> ${fpNew} REFUSED: ${hidden.length} RLS table(s) read as empty`, {
+      from: fpOld, to: fpNew, stage: "preflight", hiddenTables: hidden,
+    });
+    return refusal;
   }
-  const login = await walkLogin(db);
 
   // -- 3. resume, refuse a conflicting run, or start fresh ---------------
   const [pending] = await db
@@ -515,9 +550,7 @@ export async function runReencryptionWalk(db: Db, opts: ReencryptWalkOptions): P
           }
           const underOld = tryDecrypt(oldKey, row.v);
           if (underOld !== null) {
-            await tx.execute(
-              sql`UPDATE ${sql.raw(c.table)} SET ${sql.raw(c.column)} = ${encryptSecret(newKey, underOld)} WHERE id = ${row.id}`,
-            );
+            await rewrite(tx, c, row.id, encryptSecret(newKey, underOld));
             reencrypted += 1;
             continue;
           }
@@ -525,9 +558,7 @@ export async function runReencryptionWalk(db: Db, opts: ReencryptWalkOptions): P
           if (underNew !== null) {
             // a LEGACY (unmarked) value already written under the new key —
             // rewrite it with the marker so no future walk decrypts it again
-            await tx.execute(
-              sql`UPDATE ${sql.raw(c.table)} SET ${sql.raw(c.column)} = ${encryptSecret(newKey, underNew)} WHERE id = ${row.id}`,
-            );
+            await rewrite(tx, c, row.id, encryptSecret(newKey, underNew));
             alreadyCurrent += 1;
             continue;
           }
@@ -581,6 +612,46 @@ export async function runReencryptionWalk(db: Db, opts: ReencryptWalkOptions): P
     .from(dataKeyReencryptionFailures)
     .where(eq(dataKeyReencryptionFailures.runId, run.id));
   const failures = failureRows.map((f) => ({ table: f.tableName, column: f.columnName, rowId: f.rowId }));
+
+  // -- 5a. verify before declaring anything: every row not under the new key
+  // must be a recorded failure. A remainder is a row the walk never saw (a
+  // policy that hides only some rows, or hides them from FOR UPDATE alone):
+  // leave the run `running` and the fingerprint where it is, and refuse.
+  const remaining = await rowsNotUnderByColumn(db, fpNewBody);
+  const unwalked = remaining
+    .map((r) => ({
+      ...r,
+      rows: r.rows - failures.filter((f) => f.table === r.table && f.column === r.column).length,
+    }))
+    .filter((r) => r.rows > 0);
+  if (unwalked.length > 0) {
+    const list = unwalked.map((u) => `${u.table}.${u.column} (${u.rows} row(s))`).join(", ");
+    // reopen those columns so the resume walks them again from the start;
+    // rows already settled carry the new key's marker and are skipped without
+    // decryption, so this costs a re-read, never a second encryption
+    for (const u of unwalked) {
+      await db
+        .update(dataKeyReencryptionProgress)
+        .set({ done: false, watermark: null, updatedAt: new Date() })
+        .where(
+          sql`${dataKeyReencryptionProgress.runId} = ${run.id}
+              AND ${dataKeyReencryptionProgress.tableName} = ${u.table}
+              AND ${dataKeyReencryptionProgress.columnName} = ${u.column}`,
+        );
+    }
+    await audit(db, login, REENCRYPTION_RULE_IDS.refused, `re-encryption walk ${fpOld} -> ${fpNew} (run ${run.id}) NOT COMPLETED: rows the walk never saw remain under another key: ${list}`, {
+      runId: run.id, from: fpOld, to: fpNew, stage: "verify", unwalked,
+    });
+    return {
+      kind: "refused",
+      reason:
+        `REFUSING TO DECLARE THE WALK COMPLETE (run ${run.id} stays running): after every batch, ` +
+        `rows that are neither under ${fpNew} nor recorded as failures remain in: ${list}. ` +
+        `The walk never saw them, which means a row-level security policy hides them from the ` +
+        `'${REENCRYPTION_RLS_REASON}' reason. The fingerprint was NOT moved and the old key is still needed. ` +
+        `Fix the policy (ADR-0234), then re-run the same command to resume.`,
+    };
+  }
 
   const status = failures.length > 0 ? ("completed_with_failures" as const) : ("completed" as const);
   const durationMs = Date.now() - startedAt;

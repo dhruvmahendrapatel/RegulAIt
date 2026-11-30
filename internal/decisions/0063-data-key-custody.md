@@ -443,17 +443,36 @@ those secrets under the old key (PENDING §0, "ADR-0234 PM batch follow-ups", fr
    `detail.rlsReason = "migration"` and `detail.login = { role, superuser, bypassRls }`, so the evidence shows how
    the walk could see the rows it claims to have walked. They hold fingerprints only, never key material.
 
+4. **It verifies before it declares (review R8 [1], S5 [1] and [2] on #1344).** After the last batch, still under
+   the reason, the walk counts every row not under the new key's marker, per column. Any such row that is not a
+   recorded failure is a row the walk never saw, for example one an UPDATE policy hid from `FOR UPDATE` while a plain
+   read still saw it. Then the walk does **not** mark the run complete and does **not** move the fingerprint. It
+   reopens those columns' progress rows, writes a `data-key-reencryption-refused` audit row (`stage: "verify"`), and
+   refuses with exit 1. Once the policy is fixed, the same command resumes the same run. The preflight refusal also
+   writes a refused row (`stage: "preflight"`, the hidden tables). Each row rewrite asserts it updated exactly one
+   row. That should be unreachable, because the row is already locked `FOR UPDATE` under the same policies, so a
+   zero count throws and rolls the batch back instead of counting as re-encrypted.
+5. **Partial hiding is prevented structurally, not at run time.** A policy that hid *some* rows from a plain
+   `SELECT` under `migration` would hide them from every count the walk can make. So a catalogue test pins the
+   policies themselves. Every RLS-protected registry table must have a permissive policy that names `migration` for
+   reads and for writes (`USING` and `WITH CHECK`), and must have no RESTRICTIVE policy. An RLS migration that breaks
+   this fails CI before it can reach a key rotation. The check is a text match on the policy expression, so it shows
+   that `migration` is named, not that it is the only condition.
+
 **Honest limits.** The estimate is a statistic, not a count. It lags a commit by about a second, and a statistics
 reset leaves a table with no entry until it is next written to, which falls back to `reltuples` (−1, read as zero,
 on a never-analysed table). So the empty check backs up the reason; it does not replace it. The reason is the
 control, and the check catches a policy that does not honour it. The superuser and BYPASSRLS logins skip the check
 because RLS cannot hide anything from them.
 
-**Proved by** four tests in `data-key-reencrypt.test.ts` that run as a `NOSUPERUSER NOBYPASSRLS` login on the file's
-own scratch database: without a reason that login sees none of the PM rows; the walk re-encrypts them anyway (both
-directions) and records the reason and login; a `RESTRICTIVE USING (false)` policy on `pm_connections` makes it refuse
-with no run and byte-identical ciphertext; and a really empty table does not refuse. Non-vacuity: removing the
-`set_config` reddens the re-encryption test, and disabling the refusal reddens the fail-loud test.
+**Proved by** six tests in `data-key-reencrypt.test.ts` (18 in the file). Five run as a `NOSUPERUSER NOBYPASSRLS` login on the file's own scratch database: without a reason that login sees none of
+the PM rows; the walk re-encrypts them anyway (both directions) and records the reason and login; a
+`RESTRICTIVE USING (false)` policy on `pm_connections` makes it refuse, with no run, byte-identical ciphertext and a
+preflight refused row; a `RESTRICTIVE FOR UPDATE USING (false)` policy makes it refuse at verification, with the run
+still `running`, the fingerprint unmoved and the rows under the old key, and the same command then resumes and
+completes once the policy is dropped; and a really empty table does not refuse. The sixth is the policy catalogue
+test. Non-vacuity: removing the `set_config` reddens the re-encryption test, disabling the preflight refusal reddens
+the fail-loud test, and disabling the verification refusal reddens the verification test.
 
 **Where it lives**: `apps/gateway/src/data-key-reencrypt.ts` (`inMigrationScope`, `findRlsHiddenTables`,
 `REENCRYPTION_RLS_REASON`); `apps/gateway/src/reencrypt.ts` (exit code 1 documented); `packages/db/src/rls.ts` (the

@@ -15,7 +15,9 @@
  *   1  refused — missing/malformed keys, registry drift, conflicting pending run,
  *      or a table under row-level security that reads as EMPTY to this login under
  *      the walk's `migration` reason while the catalogue says it holds rows
- *      (ADR-0234 PM follow-ups): the walk would otherwise skip it and still succeed
+ *      (ADR-0234 PM follow-ups): the walk would otherwise skip it and still succeed;
+ *      or, after the batches, rows that are neither under the new key nor recorded
+ *      failures (the run stays `running`; fix the policy, then re-run to resume)
  *   2  completed_with_failures — every reachable row is under the new key, but
  *      some rows decrypted under NEITHER key; they are enumerated in the run's
  *      failure record and in the output below. Nonzero on purpose: a script
