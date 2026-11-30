@@ -11,7 +11,10 @@
  *    same reader as the issuer's key file (`readSigningKeyFile`). With one key it signs. With more,
  *    `REGULAIT_DEVICE_POLICY_ACTIVE_KEY_ID` names the signer; a missing or unknown id is `invalid` (never a guess).
  *  - install-generated: neither is set and `REGULAIT_INSTALL_SECRETS_DIR` is: `<dir>/device-policy-signing-key.pem`,
- *    created on first enable by the shared install-key generator and read by its strict reader.
+ *    created on the first enable of a feature that signs with it (browser governance, ADR-0334; endpoint add-on removal,
+ *    ADR-0331 addendum slice 4) by the shared install-key generator (Ed25519 from node:crypto, written 0600 in a 0700
+ *    directory, create-exclusive, never overwritten) and read by its strict reader. The key stays on the gateway's
+ *    disk: no route returns it and nothing logs it; only its public key and key id are published.
  *  - no key: `missing`, and no policy is issued (every device stays closed).
  *
  * ROTATION (no window in which devices refuse every policy): add the next key to the file; every key in the file is
@@ -49,12 +52,37 @@ export interface DevicePolicySigner {
 
 export type DevicePolicySignerState = { state: "ok"; signer: DevicePolicySigner } | { state: "missing" | "invalid" };
 
+/**
+ * What turning on a feature that needs the key may do, decided BEFORE its step-up is spent (ADR-0331 addendum, slice
+ * 4): `ready` (a key exists), `can_create` (the install secrets directory is set and holds no key yet) or `unavailable`
+ * (nothing is configured, or what is configured is unusable). Read-only: it never creates or changes a file.
+ */
+export type DevicePolicySignerPreflight = { state: "ready"; signer: DevicePolicySigner } | { state: "can_create" } | { state: "unavailable" };
+
+export async function devicePolicySignerPreflight(env: NodeJS.ProcessEnv = process.env): Promise<DevicePolicySignerPreflight> {
+  const key = await resolveDevicePolicySigner(env);
+  if (key.state === "ok") return { state: "ready", signer: key.signer };
+  // `missing` with an install secrets directory means no operator key is configured and the install key is not made yet
+  return key.state === "missing" && env[INSTALL_SECRETS_DIR_ENV]?.trim() ? { state: "can_create" } : { state: "unavailable" };
+}
+
+/**
+ * The signer, creating the install-generated key when nothing else is configured, and whether THIS call created it
+ * (for the caller's audit row). The private key never leaves the returned KeyObject: nothing here logs or returns it
+ * as text. A configured key is reused, never replaced.
+ */
+export async function ensureDevicePolicySigner(env: NodeJS.ProcessEnv = process.env): Promise<{ state: "ok"; signer: DevicePolicySigner; created: boolean } | { state: "missing" | "invalid" }> {
+  let created = false;
+  const key = await resolveDevicePolicySigner(env, { create: true, onCreate: () => (created = true) });
+  return key.state === "ok" ? { ...key, created } : key;
+}
+
 export function devicePolicyKeyId(x: string): string {
   return `device-policy-${createHash("sha256").update(Buffer.from(x, "base64url")).digest("hex").slice(0, 24)}`;
 }
 
 /** the signer, or why there is none. `create` makes the install-generated key when nothing else is configured. */
-export async function resolveDevicePolicySigner(env: NodeJS.ProcessEnv = process.env, opts: { create?: boolean } = {}): Promise<DevicePolicySignerState> {
+export async function resolveDevicePolicySigner(env: NodeJS.ProcessEnv = process.env, opts: { create?: boolean; onCreate?: () => void } = {}): Promise<DevicePolicySignerState> {
   const file = env[DEVICE_POLICY_KEY_FILE_ENV]?.trim();
   const activeId = env[DEVICE_POLICY_ACTIVE_KEY_ENV]?.trim();
   if (file) {
@@ -82,7 +110,11 @@ export async function resolveDevicePolicySigner(env: NodeJS.ProcessEnv = process
   if (!dir) return { state: "missing" };
   const keyFile = path.join(path.resolve(dir), INSTALL_DEVICE_POLICY_KEY_FILE);
   try {
-    if (opts.create && ensureInstallKeyFile(keyFile, DEVICE_POLICY_TMP_RE).outcome === "failed") return { state: "invalid" };
+    if (opts.create) {
+      const made = ensureInstallKeyFile(keyFile, DEVICE_POLICY_TMP_RE);
+      if (made.outcome === "failed") return { state: "invalid" };
+      if (made.outcome === "created") opts.onCreate?.();
+    }
     const loaded = loadInstallKeyFile(keyFile);
     if (!loaded) return { state: "missing" };
     const pub = { keyId: devicePolicyKeyId(loaded.jwk.x), x: loaded.jwk.x };

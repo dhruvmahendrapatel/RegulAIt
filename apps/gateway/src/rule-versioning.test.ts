@@ -23,6 +23,7 @@ import {
   rateLimits,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { randomUUID } from "node:crypto";
 import { canaryBucket } from "@regulait/shared";
@@ -269,7 +270,7 @@ describe("ADR-0073 — the shadow canary cannot touch the served decision", () =
     const res = await decide();
     expect(res.statusCode).toBe(200);
     baseline = res.json();
-    expect(baseline.effect).toBe("allow");
+    expect(baseline.effect).toBe(AUDIT_EFFECT.allow);
     // no versions yet: the rule resolves to its own table row, which is
     // byte-identical pre-ADR-0073 behaviour
     expect((await db.select().from(configVersions).where(eq(configVersions.artifactId, ruleId))).length).toBe(0);
@@ -383,7 +384,7 @@ describe("ADR-0073 — promotion changes evaluation and rollback restores it", (
     // this is the assertion that proves the kernel READS the version: nothing
     // about the `approval_rules` row's identity changed, only which version is
     // active
-    expect(served.json().effect).toBe("require_approval");
+    expect(served.json().effect).toBe(AUDIT_EFFECT.requireApproval);
     expect(served.json().ruleId).toBe(ruleId);
   });
 
@@ -404,7 +405,7 @@ describe("ADR-0073 — promotion changes evaluation and rollback restores it", (
     expect(res.json().activeVersion).toBe(1);
 
     const served = await decide();
-    expect(served.json().effect).toBe("allow");
+    expect(served.json().effect).toBe(AUDIT_EFFECT.allow);
     // v2's row still exists with its body intact — nothing was rewritten
     const rows = await db
       .select()
@@ -425,7 +426,7 @@ describe("ADR-0073 — a candidate that THROWS cannot disturb the served decisio
     const res = await decide();
     expect(res.statusCode).toBe(200);
     reference = res.json();
-    expect(reference.effect).toBe("allow");
+    expect(reference.effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("a corrupt candidate body leaves the answer identical and records the FAILURE", async () => {
@@ -497,7 +498,7 @@ describe("ADR-0073 — default-deny survives version resolution", () => {
 
     const res = await decide();
     expect(res.statusCode).toBe(200);
-    expect(res.json().effect).toBe("deny");
+    expect(res.json().effect).toBe(AUDIT_EFFECT.deny);
     expect(res.json().ruleId).toBe("config-version-unresolvable");
     expect(res.json().reason).toMatch(/NONE is active/);
     expect(res.json().reason).toMatch(/refused rather than evaluated without it/);
@@ -507,7 +508,7 @@ describe("ADR-0073 — default-deny survives version resolution", () => {
       .update(configVersions)
       .set({ status: "active" })
       .where(and(eq(configVersions.artifactId, ruleId), eq(configVersions.version, 1)));
-    expect((await decide()).json().effect).toBe("allow");
+    expect((await decide()).json().effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("an unresolvable COMPLIANCE PROFILE refuses with a real 409 rather than dropping the framework", async () => {

@@ -19,6 +19,7 @@ import {
   orgSettings,
   ORG_SETTINGS_ID,
   rateLimits,
+  sapBusinessReadTools,
   users,
   workflowInstances,
   type Db,
@@ -26,7 +27,7 @@ import {
   type SQL,
   sql,
 } from "@regulait/db";
-import { sapStoredToolKind, serverSystemClass } from "./sap-tool-kind.js";
+import { sapEffectiveToolKind, serverSystemClass } from "./sap-tool-kind.js";
 import { evaluate, matchingApprovalRulesWith, withAgentResponse, type Decision, type GovernedActor, type ToolRef } from "@regulait/policy-kernel";
 // ADR-0239 slice 2: approval rules are matched on Cedar, here and in the kernel call below, so the gateway's reads of
 // the matched rules (consent scope, quorum) and the kernel's decision come from ONE engine and cannot disagree
@@ -295,7 +296,7 @@ export async function approvalRuleQuorumsMatchingNow(
   if (!storedKind) return null;
   // security review #798 (3bf47251): on an SAP business server every tool is a write, exactly as the proxy decides,
   // so a write-only rule's raised quorum still binds the execution re-check of a tool the upstream calls read-only
-  const kind = sapStoredToolKind(await serverSystemClass(db, call.serverId), storedKind);
+  const kind = await sapEffectiveToolKind(db, call.serverId, call.toolName, await serverSystemClass(db, call.serverId), storedKind);
   const { roleIds, teamIds } = await loadScopeMemberships(db, call.userId);
   const rows = await db
     .select()
@@ -452,8 +453,9 @@ async function liveRateLimitCount(
   // is a write, mcp-proxy.ts `toolKind`), and so does every tool of an SAP business server.
   if (l.writeOnly) {
     conditions.push(
-      // ADR-0230 (review #798): a tool on an SAP business server is a write whatever its row says, as at call time
-      sql`NOT EXISTS (SELECT 1 FROM ${mcpTools} JOIN ${mcpServers} ON ${mcpServers.id} = ${mcpTools.serverId} WHERE ${mcpTools.serverId} = ${auditLog.serverId} AND ${mcpTools.name} = ${auditLog.toolName} AND ${mcpTools.kind} = 'read' AND ${mcpServers.systemClass} IS DISTINCT FROM 'sap_business')`,
+      // ADR-0230 (review #798): a tool on an SAP business server is a write whatever its row says, as at call time,
+      // unless an admin confirmed it on the server's read allow-list
+      sql`NOT EXISTS (SELECT 1 FROM ${mcpTools} JOIN ${mcpServers} ON ${mcpServers.id} = ${mcpTools.serverId} WHERE ${mcpTools.serverId} = ${auditLog.serverId} AND ${mcpTools.name} = ${auditLog.toolName} AND ${mcpTools.kind} = 'read' AND (${mcpServers.systemClass} IS DISTINCT FROM 'sap_business' OR EXISTS (SELECT 1 FROM ${sapBusinessReadTools} WHERE ${sapBusinessReadTools.toolId} = ${mcpTools.id})))`,
     );
   }
   const [row] = await q

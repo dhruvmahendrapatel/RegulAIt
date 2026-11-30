@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, auditLog, compliancePackAttestations, compliancePacks, createDb, desc, eq, runMigrations, sql, type Db } from "@regulait/db";
+import { and, auditLog, compliancePackAttestations, compliancePacks, createDb, desc, eq, runMigrations, sql, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { DEPLOYER_ITEM_TRANSITIONS, EU_AI_ACT_DEPLOYER_FRAMEWORK } from "@regulait/shared";
 import { buildApp } from "./app.js";
 import { installLicenseFixture, removeLicenseFixture } from "./testing/license-fixture.js";
@@ -111,7 +111,7 @@ describe("attesting", () => {
       .where(and(eq(auditLog.ruleId, DEPLOYER_REGISTER_RULE_IDS.attestRefused), sql`${auditLog.detail} ->> 'controlRef' = ${OBSERVED}`))
       .orderBy(desc(auditLog.at))
       .limit(1);
-    expect(row?.effect).toBe("deny");
+    expect(row?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("needs an evidence reference and a review date in the future, at most a year ahead", async () => {

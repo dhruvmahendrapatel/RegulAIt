@@ -21,7 +21,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign as edSign, verify as edVerify } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
@@ -46,10 +46,12 @@ import {
   stepUpGrants,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { BATCH4_STRICT_DEFAULTS, DISCOVERY_STEP_UP_KEYS } from "@regulait/shared";
 import { buildApp } from "./app.js";
-import { devicePolicyKeyId, DEVICE_POLICY_KEY_FILE_ENV } from "./device-policy-signer.js";
+import { DEVICE_POLICY_ACTIVE_KEY_ENV, devicePolicyKeyId, DEVICE_POLICY_KEY_FILE_ENV, INSTALL_DEVICE_POLICY_KEY_FILE, resolveDevicePolicySigner } from "./device-policy-signer.js";
+import { INSTALL_SECRETS_DIR_ENV } from "./receipt-signing-key.js";
 import { createRemovalSchema, DIRECTIVE_SIGNATURE_DOMAIN, endpointAddonRemovalDecideStepUp, endpointRemediationStepUp, type DirectiveSigner } from "./endpoint-addon-removal.js";
 import type { StepUpCheckArgs } from "./step-up.js";
 import { endpointAgentKeys } from "./testing/endpoint-agent-client.js";
@@ -97,6 +99,26 @@ const AgentKey = endpointAgentKeys(() => app, DATA_KEY, ORIGIN);
 const settingsRow = async () => (await db.select().from(discoverySettings).where(eq(discoverySettings.id, 1)))[0]!;
 const setSwitch = (on: boolean) => db.update(discoverySettings).set({ endpointAddonRemovalEnabled: on }).where(eq(discoverySettings.id, 1));
 const removalStep: StepUpCheckArgs = { kind: "settings_relax", facts: { values: { [DISCOVERY_STEP_UP_KEYS.endpointAddonRemoval]: true } } };
+
+const KEY_ENVS = [INSTALL_SECRETS_DIR_ENV, DEVICE_POLICY_KEY_FILE_ENV, DEVICE_POLICY_ACTIVE_KEY_ENV] as const;
+/** run `fn` with exactly these device-policy key settings (the others unset), restoring the process env after */
+async function withKeyEnv<T>(set: Partial<Record<(typeof KEY_ENVS)[number], string>>, fn: () => Promise<T>): Promise<T> {
+  const prev = Object.fromEntries(KEY_ENVS.map((k) => [k, process.env[k]]));
+  for (const k of KEY_ENVS) {
+    if (set[k] === undefined) delete process.env[k];
+    else process.env[k] = set[k];
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const k of KEY_ENVS) {
+      if (prev[k] === undefined) delete process.env[k];
+      else process.env[k] = prev[k];
+    }
+  }
+}
+/** an empty 0700 install secrets directory, as the deployment makes it */
+const secretsDir = () => mkdtempSync(path.join(tmpdir(), "a331-secrets-"));
 
 /** a browser request as the admin: with `args`, carrying a grant made for exactly that action */
 async function asAdmin(args: StepUpCheckArgs | null, method: Method, url: string, payload?: unknown) {
@@ -258,7 +280,9 @@ afterAll(async () => {
 const base = (scope: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ identityKind: "package", identity: PKG, scope, approverUserId: approverId, reason: `a331 flagged ${RUN}`, ...extra });
 
 describe("ADR-0331: the org switch", () => {
-  it("is off by default; on needs the settings_relax step-up bound to it (audited); off is free", async () => {
+  it("is off by default; on needs the settings_relax step-up bound to it (audited); off is free", () =>
+    // a key can be made, so this test is about the step-up alone (slice 4's key cases are below)
+    withKeyEnv({ [INSTALL_SECRETS_DIR_ENV]: secretsDir() }, async () => {
     await setSwitch(false);
     expect((await inject(app, "GET", "/v1/discovery/settings", adminKey)).json().endpointAddonRemoval).toBe(false);
     const v0 = (await settingsRow()).version;
@@ -282,6 +306,97 @@ describe("ADR-0331: the org switch", () => {
     const off = await inject(app, "PUT", "/v1/discovery/settings", adminKey, { version: v0 + 1, endpointAddonRemoval: false });
     expect(off.statusCode, off.body).toBe(200);
     expect(off.json().endpointAddonRemoval).toBe(false);
+  }));
+});
+
+describe("ADR-0331 addendum (slice 4): the first enable makes sure a directive signing key exists", () => {
+  const turnOn = async () => {
+    await setSwitch(false);
+    const v = (await settingsRow()).version;
+    return asAdmin(removalStep, "PUT", "/v1/discovery/settings", { version: v, endpointAddonRemoval: true });
+  };
+  const auditRows = (ruleId: string) =>
+    db.select().from(auditLog).where(sql`${auditLog.objectType} = 'discovery_settings' AND ${auditLog.ruleId} = ${ruleId} AND ${auditLog.userId} = ${adminId}`).orderBy(sql`${auditLog.at} desc`);
+
+  it("with only an install secrets directory: creates the key (0600, server-side), audits its id, never its material, and reuses it", async () => {
+    const dir = secretsDir();
+    await withKeyEnv({ [INSTALL_SECRETS_DIR_ENV]: dir }, async () => {
+      const before = (await auditRows("device-policy-key-created")).length;
+      const on = await turnOn();
+      expect(on.res.statusCode, on.res.body).toBe(200);
+      expect(await grantSpent(db, on.grantId)).toBe(true);
+      const file = path.join(dir, INSTALL_DEVICE_POLICY_KEY_FILE);
+      if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
+      const key = await resolveDevicePolicySigner();
+      expect(key.state).toBe("ok");
+      const keyId = key.state === "ok" ? key.signer.active.keyId : "";
+      expect(keyId).toMatch(/^device-policy-[0-9a-f]{24}$/);
+
+      const created = await auditRows("device-policy-key-created");
+      expect(created.length).toBe(before + 1);
+      expect(created[0]!.detail).toMatchObject({ devicePolicyKey: { keyId, source: "install_generated", created: true } });
+      const [relaxed] = await auditRows("discovery-settings-relaxed");
+      expect(relaxed!.detail).toMatchObject({ devicePolicyKey: { keyId, source: "install_generated", created: true } });
+      // NEGATIVE CONTROL: the private key appears in no response and no audit row
+      const pem = readFileSync(file, "utf8");
+      const body = pem.split("\n").filter((l) => l && !l.startsWith("-----")).join("");
+      expect(body.length).toBeGreaterThan(40);
+      for (const text of [on.res.body, JSON.stringify(created[0]), JSON.stringify(relaxed)]) {
+        expect(text).not.toContain(body);
+        expect(text).not.toContain("PRIVATE KEY");
+      }
+      // the posture read (production wiring: no injected signer) names the key a device must pin
+      const shared = buildApp(db, { bootstrapToken: BOOT, dataKey: DATA_KEY });
+      try {
+        expect((await inject(shared, "GET", "/v1/discovery/endpoint-addon-removals", adminKey)).json()).toMatchObject({ enabled: true, signerConfigured: true, signerKeyId: keyId });
+      } finally {
+        await shared.close();
+      }
+
+      // off and on again: the same key, not a new one, and no second creation row
+      const again = await turnOn();
+      expect(again.res.statusCode, again.res.body).toBe(200);
+      expect(readFileSync(file, "utf8")).toBe(pem);
+      expect((await auditRows("device-policy-key-created")).length).toBe(before + 1);
+      expect((await auditRows("discovery-settings-relaxed"))[0]!.detail).toMatchObject({ devicePolicyKey: { keyId, created: false } });
+    });
+  });
+
+  it("with an operator key file: reuses it and creates nothing", async () => {
+    const dir = secretsDir();
+    const pair = generateKeyPairSync("ed25519");
+    const file = path.join(mkdtempSync(path.join(tmpdir(), "a331-op-")), "op.pem");
+    writeFileSync(file, pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString());
+    const keyId = devicePolicyKeyId((pair.publicKey.export({ format: "jwk" }) as { x: string }).x);
+    await withKeyEnv({ [DEVICE_POLICY_KEY_FILE_ENV]: file, [INSTALL_SECRETS_DIR_ENV]: dir }, async () => {
+      const on = await turnOn();
+      expect(on.res.statusCode, on.res.body).toBe(200);
+      expect((await auditRows("discovery-settings-relaxed"))[0]!.detail).toMatchObject({ devicePolicyKey: { keyId, source: "operator_managed", created: false } });
+      expect(() => statSync(path.join(dir, INSTALL_DEVICE_POLICY_KEY_FILE))).toThrow();
+    });
+  });
+
+  it("with no key and nowhere to make one, or an unusable key file: 503 before the step-up is spent; the switch stays off", async () => {
+    const bad = path.join(mkdtempSync(path.join(tmpdir(), "a331-bad-")), "bad.pem");
+    writeFileSync(bad, "not a key");
+    for (const env of [{}, { [DEVICE_POLICY_KEY_FILE_ENV]: bad, [INSTALL_SECRETS_DIR_ENV]: secretsDir() }, { [DEVICE_POLICY_ACTIVE_KEY_ENV]: "device-policy-000000000000000000000000" }]) {
+      await withKeyEnv(env, async () => {
+        const res = await turnOn();
+        expect(res.res.statusCode, res.res.body).toBe(503);
+        expect(res.res.json().error).toBe("policy_signer_unavailable");
+        expect(await grantSpent(db, res.grantId)).toBe(false);
+        expect((await settingsRow()).endpointAddonRemovalEnabled).toBe(false);
+      });
+    }
+  });
+
+  it("turning it off needs no key (narrowing is free)", async () => {
+    await withKeyEnv({}, async () => {
+      await setSwitch(true);
+      const v = (await settingsRow()).version;
+      const res = await inject(app, "PUT", "/v1/discovery/settings", adminKey, { version: v, endpointAddonRemoval: false });
+      expect(res.statusCode, res.body).toBe(200);
+    });
   });
 });
 
@@ -392,7 +507,7 @@ describe("ADR-0331: directives and outcomes", () => {
     expect(off.json()).toEqual({ directives: [] });
     // owner answer (2026-11-15): every read is audited, the switch-off case included, with fixed fields only
     const r0 = await lastRead(A);
-    expect(r0.effect).toBe("allow");
+    expect(r0.effect).toBe(AUDIT_EFFECT.allow);
     expect(r0.detail).toMatchObject({ deviceId: A.deviceId, identityId: A.identityId, served: 0, outcome: "switch_off" });
     expect(Object.keys(r0.detail as object).sort()).toEqual(["adr", "deviceId", "identityId", "outcome", "served", "slice", "subsystem"]);
 
@@ -401,7 +516,7 @@ describe("ADR-0331: directives and outcomes", () => {
     expect(noSigner.statusCode).toBe(503);
     expect(noSigner.json()).toEqual({ error: "directive_signer_unavailable" });
     const deny = await lastRead(A);
-    expect(deny.effect).toBe("deny");
+    expect(deny.effect).toBe(AUDIT_EFFECT.deny);
     expect(deny.detail).toMatchObject({ deviceId: A.deviceId, identityId: A.identityId, served: 0, outcome: "signer_unavailable" });
     expect((await db.select().from(endpointAddonRemovalTargets).where(and(eq(endpointAddonRemovalTargets.identityId, A.identityId), eq(endpointAddonRemovalTargets.status, "delivered")))).length).toBe(0);
 

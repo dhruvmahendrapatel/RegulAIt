@@ -14,6 +14,8 @@ questions.
 
 | ID | Date | Question | Answer | Applied in |
 |---|---|---|---|---|
+| D-2026-11-30-04 | 2026-11-30 | Codex CMP-001: a second reclassification proposal (owner, by popup) | Refused (409) while one is pending; nothing is silently superseded | #1349 |
+| D-2026-11-30-03 | 2026-11-30 | #1007 duplicate approval priority (owner, by popup) | Delete #1007's duplicate approvals.priority column, migration, PATCH route, helper and clashing ADR-0352 file; move its filter, export and assignee load onto ADR-0342's priority, keeping its step-up and audit | #1007 |
 | D-2026-11-30-02 | 2026-11-30 | CI priority while GitHub's concurrency cap saturates (owner, by popup) | Lower-priority lanes (N-STREAM, N-CATALOG, N-ENG1, N-ENG2, N-FORECAST, N-TESTS, H-UI1, H-UI2, N-BACKUP) hold pushes until active runs drop below about 40; security, governance, SAP, the dependency PRs and #936 (CI build-once) go first | Status.md |
 | D-2026-11-30-01 | 2026-11-30 | Cancelling superseded CI runs (owner, by popup) | The master may cancel queued or in-progress runs whose head is neither current main nor any open PR's head, always keeping the newest run per ref | Status.md |
 | D-2026-11-29-07 | 2026-11-29 | HOLD PRs, Codex findings, #995, more Opus reviewers (owner, by popup) | Revive #936, #1007, #1075, #1077 and #1078 (drop "HOLD" from the title at release); #1184 stays a living review but its open findings are triaged and fixed (lane H-CODEX); revive #995; add Opus code reviewers R8–R10, for 50 sessions in total | Lanes H-CI, H-APPR, H-UI1, H-UI2, H-CODEX, H-995 |

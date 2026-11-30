@@ -21,7 +21,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { aiUseCases, and, auditLog, createDb, eq, runMigrations, type Db } from "@regulait/db";
+import { aiUseCases, and, auditLog, createDb, eq, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -249,7 +249,7 @@ describe("the lifecycle join (the anti-Credo move: status is decided, never writ
     expect(after.json().instance.status).toBe("completed"); // the linked workflow completed
     const flips = await auditRows(uc.id, "use-case-approved");
     expect(flips.length).toBe(1);
-    expect(flips[0]!.effect).toBe("allow");
+    expect(flips[0]!.effect).toBe(AUDIT_EFFECT.allow);
     expect((flips[0]!.detail as { workflowInstanceId: string }).workflowInstanceId).toBe(
       uc.instance.id,
     );
@@ -272,7 +272,7 @@ describe("the lifecycle join (the anti-Credo move: status is decided, never writ
     expect(after.json().useCase.decidedAt).toBeTruthy();
     const flips = await auditRows(uc.id, "use-case-rejected");
     expect(flips.length).toBe(1);
-    expect(flips[0]!.effect).toBe("deny");
+    expect(flips[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("aborting the intake instance rejects the use case (a withdrawn proposal is not approvable)", async () => {

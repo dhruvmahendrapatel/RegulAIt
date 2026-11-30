@@ -112,6 +112,7 @@ import { approvalRuleStepUp, CHANGED_CONCURRENTLY, grantMintStepUp, requireStepU
 // ADR-0074: a pack RE-APPLY over an existing profile is an edit of twelve
 // versioned fields, so it goes through the one choke point.
 import { applyRuleEdit, isRuleEditRefusal } from "./rule-writes.js";
+import { guardClassificationWriteTx, lockProjectClassificationsTx, reclassificationPendingRefusal } from "./projects.js";
 
 type ComplianceProfileRow = typeof complianceProfiles.$inferSelect;
 
@@ -474,6 +475,18 @@ export function registerOnboardingRoutes(
     };
     if (body.mode === "dry_run") return { mode: "dry_run", pack: pack.tag, plan };
 
+    // CXR-CMP-001: adding the pack's tag changes a project's classifications,
+    // so it is refused while a reclassification of that project waits for
+    // review, before anything is written. The write below repeats the check
+    // under the project lock.
+    if (project && !alreadyClassified) {
+      const pendingCheck = await db.transaction((tx) => lockProjectClassificationsTx(tx, project!.id));
+      if (pendingCheck?.pendingApprovalId) {
+        const refusal = reclassificationPendingRefusal(pendingCheck.pendingApprovalId);
+        return reply.status(refusal.status).send(refusal.body);
+      }
+    }
+
     // A pack IS a compliance-profile upsert — the SAME row shape
     // `POST /v1/compliance/profiles` writes. There is no parallel path, so the
     // §8.3 cascade picks it up with no knowledge that a wizard was involved.
@@ -543,10 +556,24 @@ export function registerOnboardingRoutes(
     }
 
     if (project && !alreadyClassified) {
-      await db
-        .update(projects)
-        .set({ classifications: [...project.classifications, pack.tag] })
-        .where(eq(projects.id, project.id));
+      // CXR-CMP-001: the tag is added under the project lock, against the
+      // tags read above, and never while a reclassification is pending.
+      const target = project;
+      const refused = await db.transaction(async (tx) => {
+        const guard = await guardClassificationWriteTx(tx, target.id, target.classifications);
+        if (guard) return guard;
+        await tx
+          .update(projects)
+          .set({ classifications: [...target.classifications, pack.tag] })
+          .where(eq(projects.id, target.id));
+        return null;
+      });
+      if (refused) {
+        return reply.status(refused.status).send({
+          ...refused.body,
+          detail: `${refused.body.detail}. The '${pack.tag}' profile was applied; the project was not classified with it.`,
+        });
+      }
     }
 
     await audit(req.authCtx.userId, "project", project?.id ?? null, ONBOARDING_RULE_IDS.packApplied, "allow",

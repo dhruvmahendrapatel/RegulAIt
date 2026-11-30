@@ -35,6 +35,7 @@ import {
   sql,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { priceDispatchUsage, STEP_UP_HEADER } from "@regulait/shared";
 import { SoftAuthenticator } from "./webauthn-soft-authenticator.js";
@@ -379,7 +380,7 @@ describe("ADR-0212 (c): rate limits per model", () => {
     expect(notAdmin.statusCode).toBe(403);
     callerLimit = await createLimit({ scope: "user", userId: caller.id, agentId: limitedAgent, maxCalls: 2, windowSeconds: 2 });
     const [row] = await db.select().from(auditLog).where(and(eq(auditLog.ruleId, "model-rate-limit-created"), eq(auditLog.objectId, callerLimit)));
-    expect(row?.effect).toBe("allow");
+    expect(row?.effect).toBe(AUDIT_EFFECT.allow);
   });
 
   // ADR-0251 (migration governed_core_resource_rules) changed this default: enforcement is ON by default (ADR-0180), where ADR-0212 shipped

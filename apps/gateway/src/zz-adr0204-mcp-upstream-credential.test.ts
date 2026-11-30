@@ -48,6 +48,7 @@ import {
   webauthnChallenges,
   webauthnCredentials,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { IDENTITY_ASSERTION_HEADER, IDENTITY_SIGNING_KEY_ENV, STEP_UP_HEADER } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -308,7 +309,7 @@ describe("ADR-0204 — reserved headers are refused", () => {
     expect(r.json()).toMatchObject({ error: "mcp_upstream_credential_refused", code: "header_refused" });
     expect(r.body).not.toContain(SECRET);
     const denied = await lastAudit("mcp-upstream-credential-refused");
-    expect(denied!.effect).toBe("deny");
+    expect(denied!.effect).toBe(AUDIT_EFFECT.deny);
     expect(JSON.stringify(denied)).not.toContain(SECRET);
     expect(await db.select().from(mcpServerUpstreamCredentials).where(eq(mcpServerUpstreamCredentials.serverId, serverId))).toHaveLength(0);
   });
@@ -398,7 +399,7 @@ describe("ADR-0204 — set, rotate and clear need a step-up and are audited", ()
     const ok = await throughStepUp("DELETE", credUrl(), undefined, { op: "mcp_upstream_credential_clear", serverId, url: up.url });
     expect(ok.statusCode, ok.body).toBe(200);
     expect(ok.json().credential.set).toBe(false);
-    expect((await lastAudit("mcp-upstream-credential-cleared"))!.effect).toBe("allow");
+    expect((await lastAudit("mcp-upstream-credential-cleared"))!.effect).toBe(AUDIT_EFFECT.allow);
     const got = await received(async () => expect((await call()).kind).toBe("allowed"));
     expect(got.length).toBeGreaterThan(0);
     expect(got.every((r) => r.headers["x-api-key"] === undefined && r.headers.authorization === undefined)).toBe(true);
@@ -459,7 +460,7 @@ describe("ADR-0204 — never to another origin", () => {
     expect(err).toBeInstanceOf(McpEgressBlockedError);
     expect((err as { error?: string }).error).toBe("mcp_upstream_credential_unavailable");
     expect(up.seen.length - before).toBe(0);
-    expect((await lastAudit("mcp-upstream-credential-unavailable", id))!.effect).toBe("deny");
+    expect((await lastAudit("mcp-upstream-credential-unavailable", id))!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("the database refuses a reserved header written around the API", async () => {

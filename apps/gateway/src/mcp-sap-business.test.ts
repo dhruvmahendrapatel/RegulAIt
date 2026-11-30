@@ -31,6 +31,7 @@ import {
   mcpServers,
   mcpTools,
   orgSettings,
+  sapBusinessReadTools,
   requestIdempotencyKeys,
   ORG_SETTINGS_ID,
   rateLimits,
@@ -40,12 +41,13 @@ import {
   usageEvents,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { ALL_INTERNATIONAL_CATEGORIES, BATCH4_STRICT_DEFAULTS, detectPII } from "@regulait/shared";
 import { buildApp } from "./app.js";
 import { executeGovernedToolCall } from "./mcp-proxy.js";
 import { approvalRuleQuorumsMatchingNow } from "./governed-evaluate.js";
-import { deriveSapIdempotencyKey, SAP_BUSINESS_DEFAULTS, SAP_BUSINESS_RULE_IDS } from "./mcp-sap-business.js";
+import { deriveSapIdempotencyKey, SAP_BUSINESS_DEFAULTS, SAP_BUSINESS_RULE_IDS, sapBusinessHint } from "./mcp-sap-business.js";
 import { relaxStrictAdmissionForTest } from "./testing/strict-admission.js";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -224,7 +226,7 @@ describe("ADR-0230 A2: an SAP business server is approve-first", () => {
     const [row] = await db.select({ systemClass: mcpServers.systemClass }).from(mcpServers).where(eq(mcpServers.id, serverId));
     expect(row!.systemClass).toBe("sap_business");
     const audit = await lastAudit(SAP_BUSINESS_RULE_IDS.marked, serverId);
-    expect(audit?.effect).toBe("allow");
+    expect(audit?.effect).toBe(AUDIT_EFFECT.allow);
     expect(audit?.detail).toMatchObject({ approvalRuleId: marked.json().approvalRule.id, rateLimitId: marked.json().rateLimit.id });
     const status = await app.inject({ method: "GET", url: `/v1/servers/${serverId}/system-class`, headers: adminKey });
     expect(status.json()).toMatchObject({ systemClass: "sap_business", approvalRuleIds: [marked.json().approvalRule.id], rateLimitIds: [marked.json().rateLimit.id] });
@@ -255,7 +257,7 @@ describe("ADR-0230 A2: an SAP business server is approve-first", () => {
     if (out.kind === "denied") expect(out.decision.ruleId).toBe(SAP_BUSINESS_RULE_IDS.needsProject);
     expect(upstreamHits.tool).toBe(hits);
     expect(await usageCount(serverId)).toBe(usage);
-    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.needsProject, serverId))?.effect).toBe("deny");
+    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.needsProject, serverId))?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("a write attributed to an unbudgeted project is refused too", async () => {
@@ -304,7 +306,7 @@ describe("ADR-0230 A2: an SAP business server is approve-first", () => {
     expect(done.statusCode, done.body).toBe(200);
     const [row] = await db.select({ systemClass: mcpServers.systemClass }).from(mcpServers).where(eq(mcpServers.id, serverId));
     expect(row!.systemClass).toBeNull();
-    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.unmarked, serverId))?.effect).toBe("allow");
+    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.unmarked, serverId))?.effect).toBe(AUDIT_EFFECT.allow);
     // the seeded rows stay: they are ordinary rules
     expect((await db.select().from(rateLimits).where(eq(rateLimits.serverId, serverId))).length).toBe(1);
   });
@@ -424,7 +426,7 @@ describe("ADR-0230 A3: the idempotency key, its approval binding, and the busine
       if (out.kind === "denied") expect(out.decision.ruleId).toBe(SAP_BUSINESS_RULE_IDS.keyRequired);
     }
     expect(upstreamHits.tool).toBe(hits);
-    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.keyRequired, serverId))?.effect).toBe("deny");
+    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.keyRequired, serverId))?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("an approval for one key cannot authorise another, even under a tool-scoped rule", async () => {
@@ -503,6 +505,173 @@ describe("ADR-0230 A3: the idempotency key, its approval binding, and the busine
     expect((await call({ idempotencyKey: sapKey("fresh-after-replay", serverId), quantity: 5 })).kind).toBe("allowed");
     expect((await lastAudit(SAP_BUSINESS_RULE_IDS.outcome, serverId))?.detail).toMatchObject({ sap: { errorCode: "V1_320" } });
     upstream.nextDocument = null;
+  });
+
+  const lastUsage = async () =>
+    (await db.select().from(usageEvents).where(and(eq(usageEvents.userId, callerId), eq(usageEvents.operation, WRITE))).orderBy(desc(usageEvents.at)).limit(1))[0];
+
+  it("code review #882: a replay claimed on a key's first use is charged as a run and recorded as unverified", async () => {
+    // the rule was removed by the case above (describe order); the calls run straight through
+    // the write-only rate limit is not what these cases are about either
+    await db.delete(rateLimits).where(eq(rateLimits.serverId, serverId));
+    upstream.nextDocument = { documentNumber: "4713", replayed: true };
+    const first = await call({ idempotencyKey: sapKey("first-use-replay", serverId), quantity: 6 });
+    expect(first.kind, JSON.stringify(first)).toBe("allowed");
+    const usage = await lastUsage();
+    expect(usage!.costUsd).toBe(0.01);
+    expect(usage!.detail).toMatchObject({ sap: { replayed: false, replayUnverified: true } });
+    const outcome = await lastAudit(SAP_BUSINESS_RULE_IDS.outcome, serverId);
+    expect(outcome?.detail).toMatchObject({ sap: { replayed: false, replayUnverified: true } });
+    expect(outcome?.reason).toContain("charged as a run");
+    upstream.nextDocument = null;
+  });
+
+  it("code review #882: a replay after a first call that failed in SAP is charged, since no earlier run did the work", async () => {
+    const k = sapKey("replay-after-error", serverId);
+    upstream.nextDocument = { errorCode: "V1_321" };
+    expect((await call({ idempotencyKey: k, quantity: 9 })).kind).toBe("allowed");
+    upstream.nextDocument = { documentNumber: "4714", replayed: true };
+    expect((await call({ idempotencyKey: k, quantity: 9 })).kind).toBe("allowed");
+    const usage = await lastUsage();
+    expect(usage!.costUsd).toBe(0.01);
+    expect(usage!.detail).toMatchObject({ sap: { replayed: false, replayUnverified: true } });
+    // the run that did the work marks the claim, identifiers only; the replay after it is then honoured
+    upstream.nextDocument = { documentNumber: "4714", replayed: false };
+    const k2 = sapKey("replay-after-run", serverId);
+    expect((await call({ idempotencyKey: k2, quantity: 10 })).kind).toBe("allowed");
+    const stored = deriveSapIdempotencyKey(DATA_KEY, { id: serverId, url: upstreamUrl }, callerId, k2)!;
+    const [claim] = await db
+      .select({ response: requestIdempotencyKeys.response })
+      .from(requestIdempotencyKeys)
+      .where(and(eq(requestIdempotencyKeys.userId, callerId), eq(requestIdempotencyKeys.scope, `mcp-sap:${serverId}`), eq(requestIdempotencyKeys.key, stored)));
+    expect(claim!.response).toEqual({ sapExecuted: true, documentNumber: "4714" });
+    upstream.nextDocument = { documentNumber: "4714", replayed: true };
+    expect((await call({ idempotencyKey: k2, quantity: 10 })).kind).toBe("allowed");
+    expect((await lastUsage())!.costUsd).toBe(0);
+    upstream.nextDocument = null;
+  });
+});
+
+describe("review #798: the admin-confirmed read allow-list of an SAP business server", () => {
+  let serverId: string;
+  const readUrl = () => `/v1/servers/${serverId}/system-class/read-tools/${READ}`;
+  const readFacts = () => ({ kind: "settings_relax" as const, facts: { serverId, values: { sapReadTool: READ } } });
+  const storedKind = async (name: string) =>
+    (await db.select({ kind: mcpTools.kind }).from(mcpTools).where(and(eq(mcpTools.serverId, serverId), eq(mcpTools.name, name))))[0]?.kind;
+
+  beforeAll(async () => {
+    serverId = await mkServer("read-list");
+    const marked = await app.inject({ method: "POST", url: `/v1/servers/${serverId}/system-class`, headers: adminKey, payload: { systemClass: "sap_business", approverRoleId: roleId } });
+    expect(marked.statusCode, marked.body).toBe(201);
+  });
+
+  it("confirming a read is a settings_relax step-up bound to the tool; with it the tool is a read, audited", async () => {
+    const asked = await app.inject({ method: "PUT", url: readUrl(), headers: adminKey });
+    expect(asked.statusCode, asked.body).toBe(403);
+    expect(asked.json()).toMatchObject({ error: "step_up_required", actionKind: "settings_relax" });
+    expect(await storedKind(READ)).toBe("write");
+    // a step-up bound to another tool does not carry over
+    const other = await grantStepUpForTest(db, adminId, { kind: "settings_relax", facts: { serverId, values: { sapReadTool: WRITE } } });
+    expect((await app.inject({ method: "PUT", url: readUrl(), ...stepUpRequest(other) })).statusCode).toBeGreaterThanOrEqual(400);
+    expect(await storedKind(READ)).toBe("write");
+    const g = await grantStepUpForTest(db, adminId, readFacts());
+    const done = await app.inject({ method: "PUT", url: readUrl(), ...stepUpRequest(g) });
+    expect(done.statusCode, done.body).toBe(200);
+    expect(done.json()).toMatchObject({ serverId, toolName: READ, confirmedByUserId: adminId });
+    expect(await storedKind(READ)).toBe("read");
+    expect(await storedKind(WRITE)).toBe("write");
+    const audit = await lastAudit(SAP_BUSINESS_RULE_IDS.readConfirmed, serverId);
+    expect(audit?.toolName).toBe(READ);
+    expect(audit?.detail).toMatchObject({ relaxation: true });
+    const status = await app.inject({ method: "GET", url: `/v1/servers/${serverId}/system-class`, headers: adminKey });
+    expect(status.json().readTools).toMatchObject([{ toolName: READ, confirmedByUserId: adminId }]);
+    expect(status.json().sapBusinessHint).toBeNull();
+  });
+
+  it("a confirmed read runs with no project and no idempotency key; a write on the same server is still refused", async () => {
+    const hits = upstreamHits.tool;
+    const read = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: READ, arguments: {} });
+    expect(read.kind, JSON.stringify(read)).toBe("allowed");
+    expect(upstreamHits.tool).toBe(hits + 1);
+    const write = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: WRITE, arguments: {} });
+    expect(write.kind).toBe("denied");
+    if (write.kind === "denied") expect(write.decision.ruleId).toBe(SAP_BUSINESS_RULE_IDS.needsProject);
+  });
+
+  it("refuses an unknown tool and an unmarked server, and changes nothing", async () => {
+    const g = await grantStepUpForTest(db, adminId, { kind: "settings_relax", facts: { serverId, values: { sapReadTool: "no_such_tool" } } });
+    const unknown = await app.inject({ method: "PUT", url: `/v1/servers/${serverId}/system-class/read-tools/no_such_tool`, ...stepUpRequest(g) });
+    expect(unknown.statusCode, unknown.body).toBe(404);
+    const plain = await mkServer("read-list-plain");
+    const r = await app.inject({ method: "PUT", url: `/v1/servers/${plain}/system-class/read-tools/${READ}`, headers: adminKey });
+    expect(r.statusCode, r.body).toBe(409);
+    expect(r.json().error).toBe("not_sap_business");
+  });
+
+  it("a manifest sync serving another definition drops the confirmation, audited; the tool is a write again", async () => {
+    // the inventory row was created by POST (no description or schema); the upstream serves both, so it differs
+    const sync = await app.inject({ method: "POST", url: `/v1/servers/${serverId}/tools/sync`, headers: boot });
+    expect(sync.statusCode, sync.body).toBeLessThan(300);
+    expect(await storedKind(READ)).toBe("write");
+    const [tool] = await db.select({ id: mcpTools.id }).from(mcpTools).where(and(eq(mcpTools.serverId, serverId), eq(mcpTools.name, READ)));
+    expect(await db.select().from(sapBusinessReadTools).where(eq(sapBusinessReadTools.toolId, tool!.id))).toEqual([]);
+    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.readDropped, serverId))?.toolName).toBe(READ);
+    // re-confirmed against the synced definition, it survives the next sync of the same definition
+    const g = await grantStepUpForTest(db, adminId, readFacts());
+    expect((await app.inject({ method: "PUT", url: readUrl(), ...stepUpRequest(g) })).statusCode).toBe(200);
+    const again = await app.inject({ method: "POST", url: `/v1/servers/${serverId}/tools/sync`, headers: boot });
+    expect(again.statusCode, again.body).toBeLessThan(300);
+    expect(await storedKind(READ)).toBe("read");
+  });
+
+  it("revoking is free and audited; the tool is a write again and needs a project", async () => {
+    const r = await app.inject({ method: "DELETE", url: readUrl(), headers: adminKey });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(await storedKind(READ)).toBe("write");
+    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.readRevoked, serverId))?.effect).toBe("allow");
+    const out = await executeGovernedToolCall(db, DATA_KEY, { userId: callerId, serverId, toolName: READ, arguments: {} });
+    expect(out.kind).toBe("denied");
+    if (out.kind === "denied") expect(out.decision.ruleId).toBe(SAP_BUSINESS_RULE_IDS.needsProject);
+    expect((await app.inject({ method: "DELETE", url: readUrl(), headers: adminKey })).statusCode).toBe(404);
+  });
+
+  it("a fresh mark clears the list: every tool starts as a write", async () => {
+    const g = await grantStepUpForTest(db, adminId, readFacts());
+    expect((await app.inject({ method: "PUT", url: readUrl(), ...stepUpRequest(g) })).statusCode).toBe(200);
+    const u = await grantStepUpForTest(db, adminId, { kind: "settings_relax", facts: { serverId, values: { mcpSystemClass: null } } });
+    expect((await app.inject({ method: "DELETE", url: `/v1/servers/${serverId}/system-class`, ...stepUpRequest(u) })).statusCode).toBe(200);
+    const marked = await app.inject({ method: "POST", url: `/v1/servers/${serverId}/system-class`, headers: adminKey, payload: { systemClass: "sap_business", approverRoleId: roleId } });
+    expect(marked.statusCode, marked.body).toBe(201);
+    expect(await storedKind(READ)).toBe("write");
+    const status = await app.inject({ method: "GET", url: `/v1/servers/${serverId}/system-class`, headers: adminKey });
+    expect(status.json().readTools).toEqual([]);
+  });
+});
+
+describe("security review #798: an unmarked server that looks like SAP carries a hint", () => {
+  it("the hint reads the name, the URL path and the tools, and is silent on a marked or plain server", () => {
+    const plain = { name: "github", url: "https://mcp.example.test/mcp", systemClass: null };
+    expect(sapBusinessHint(plain, [{ name: "list_issues", description: "List issues" }])).toBeNull();
+    expect(sapBusinessHint({ ...plain, name: "SAP S/4HANA orders" })?.matched).toEqual(["name"]);
+    expect(sapBusinessHint({ ...plain, url: "https://erp.example.test/sap/opu/odata/sap/API_SALES_ORDER_SRV" })?.matched).toEqual(["url"]);
+    expect(sapBusinessHint(plain, [{ name: "create_sales_order", description: null }, { name: "post_doc", description: "Posts via API_BILLING_DOCUMENT_SRV" }])?.matched).toEqual([
+      "create_sales_order",
+      "post_doc",
+    ]);
+    expect(sapBusinessHint({ ...plain, name: "SAP", systemClass: "sap_business" }, [{ name: "create_sales_order", description: null }])).toBeNull();
+  });
+
+  it("registration and the system-class GET carry it; marking the server silences it", async () => {
+    const r = await app.inject({ method: "POST", url: "/v1/servers", headers: boot, payload: { name: `SAP orders ${RUN}`, url: upstreamUrl } });
+    expect(r.statusCode, r.body).toBe(201);
+    expect(r.json().sapBusinessHint).toMatchObject({ code: "looks_like_sap_business", matched: ["name"] });
+    const plainId = await mkServer("hint-tools");
+    const status = await app.inject({ method: "GET", url: `/v1/servers/${plainId}/system-class`, headers: adminKey });
+    // the test servers are named 'sap-…', so the name matches too
+    expect(status.json().sapBusinessHint).toMatchObject({ code: "looks_like_sap_business", matched: ["name", WRITE] });
+    const marked = await app.inject({ method: "POST", url: `/v1/servers/${plainId}/system-class`, headers: adminKey, payload: { systemClass: "sap_business", approverRoleId: roleId } });
+    expect(marked.statusCode, marked.body).toBe(201);
+    expect((await app.inject({ method: "GET", url: `/v1/servers/${plainId}/system-class`, headers: adminKey })).json().sapBusinessHint).toBeNull();
   });
 });
 

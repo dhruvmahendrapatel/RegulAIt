@@ -11,6 +11,7 @@ import {
   runMigrations,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 
@@ -215,7 +216,7 @@ describe("ADR-0114 — a remediation contradicted by the next scan re-opens its 
     expect(rows).toHaveLength(1);
     const row = rows[0]!;
     expect(row.objectType).toBe("infra_operation");
-    expect(row.effect).toBe("allow");
+    expect(row.effect).toBe(AUDIT_EFFECT.allow);
     expect(row.detail).toMatchObject({
       phase: "scan",
       resource: name,

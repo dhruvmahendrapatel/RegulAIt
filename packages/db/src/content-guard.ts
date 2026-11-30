@@ -198,6 +198,9 @@ export const CONTENT_GUARD_EXCLUSIONS: Readonly<Record<string, ContentGuardExclu
   "agent_registry_record_components.display_name": "ingested",
   // ADR-0261: an event identifier the sending product chose (a linear lower-case identifier check bounds it)
   "third_party_ingest_records.event_name": "ingested",
+  // ADR-0353: generated from the OpenAPI document an admin imported (the tool name is CHECK-bounded to an identifier)
+  "openapi_tool_operations.tool_name": "ingested",
+  "openapi_tool_sources.spec_title": "ingested",
   // ADR-0337: an app's display name and a scope name as the SaaS vendor reports them (read-only entitlement reads)
   "saas_entitlement_apps.display_name": "ingested",
   "saas_entitlement_scopes.name": "ingested",

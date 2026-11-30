@@ -25,7 +25,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { auditLog, count, createDb, eq, orgSettings, runMigrations, type Db } from "@regulait/db";
+import { auditLog, count, createDb, eq, orgSettings, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
 // ADR-0181: the governance gates this suite would trip but does not test, relaxed by name
 let restoreSb2Gates: () => Promise<void> = async () => {};
@@ -237,7 +237,7 @@ describe("warn — the refusal-shaped fact is recorded, nothing blocked", () => 
       .where(eq(auditLog.ruleId, "use-case-gate-warned"));
     const mine = rows.filter((r) => (r.detail as { projectId?: string }).projectId === linkedProjectId);
     expect(mine.length).toBe(1);
-    expect(mine[0]!.effect).toBe("allow");
+    expect(mine[0]!.effect).toBe(AUDIT_EFFECT.allow);
     expect(mine[0]!.objectType).toBe("ai_use_case");
   });
 
@@ -267,7 +267,7 @@ describe("enforce — refused pre-provider, and an approval flips it live", () =
     const rows = await db.select().from(auditLog).where(eq(auditLog.ruleId, "use-case-gate-refused"));
     const mine = rows.filter((r) => (r.detail as { projectId?: string }).projectId === linkedProjectId);
     expect(mine.length).toBe(1);
-    expect(mine[0]!.effect).toBe("deny");
+    expect(mine[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("an UNLINKED project is unaffected even under enforce", async () => {

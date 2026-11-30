@@ -61,6 +61,7 @@ import {
   users,
   virtualKeys,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -412,7 +413,7 @@ describe("GET /v1/models — entitlement-filtered discovery", () => {
     await app.inject({ method: "GET", url: "/v1/models", headers: adaAuth });
     const after = await auditRows("models-listed", adaId);
     expect(after.length).toBe(before + 1);
-    expect(latestRow(after).effect).toBe("allow");
+    expect(latestRow(after).effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("404s — indistinguishably — when BOTH compat surfaces are off", async () => {

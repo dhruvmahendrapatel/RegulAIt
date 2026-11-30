@@ -43,6 +43,7 @@ import {
   sql,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { installLicenseFixture, removeLicenseFixture } from "./testing/license-fixture.js";
@@ -879,7 +880,7 @@ describe("ADR-0037 — every provisioning act is audited, with the token as acto
     await scimPost("/scim/v2/Users", { userName: email });
     const rows = await auditRows("scim-user-create-conflict", id);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.effect).toBe("deny");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("token issue/rotate/revoke audit as scim_token", async () => {

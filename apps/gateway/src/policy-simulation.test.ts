@@ -21,6 +21,7 @@ import {
   sql,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import {
   analyzeReplayFidelity,
@@ -625,7 +626,7 @@ describe("(4) entitlement scoping", () => {
         ),
       );
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows[0]!.effect).toBe("deny");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("a narrower caller cannot read a WIDER stored preview back out of the archive", async () => {

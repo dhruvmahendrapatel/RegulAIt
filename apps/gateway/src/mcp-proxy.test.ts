@@ -12,7 +12,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { z } from "zod";
-import { and, auditLog, connectors, createDb, eq, inArray, mcpTools, modelCredentials, pmSyncEvents, pmWebhookDeliveries, projects, runMigrations, usageEvents, type Db } from "@regulait/db";
+import { and, auditLog, connectors, createDb, eq, inArray, mcpTools, modelCredentials, pmSyncEvents, pmWebhookDeliveries, projects, runMigrations, usageEvents, type Db, AUDIT_EFFECT } from "@regulait/db";
 // ADR-0104 — the consent fingerprint the approvals queue row is bound to.
 import { approvalArgumentsDigest } from "@regulait/shared";
 import { resolveModelProvider, type MockModelProvider } from "@regulait/model-provider";
@@ -1046,7 +1046,7 @@ describe("agent governance (§2/§4)", () => {
       payload: { mode: "plan" },
     });
     expect(plan.statusCode).toBe(200);
-    expect(plan.json().decision.effect).toBe("allow");
+    expect(plan.json().decision.effect).toBe(AUDIT_EFFECT.allow);
 
     const exec = await app.inject({
       method: "POST",
@@ -1290,7 +1290,7 @@ describe("connector execution layer (pillar 5 §10.3, pillar 1 connectors)", () 
     });
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.decision.effect).toBe("allow");
+    expect(body.decision.effect).toBe(AUDIT_EFFECT.allow);
     // real result body from the mock adapter
     expect(body.result.status).toBe(200);
     expect(body.result.body.object).toBe("accounts");
@@ -1336,7 +1336,7 @@ describe("connector execution layer (pillar 5 §10.3, pillar 1 connectors)", () 
     });
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.decision.effect).toBe("allow");
+    expect(body.decision.effect).toBe(AUDIT_EFFECT.allow);
     expect(body.result).toBeUndefined();
     expect(body.costUsd).toBeUndefined();
     expect(await connectorUsageRows(govOnlyConnId)).toHaveLength(0);
@@ -2328,7 +2328,7 @@ describe("token/cost optimization (EPIC-04 §7/§8)", () => {
     });
     expect(res.statusCode).toBe(200);
     const { decision, routing } = res.json();
-    expect(decision.effect).toBe("allow");
+    expect(decision.effect).toBe(AUDIT_EFFECT.allow);
     expect(routing.effect).toBe("routed");
     expect(routing.selectedAgentId).toBe(cheapId);
     expect(routing.baselineAgentId).toBe(bigId);
@@ -4399,7 +4399,7 @@ describe("provider-native inbound webhooks (pillar 8 depth)", () => {
       .from(auditLog)
       .where(and(eq(auditLog.ruleId, "pm-webhook-duplicate"), eq(auditLog.objectId, connId)));
     expect(dupAudits).toHaveLength(2);
-    expect(dupAudits[0]!.effect).toBe("deny");
+    expect(dupAudits[0]!.effect).toBe(AUDIT_EFFECT.deny);
 
     // S-03 review finding 2: once the delivery record is pruned, an OLD capture is still refused by its in-body age
     await db.delete(pmWebhookDeliveries).where(eq(pmWebhookDeliveries.connectionId, connId));
@@ -4556,7 +4556,7 @@ describe("governed model dispatch (measured usage, pillar 5 actuals)", () => {
     });
     expect(res.statusCode).toBe(200);
     const { decision, routing, dispatch } = res.json();
-    expect(decision.effect).toBe("allow");
+    expect(decision.effect).toBe(AUDIT_EFFECT.allow);
     expect(routing.selectedAgentId).toBe(cheapId);
     // the dispatch executed exactly what routing chose — never the requested model
     expect(dispatch.servedAgentId).toBe(cheapId);
@@ -6787,7 +6787,7 @@ describe("streaming dispatch (SSE): same gates, same ledger, delivered as deltas
     expect(deltas.length).toBeGreaterThanOrEqual(2);
     expect(results).toHaveLength(1);
     const result = results[0]!.data;
-    expect(result.decision.effect).toBe("allow");
+    expect(result.decision.effect).toBe(AUDIT_EFFECT.allow);
     expect(result.dispatch.outputText).toContain("stream this back");
     // the deltas ARE the output — concatenation matches the final result
     expect(deltas.map((d) => d.data.text).join("")).toBe(result.dispatch.outputText);

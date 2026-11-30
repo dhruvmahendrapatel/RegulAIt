@@ -27,7 +27,7 @@ import { AgentCard, Role, type Message } from "@a2a-js/sdk";
 import { AgentEvent, DefaultRequestHandler, InMemoryTaskStore, type AgentExecutor } from "@a2a-js/sdk/server";
 import { restHandler, UserBuilder } from "@a2a-js/sdk/server/express";
 import { legacyRestRouter } from "@a2a-js/sdk/compat/v0_3/server/express";
-import { a2aAgentGrants, a2aAgentRoleGrants, a2aAgents, and, auditLog, roleAssignments, roles, createDb, desc, eq, inArray, ORG_SETTINGS_ID, orgSettings, runMigrations, usageEvents, type Db } from "@regulait/db";
+import { a2aAgentGrants, a2aAgentRoleGrants, a2aAgents, and, auditLog, roleAssignments, roles, createDb, desc, eq, inArray, ORG_SETTINGS_ID, orgSettings, runMigrations, usageEvents, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { A2A_RULE_IDS, a2aProtocolVersionSupported } from "./a2a.js";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
@@ -354,7 +354,7 @@ describe("P10 follow-up: guardrails on the message, PII and guardrails on the re
     expect(c.json()).toMatchObject({ error: "guardrail_blocked", ruleId: A2A_RULE_IDS.guardrailBlocked });
     expect(agent.posts()).toHaveLength(before);
     const [row] = await db.select().from(auditLog).where(eq(auditLog.id, c.json().auditId));
-    expect(row?.effect).toBe("deny");
+    expect(row?.effect).toBe(AUDIT_EFFECT.deny);
     expect(row?.detail).toMatchObject({ guardrail: { phase: "input", outcome: "blocked" } });
     expect(JSON.stringify(row?.detail)).not.toContain("system prompt");
     expect(await db.select().from(usageEvents).where(and(eq(usageEvents.objectType, "a2a_agent"), eq(usageEvents.projectId, pid)))).toHaveLength(0);

@@ -595,73 +595,81 @@ export function registerCostImportRoutes(app: FastifyInstance, db: Db): void {
       `${parsed.refusals.length} refused; ${byMethod.unresolved} accepted line(s) resolved to no RegulAIt user ` +
       `(${unattributedAmount} unattributed)`;
 
-    const [batch] = await db
-      .insert(costImportBatches)
-      .values({
-        adapter: adapter.id,
-        vendor: summary.vendors[0] ?? adapter.vendor,
-        format: body.format,
-        mode: body.mode,
-        status: body.mode === "apply" ? "applied" : "planned",
-        source: body.source ?? null,
-        payloadSha256: fingerprint,
-        rowsParsed: parsed.rowsParsed,
-        rowsAccepted: parsed.lines.length,
-        rowsRefused: parsed.refusals.length,
-        periodStart,
-        periodEnd,
-        totalUsd,
-        refusals: parsed.refusals as unknown as Array<Record<string, unknown>>,
-        summary,
-        piiMode: scan.mode,
-        scanVerdict: scan.verdict,
-        scanFindings: scan.findings,
-        ruleId: body.mode === "apply" ? COST_IMPORT_RULE_IDS.importApplied : COST_IMPORT_RULE_IDS.importPlanned,
-        reason,
-        requestedByUserId: req.authCtx.userId ?? null,
-        appliedAt: body.mode === "apply" ? new Date() : null,
-      })
-      .returning();
+    // CXR-CST-007: the batch, every accepted line chunk and the success audit
+    // commit together. A failure anywhere rolls all of them back, so no
+    // "applied" batch can exist with only some of its lines, and an exact
+    // retry is not refused as a duplicate of a partial import. WALL 1 (the
+    // duplicate guard and its partial unique index) is unchanged.
+    const batch = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(costImportBatches)
+        .values({
+          adapter: adapter.id,
+          vendor: summary.vendors[0] ?? adapter.vendor,
+          format: body.format,
+          mode: body.mode,
+          status: body.mode === "apply" ? "applied" : "planned",
+          source: body.source ?? null,
+          payloadSha256: fingerprint,
+          rowsParsed: parsed.rowsParsed,
+          rowsAccepted: parsed.lines.length,
+          rowsRefused: parsed.refusals.length,
+          periodStart,
+          periodEnd,
+          totalUsd,
+          refusals: parsed.refusals as unknown as Array<Record<string, unknown>>,
+          summary,
+          piiMode: scan.mode,
+          scanVerdict: scan.verdict,
+          scanFindings: scan.findings,
+          ruleId: body.mode === "apply" ? COST_IMPORT_RULE_IDS.importApplied : COST_IMPORT_RULE_IDS.importPlanned,
+          reason,
+          requestedByUserId: req.authCtx.userId ?? null,
+          appliedAt: body.mode === "apply" ? new Date() : null,
+        })
+        .returning();
 
-    if (body.mode === "apply" && resolved.length > 0) {
-      const CHUNK = 500;
-      const values = resolved.map(({ line, resolution }) => ({
-        batchId: batch!.id,
-        basis: "imported" as const,
-        vendor: line.vendor,
-        adapter: adapter.id,
-        sourceRow: line.sourceRow,
-        accountRef: line.accountRef,
-        accountKey: normalizeAccountKey(line.accountRef),
-        resolvedUserId: resolution.userId,
-        resolutionMethod: resolution.method,
-        resolutionDetail: resolution.detail,
-        resolutionMappingId: resolution.mappingId,
-        resolutionDomainRuleId: resolution.domainRuleId,
-        costCenter: line.costCenter,
-        periodStart: new Date(line.periodStart),
-        periodEnd: new Date(line.periodEnd),
-        amount: line.amount,
-        currency: line.currency,
-        billingKind: line.billingKind,
-        service: line.service,
-        description: line.description,
-        quantity: line.quantity,
-        unit: line.unit,
-        detail: line.detail,
-      }));
-      for (let i = 0; i < values.length; i += CHUNK) {
-        await db.insert(importedCostLines).values(values.slice(i, i + CHUNK));
+      if (body.mode === "apply" && resolved.length > 0) {
+        const CHUNK = 500;
+        const values = resolved.map(({ line, resolution }) => ({
+          batchId: row!.id,
+          basis: "imported" as const,
+          vendor: line.vendor,
+          adapter: adapter.id,
+          sourceRow: line.sourceRow,
+          accountRef: line.accountRef,
+          accountKey: normalizeAccountKey(line.accountRef),
+          resolvedUserId: resolution.userId,
+          resolutionMethod: resolution.method,
+          resolutionDetail: resolution.detail,
+          resolutionMappingId: resolution.mappingId,
+          resolutionDomainRuleId: resolution.domainRuleId,
+          costCenter: line.costCenter,
+          periodStart: new Date(line.periodStart),
+          periodEnd: new Date(line.periodEnd),
+          amount: line.amount,
+          currency: line.currency,
+          billingKind: line.billingKind,
+          service: line.service,
+          description: line.description,
+          quantity: line.quantity,
+          unit: line.unit,
+          detail: line.detail,
+        }));
+        for (let i = 0; i < values.length; i += CHUNK) {
+          await tx.insert(importedCostLines).values(values.slice(i, i + CHUNK));
+        }
       }
-    }
 
-    await audit(req.authCtx.userId, "cost_import_batch", batch!.id,
-      body.mode === "apply" ? COST_IMPORT_RULE_IDS.importApplied : COST_IMPORT_RULE_IDS.importPlanned,
-      "allow", reason, { payloadSha256: fingerprint, ...summary,
-        rowsParsed: parsed.rowsParsed, rowsAccepted: parsed.lines.length, rowsRefused: parsed.refusals.length });
+      await audit(req.authCtx.userId, "cost_import_batch", row!.id,
+        body.mode === "apply" ? COST_IMPORT_RULE_IDS.importApplied : COST_IMPORT_RULE_IDS.importPlanned,
+        "allow", reason, { payloadSha256: fingerprint, ...summary,
+          rowsParsed: parsed.rowsParsed, rowsAccepted: parsed.lines.length, rowsRefused: parsed.refusals.length }, tx);
+      return row!;
+    });
 
     return reply.status(body.mode === "apply" ? 201 : 200).send({
-      importId: batch!.id,
+      importId: batch.id,
       mode: body.mode,
       basis: "imported",
       adapter: adapter.id,
@@ -1271,7 +1279,7 @@ export function registerCostImportRoutes(app: FastifyInstance, db: Db): void {
       await audit(req.authCtx.userId, "user", null, COST_IMPORT_RULE_IDS.rosterPlanned, "allow",
         `roster dry run (${parsed.dialect}): ${parsed.rowsParsed} row(s), ${rowsAccepted} accepted, ` +
           `${rowsRefused} refused; would create ${counts.aliasesToCreate} and update ${counts.aliasesToUpdate} ` +
-          `alias(es), set ${counts.costCentersToSet} cost centre(s). Nothing was written.`,
+          `alias(es), set ${counts.costCentersToSet} cost centre(s). No alias or cost centre was changed; this audit row is the only record.`,
         { source: body.source ?? null, vendor: body.vendor, ...counts, rowsParsed: parsed.rowsParsed, rowsRefused });
       return reply.status(200).send({ ...base, applied: false });
     }
