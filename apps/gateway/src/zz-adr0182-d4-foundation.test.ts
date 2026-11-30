@@ -47,6 +47,7 @@ import {
   useCaseFeedback,
   useCaseFeedbackLinks,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import {
   ACCOUNTABILITY_MONITOR_RULE_IDS,
@@ -476,7 +477,7 @@ describe("ADR-0182 the use case's EU AI Act role", () => {
       .select()
       .from(auditLog)
       .where(and(eq(auditLog.ruleId, "use-case-eu-ai-act-role-refused"), eq(auditLog.objectId, uc)));
-    expect(refused?.effect).toBe("deny");
+    expect(refused?.effect).toBe(AUDIT_EFFECT.deny);
 
     // an admin narrows it only with a reason
     expect((await inject("PUT", PATH(uc), users.admin.auth, { role: "deployer" })).statusCode).toBe(422);

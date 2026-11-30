@@ -65,6 +65,7 @@ import {
   runMigrations,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import {
   COMPLIANCE_PACKS,
@@ -114,10 +115,10 @@ const post = (url: string, payload: unknown, headers = ADMIN) =>
 const get = (url: string, headers = ADMIN) => app.inject({ method: "GET", url, headers });
 
 async function auditRows(ruleId: string) {
-  return db.select().from(auditLog).where(eq(auditLog.ruleId, ruleId));
+  return db.select().from(auditLog).where(eq(auditLog.ruleId, ruleId)).orderBy(auditLog.at, auditLog.seq);
 }
 async function importRows() {
-  return db.select().from(onboardingImports);
+  return db.select().from(onboardingImports).orderBy(onboardingImports.createdAt);
 }
 async function userByEmail(email: string) {
   const [row] = await db.select().from(users).where(eq(users.email, email));
@@ -324,7 +325,7 @@ describe("an import cannot escalate privilege", () => {
 
       const after = await auditRows(ONBOARDING_RULE_IDS.importPrivilegeRefused);
       expect(after.length).toBe(before + 1);
-      expect(after.at(-1)!.effect).toBe("deny");
+      expect(after.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
 
       const refused = (await importRows()).filter(
         (r) => r.status === "refused" && r.ruleId === ONBOARDING_RULE_IDS.importPrivilegeRefused,
@@ -617,7 +618,7 @@ describe("an interrupted wizard resumes without a half-configured org", () => {
     const after = await auditRows(ONBOARDING_RULE_IDS.stepUpdated);
     expect(after.length).toBe(before + 1);
     expect(after.at(-1)!.objectType).toBe("onboarding_step");
-    expect(after.at(-1)!.effect).toBe("allow");
+    expect(after.at(-1)!.effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("an unknown step is a 404, not a silently created row", async () => {

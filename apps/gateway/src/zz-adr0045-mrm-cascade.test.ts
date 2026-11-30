@@ -41,6 +41,7 @@ import {
   projects,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -159,7 +160,7 @@ describe("ADR-0045 amendment 2026-11-14 — the cascade enforces the MRM gate pe
     expect(detail.projectId).toBe(projectId);
     expect(detail.enforcedBy).toBe("compliance_cascade");
     expect(detail.mrmRequiredBy).toEqual([TAG_REQ]);
-    expect(row!.effect).toBe("deny");
+    expect(row!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("per project, not org-wide: an unclassified project still dispatches", async () => {

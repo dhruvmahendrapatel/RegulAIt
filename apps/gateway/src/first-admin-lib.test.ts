@@ -22,7 +22,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { auditLog, createDb, eq, inArray, runMigrations, sql, users, type Db } from "@regulait/db";
+import { auditLog, createDb, eq, inArray, runMigrations, sql, users, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { verifyPassword } from "./auth.js";
 import { createFirstAdmin, FIRST_ADMIN_STATUS_DEMO_ONLY, firstAdminStatus } from "./first-admin-lib.js";
 import { closeAll, dropScratchDatabase } from "./testing/scratch-db.js";
@@ -160,7 +160,7 @@ describe("createFirstAdmin (first-admin-lib.ts)", () => {
     for (const a of rows) {
       expect(a.objectId).toBe(r.userId);
       expect(a.objectType).toBe("user");
-      expect(a.effect).toBe("allow");
+      expect(a.effect).toBe(AUDIT_EFFECT.allow);
       const text = JSON.stringify(a);
       expect(text).not.toContain(password);
       expect(text).not.toContain(u!.passwordHash!);

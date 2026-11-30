@@ -38,6 +38,7 @@ import {
   pmLinks,
   pmTriggerSettings,
   pmWorkTriggers,
+  pmWriteBacks,
   projects,
   runWithRlsPrincipal,
   sql,
@@ -50,6 +51,7 @@ import {
   mappingFor,
   matchTrigger,
   pmTriggerSettingsSchema,
+  PM_ITEM_MIRROR_MACHINE,
   PM_WORK_TRIGGER_MACHINE,
   type PmTriggerSettings,
   type PmTriggerSignal,
@@ -63,7 +65,7 @@ import { errMessage } from "./err-serializer.js";
 import { requireStepUp } from "./step-up.js";
 import { whereFrom } from "./state-transition.js";
 import { settingsOf } from "./pm-trigger-settings.js";
-import { syncPmWriteBacks } from "./pm-write-back.js";
+import { pmItemMirrorStateOf, syncPmWriteBacks } from "./pm-write-back.js";
 
 export { settingsOf };
 import { SHADOW_AI_REMEDIATION_CHANGE_TYPE } from "./shadow-ai-remediation.js";
@@ -595,8 +597,19 @@ export function registerPmTriggerRoutes(app: FastifyInstance, db: Db): void {
       .orderBy(desc(pmWorkTriggers.createdAt), desc(pmWorkTriggers.id))
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);
+    // E21 (3): what each item has been told of its workflow's lifecycle (PM_ITEM_MIRROR_MACHINE), with the declared
+    // moves from there, so a person or an agent reads "compensating" rather than the compensation stage's status
+    const ledger = page.length
+      ? await db
+          .select({ triggerId: pmWriteBacks.triggerId, kind: pmWriteBacks.kind, sourceKey: pmWriteBacks.sourceKey })
+          .from(pmWriteBacks)
+          .where(and(inArray(pmWriteBacks.triggerId, page.map((t) => t.id)), inArray(pmWriteBacks.kind, ["started", "compensating", "outcome"])))
+      : [];
     return {
-      triggers: page,
+      triggers: page.map((t) => {
+        const told = pmItemMirrorStateOf(ledger.filter((r) => r.triggerId === t.id));
+        return { ...t, itemMirror: told === null ? null : PM_ITEM_MIRROR_MACHINE.describe(told) };
+      }),
       nextBefore: rows.length > q.limit ? page[page.length - 1]!.createdAt.toISOString() : null,
     };
   });

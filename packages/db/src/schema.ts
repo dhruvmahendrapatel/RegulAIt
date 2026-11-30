@@ -290,6 +290,15 @@ export const users = pgTable("users", {
    * account. A connector that correlates by SCIM id first can find the
    * existing row and re-map the email onto it. */
   scimExternalId: text("scim_external_id"),
+  /** ADR-0037 amendment (pending migration `users_scim_name_title`): the SCIM
+   * `name.givenName`, `name.familyName` and `title` that Entra ID's default
+   * mapping sends. IdP-asserted profile text, written only from SCIM; NULL =
+   * never sent. They grant nothing (not in the 0313 users guard), and
+   * `name.formatted` stays `displayName`. DB CHECKs: 1-256 chars, trimmed, no
+   * control characters. */
+  givenName: text("given_name"),
+  familyName: text("family_name"),
+  jobTitle: text("job_title"),
   /** login lockout counters (org_settings dials set the thresholds) */
   failedLoginCount: integer("failed_login_count").notNull().default(0),
   lastFailedLoginAt: timestamp("last_failed_login_at", { withTimezone: true }),
@@ -978,11 +987,14 @@ export const mcpServers = pgTable("mcp_servers", {
   executionProfileId: uuid("execution_profile_id").references((): AnyPgColumn => executionProfiles.id, { onDelete: "restrict" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  // ADR-0364 (migration `pending/robots.sql`): 'first_party', a server the gateway serves in-process; never in the
-  // org's enable-list (mcp_upstream_transports), and its url is always `regulait:<name>`
-  check("mcp_servers_transport_check", sql`${t.transport} IN ('streamable_http', 'sse', 'stdio', 'first_party')`),
+  // ADR-0364 (migration `robots`): 'first_party', a server the gateway serves in-process; never in the
+  // org's enable-list (mcp_upstream_transports), and its url is always `regulait:<name>`.
+  // ADR-0353 (migration `openapi_tool_sources`): 'openapi', an in-process server generated from an imported document;
+  // its url is always the `openapi:<name>` sentinel, and only an `openapi` row may carry one
+  check("mcp_servers_transport_check", sql`${t.transport} IN ('streamable_http', 'sse', 'stdio', 'first_party', 'openapi')`),
   check("mcp_servers_first_party_url_check", sql`(${t.transport} = 'first_party') = (${t.url} LIKE 'regulait:%')`),
   uniqueIndex("mcp_servers_first_party_url_uq").on(t.url).where(sql`${t.transport} = 'first_party'`),
+  check("mcp_servers_openapi_shape", sql`(${t.transport} = 'openapi') = (${t.url} LIKE 'openapi:%')`),
   check("mcp_servers_execution_profile_check", sql`${t.executionProfileId} IS NULL OR ${t.transport} = 'stdio'`),
   check("mcp_servers_disclose_agent_ids_check", sql`NOT ${t.discloseAgentWorkloadIds} OR ${t.identityPropagation} = 'signed_assertion'`),
   check(
@@ -1109,8 +1121,24 @@ export const a2aAgents = pgTable(
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    // --- ADR-0231 B3 (migration `pending/a2a_gateway_connections`) ---
+    /** the agent gateway it was imported from (null = registered by url); the provider is the connection's, not copied */
+    gatewayConnectionId: uuid("gateway_connection_id").references((): AnyPgColumn => a2aGatewayConnections.id, { onDelete: "set null" }),
+    /** the ARD entry identifier it was imported under (the catalogue's own key) */
+    ardIdentifier: text("ard_identifier"),
+    /** ADR-0231 §3: the card's protocol version as published (0.3.x or 1.x), and a hash of the raw card as fetched */
+    cardProtocolVersion: text("card_protocol_version"),
+    cardRawSha256: text("card_raw_sha256"),
+    /** a refreshed card held for review: never used for a call until an admin accepts it (snapshot exception, ADR-0200:
+     * the remote party's card as fetched, kept to be diffed and accepted, its source of truth is the remote) */
+    pendingCard: jsonb("pending_card").$type<Record<string, unknown>>(),
+    pendingCardRawSha256: text("pending_card_raw_sha256"),
+    pendingCardFetchedAt: timestamp("pending_card_fetched_at", { withTimezone: true }),
   },
-  (t) => [unique("a2a_agents_name_uq").on(t.name)],
+  (t) => [
+    unique("a2a_agents_name_uq").on(t.name),
+    uniqueIndex("a2a_agents_gateway_ard_uq").on(t.gatewayConnectionId, t.ardIdentifier),
+  ],
 );
 export type A2aAgentRow = typeof a2aAgents.$inferSelect;
 
@@ -1552,6 +1580,19 @@ export type McpBundleGrantRow = typeof mcpBundleGrants.$inferSelect;
 // No FKs on purpose: audit records must survive user/server deletion.
 // One audit trail for every object type (§7): MCP tool calls fill
 // serverId/toolName; agent and connector decisions fill objectId/detail.
+/**
+ * The `audit_log.effect` vocabulary (PENDING.md S7). It spells the approval case `require_approval`; the gateway's
+ * `GovernedToolCallOutcome.kind` spells it `approval_required`. Assert audit rows against these constants, never a
+ * hand-typed literal, so the wrong spelling cannot pass silently.
+ */
+export const AUDIT_EFFECT_VALUES = ["allow", "deny", "require_approval"] as const;
+export type AuditEffect = (typeof AUDIT_EFFECT_VALUES)[number];
+export const AUDIT_EFFECT = {
+  allow: "allow",
+  deny: "deny",
+  requireApproval: "require_approval",
+} as const satisfies Record<string, AuditEffect>;
+
 export const auditLog = pgTable(
   "audit_log",
   {
@@ -2195,7 +2236,7 @@ export const auditLog = pgTable(
     detail: jsonb("detail"),
     serverId: uuid("server_id"),
     toolName: text("tool_name"),
-    effect: text("effect", { enum: ["allow", "deny", "require_approval"] }).notNull(),
+    effect: text("effect", { enum: AUDIT_EFFECT_VALUES }).notNull(),
     ruleId: text("rule_id").notNull(),
     ruleChain: jsonb("rule_chain").notNull(),
     reason: text("reason").notNull(),
@@ -5352,6 +5393,8 @@ export const orgSettings = pgTable(
     /** ADR-0219 (P10, migration 0253): calls to remote agents over A2A. FALSE (the default, ADR-0180) = no remote
      * agent can be registered or called; an admin may turn it on (settings_relax step-up, audited). */
     a2aEnabled: boolean("a2a_enabled").notNull().default(false),
+    /** ADR-0231 §5: SAP Agent Gateway connections, their import and their agents' calls. Off by default (ADR-0180). */
+    sapAgentGatewayEnabled: boolean("sap_agent_gateway_enabled").notNull().default(false),
     /** ADR-0236 (P11, migration `mcp_bundles`): governed MCP bundles. FALSE (the default, ADR-0180) = no bundle can be created,
      * changed or granted, and the gateway loads no bundle grant; an admin may turn it on (settings_relax step-up, audited). */
     mcpBundlesEnabled: boolean("mcp_bundles_enabled").notNull().default(false),
@@ -5900,7 +5943,7 @@ export const orgSettings = pgTable(
     ),
     check(
       "org_settings_mcp_upstream_transports_check",
-      sql`jsonb_typeof(${t.mcpUpstreamTransports}) = 'array' AND ${t.mcpUpstreamTransports} <@ '["streamable_http", "sse", "stdio"]'::jsonb`,
+      sql`jsonb_typeof(${t.mcpUpstreamTransports}) = 'array' AND ${t.mcpUpstreamTransports} <@ '["streamable_http", "sse", "stdio", "openapi"]'::jsonb`,
     ),
     check(
       "org_settings_mcp_protocol_methods_check",
@@ -19290,6 +19333,79 @@ export const workflowTemplateVersionFragments = pgTable(
 );
 // ===== end ADR-0341 =====
 
+// ===== ADR-0353 (lane E34): governed MCP tools from an OpenAPI document or REST endpoint list =====
+/** The declared lifecycle (`OPENAPI_OPERATION_TRANSITIONS` in @regulait/shared); the DB checks the value set. */
+export const OPENAPI_OPERATION_STATE_VALUES = ["staged", "approved", "drifted", "rejected", "withdrawn"] as const;
+
+/**
+ * One imported OpenAPI document (or REST endpoint list) and the `openapi` MCP server it is served as. The base URL is
+ * the admin's, never the document's `servers` entry; it is re-checked by the egress guard on every connect. The
+ * document itself is not stored: only its digest, title and version, and each operation's generated definition.
+ */
+export const openapiToolSources = pgTable(
+  "openapi_tool_sources",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    mcpServerId: uuid("mcp_server_id")
+      .notNull()
+      .references(() => mcpServers.id, { onDelete: "cascade" }),
+    baseUrl: text("base_url").notNull(),
+    sourceKind: text("source_kind", { enum: ["openapi", "rest_endpoints"] }).notNull(),
+    specTitle: text("spec_title"),
+    specVersion: text("spec_version"),
+    specDigest: text("spec_digest").notNull(),
+    importedBy: uuid("imported_by").references(() => users.id, { onDelete: "set null" }),
+    importedAt: timestamp("imported_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("openapi_tool_sources_server_uq").on(t.mcpServerId),
+    check("openapi_tool_sources_kind_check", sql`${t.sourceKind} IN ('openapi', 'rest_endpoints')`),
+    check("openapi_tool_sources_digest_check", sql`${t.specDigest} ~ '^[0-9a-f]{64}$'`),
+    check("openapi_tool_sources_base_url_check", sql`${t.baseUrl} ~ '^https?://' AND char_length(${t.baseUrl}) <= 2048`),
+  ],
+);
+export type OpenapiToolSourceRow = typeof openapiToolSources.$inferSelect;
+
+/**
+ * One generated tool of a source and where it is in its lifecycle. Only `approved` is served. `imported_definition`
+ * and `approved_definition` are point-in-time snapshots (ADR-0200 exception, like ADR-0246's pins): what the last
+ * import generated and what an admin approved, kept so a re-import's drift can be reviewed. The checks tie the state
+ * to the digests, so a row written around the API cannot serve a definition nobody approved.
+ */
+export const openapiToolOperations = pgTable(
+  "openapi_tool_operations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => openapiToolSources.id, { onDelete: "cascade" }),
+    operationKey: text("operation_key").notNull(),
+    toolName: text("tool_name").notNull(),
+    state: text("state", { enum: OPENAPI_OPERATION_STATE_VALUES }).notNull().default("staged"),
+    importedDefinition: jsonb("imported_definition").notNull(),
+    importedDigest: text("imported_digest").notNull(),
+    approvedDefinition: jsonb("approved_definition"),
+    approvedDigest: text("approved_digest"),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    stateChangedAt: timestamp("state_changed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("openapi_tool_operations_key_uq").on(t.sourceId, t.operationKey),
+    // one served tool per name on a server; a withdrawn or rejected operation may share a name with its successor
+    uniqueIndex("openapi_tool_operations_served_name_uq").on(t.sourceId, t.toolName).where(sql`${t.state} = 'approved'`),
+    check("openapi_tool_operations_state_check", sql`${t.state} IN ('staged', 'approved', 'drifted', 'rejected', 'withdrawn')`),
+    check("openapi_tool_operations_digest_check", sql`${t.importedDigest} ~ '^[0-9a-f]{64}$' AND (${t.approvedDigest} IS NULL OR ${t.approvedDigest} ~ '^[0-9a-f]{64}$')`),
+    check("openapi_tool_operations_tool_name_check", sql`${t.toolName} ~ '^[A-Za-z0-9_-]{1,64}$'`),
+    check(
+      "openapi_tool_operations_approval_check",
+      sql`(${t.approvedDigest} IS NULL) = (${t.approvedDefinition} IS NULL) AND (${t.state} <> 'approved' OR ${t.approvedDigest} = ${t.importedDigest}) AND (${t.state} <> 'drifted' OR (${t.approvedDigest} IS NOT NULL AND ${t.approvedDigest} <> ${t.importedDigest}))`,
+    ),
+  ],
+);
+export type OpenapiToolOperationRow = typeof openapiToolOperations.$inferSelect;
+// ===== end ADR-0353 =====
 // ===== ADR-0340 slice 3 (lane E21): canary rollout, instance pinning and governed in-flight migration =====
 // Built on ADR-0341's `workflow_template_versions` (the one version store). Pending migration
 // `workflow_template_canary_pinning`. Deployment-wide like `workflow_templates`: no tenant column, no RLS policy.
@@ -19499,6 +19615,67 @@ export const a2aAgentRevocations = pgTable(
   ],
 );
 export type A2aAgentRevocationRow = typeof a2aAgentRevocations.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Lane L2 (ADR-0231 B3): agent gateway connections. Migration `pending/a2a_gateway_connections`.
+// ---------------------------------------------------------------------------
+
+/**
+ * One agent gateway (SAP Agent Gateway) an admin connected: where its ARD catalogue is, and the client-credentials
+ * identity used ONLY to read that catalogue (ADR-0231 §2, §4). The secret is the data-key envelope, listed in
+ * CIPHERTEXT_COLUMNS, never returned. Agents imported from it point here (`a2a_agents.gateway_connection_id`).
+ */
+export const a2aGatewayConnections = pgTable(
+  "a2a_gateway_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    provider: text("provider", { enum: ["sap_agent_gateway"] }).notNull(),
+    /** the gateway's origin; the ARD manifest, every card and every agent interface must be on it */
+    baseUrl: text("base_url").notNull(),
+    tokenEndpoint: text("token_endpoint").notNull(),
+    clientId: text("client_id").notNull(),
+    clientSecretCiphertext: text("client_secret_ciphertext").notNull(),
+    clientSecretLast4: text("client_secret_last4").notNull(),
+    /** RFC 8707 `resource` for the discovery token, when the gateway asks for one */
+    resource: text("resource"),
+    scope: text("scope"),
+    allowPrivateRanges: boolean("allow_private_ranges"),
+    enabled: boolean("enabled").notNull().default(true),
+    lastImportedAt: timestamp("last_imported_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("a2a_gateway_connections_name_uq").on(t.name)],
+);
+export type A2aGatewayConnectionRow = typeof a2aGatewayConnections.$inferSelect;
+
+/**
+ * ADR-0231 §2 ("new skills are not callable until someone is granted them"): when an admin accepted a pending card that
+ * ADDED a skill. A whole-agent grant (`skill_id` null) covers only the skills the agent had when the grant was made, so a
+ * whole-agent grant older than a skill's acceptance does not reach that skill; a fresh grant does. A skill with no row
+ * here was on the card the agent was registered with. One row per (agent, skill): accepting the same skill again after
+ * it was removed moves `accepted_at` forward. Written only by the accept route in `a2a-gateway.ts`, in the transaction
+ * that makes the card the stored one.
+ */
+export const a2aAgentSkillAcceptances = pgTable(
+  "a2a_agent_skill_acceptances",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => a2aAgents.id, { onDelete: "cascade" }),
+    skillId: text("skill_id").notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+    acceptedBy: uuid("accepted_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    uniqueIndex("a2a_agent_skill_acceptances_uq").on(t.agentId, t.skillId),
+    check("a2a_agent_skill_acceptances_skill_check", sql`char_length(${t.skillId}) BETWEEN 1 AND 128`),
+  ],
+);
+export type A2aAgentSkillAcceptanceRow = typeof a2aAgentSkillAcceptances.$inferSelect;
 
 // ---------------------------------------------------------------------------
 // ADR-0327 addendum (lane E12, migration `decision_tables`) — business-authored decision tables. A table is bound to one
@@ -21691,13 +21868,13 @@ export const pmWriteBacks = pgTable(
     triggerId: uuid("trigger_id")
       .notNull()
       .references(() => pmWorkTriggers.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["started", "signoff_request", "approval", "pr_link", "outcome"] }).notNull(),
+    kind: text("kind", { enum: ["started", "signoff_request", "approval", "pr_link", "compensating", "outcome"] }).notNull(),
     sourceKey: text("source_key").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("pm_write_backs_key_uq").on(t.triggerId, t.kind, t.sourceKey),
-    check("pm_write_backs_kind_ck", sql`${t.kind} IN ('started', 'signoff_request', 'approval', 'pr_link', 'outcome')`),
+    check("pm_write_backs_kind_ck", sql`${t.kind} IN ('started', 'signoff_request', 'approval', 'pr_link', 'compensating', 'outcome')`),
   ],
 );
 

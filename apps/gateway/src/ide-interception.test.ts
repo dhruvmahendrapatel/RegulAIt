@@ -13,6 +13,7 @@ import {
   runMigrations,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxDataPostureForTest } from "./testing/strict-data-posture.js";
@@ -853,7 +854,7 @@ describe("an unresolvable model is DEFAULT-DENY, never a pass-through", () => {
       .where(and(eq(auditLog.userId, devId), eq(auditLog.ruleId, "model_not_mapped")));
     const mine = unmapped.filter((row) => (row.detail as { requestedModel?: string }).requestedModel === model);
     expect(mine).toHaveLength(1);
-    expect(mine[0]!.effect).toBe("deny");
+    expect(mine[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(mine[0]!.objectType).toBe("agent");
 
     const bogus = "00000000-0000-4000-8000-0000000000fe";
@@ -869,7 +870,7 @@ describe("an unresolvable model is DEFAULT-DENY, never a pass-through", () => {
       .from(auditLog)
       .where(and(eq(auditLog.userId, devId), eq(auditLog.ruleId, "agent_not_resolvable"), eq(auditLog.objectId, bogus)));
     expect(named).toHaveLength(1);
-    expect(named[0]!.effect).toBe("deny");
+    expect(named[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 });
 

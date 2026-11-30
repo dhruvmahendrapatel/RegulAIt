@@ -57,6 +57,9 @@ export const DELIBERATELY_API_ONLY = new Map([
   // census KNOWN_UI_GAPS). RAISED for the master's review on the PR: delete these entries when the controls land
   ["/v1/a2a/agents/:x/role-grants/:x", "removing a role's access to a remote agent: API-only until the controls on #453 (lane L2 brief)"],
   ["/v1/a2a/agents/:x/revocations/:x", "lifting a person's revocation on a remote agent: API-only until the controls on #453 (lane L2 brief)"],
+  // Lane L2 (ADR-0231 B3): the Connect SAP Agent Gateway panel is slice B5 on #453
+  ["/v1/a2a/gateway-connections/:x", "removing an agent gateway connection (step-up): API-only until the B5 panel on #453 (lane L2 brief)"],
+  ["/v1/a2a/agents/:x/pending-card", "rejecting a changed remote-agent card: API-only until the B5 panel on #453 (lane L2 brief)"],
   // ADR-0230 A2 (P19, Lane L3): the UI is built by the design builder; delete this entry when the screen lands
   // ADR-0350 (lane E31): each removal relaxes a device's policy and is a settings_relax step-up, audited
   ["/v1/endpoint-device-groups/:x", "deleting an endpoint device group (settings_relax step-up). ADR-0350 (lane E31): master brief rule 3, API-only; the device-group screen is requested on #453 (route census KNOWN_UI_GAPS). Delete this entry when the screen lands"],
@@ -132,6 +135,7 @@ export const NO_REMOVE_BY_DESIGN = new Map([
   ["/v1/privacy/processing-records", "a record of processing is retired with PATCH status \"retired\", not deleted, so past dispatch decisions stay traceable to it"],
   ["/v1/servers/:x/high-risk-policy", "ADR-0246: not a collection of its own; applying the template writes an ordinary approval rule and rate limit, each removed with DELETE /v1/rules/:kind/:ruleId (audited)"],
   ["/v1/servers/:x/tools", "tools come from the server's manifest; a tool is stopped with halt, and the server's own lifecycle is G4"],
+  ["/v1/openapi-tool-sources", "ADR-0353: a source is its 'openapi' MCP server's import; it is removed with that server (DELETE /v1/servers/:serverId, FK cascade), and an operation is taken out of service with its revoke event"],
   ["/v1/agents/:x/usage-extractor/versions", "ADR-0241: a usage-mapping version is immutable evidence of how a usage row's counts were read (usage_events names it); a newer version supersedes it and POST .../usage-extractor/deactivate stops it, it is never deleted"],
   ["/v1/model-drift/monitors/:x/reports", "a drift report is the point-in-time comparison its alerts cite; reports go only with their monitor (DELETE /v1/model-drift/monitors/:id, audited with the count removed)"],
 ]);

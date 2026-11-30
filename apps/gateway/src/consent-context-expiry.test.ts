@@ -18,6 +18,7 @@ import {
   runMigrations,
   sql,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { DEFAULT_APPROVAL_TTL_HOURS } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -531,7 +532,7 @@ describe("F14 — atomicity", () => {
     const signed = await queueAndApprove(EPOCH, args);
     const evaluated = await governedEvaluate(db, callerId, serverId,
       { serverId, name: EPOCH, kind: "write" }, args, undefined, undefined, undefined, undefined, undefined, undefined, { actor: null });
-    expect(evaluated.decision.effect).toBe("allow");
+    expect(evaluated.decision.effect).toBe(AUDIT_EFFECT.allow);
     expect(evaluated.approvedApprovalId).toBe(signed);
     await activateRuleVersion(ruleIdFor.get(EPOCH)!, { writeOnly: false });
 
@@ -685,7 +686,7 @@ describe("F14 — the audit evidence, and what it must not contain", () => {
       (r) => (r.detail as Record<string, unknown>).approvalId === signed,
     );
     expect(mine).toBeTruthy();
-    expect(mine!.effect).toBe("deny");
+    expect(mine!.effect).toBe(AUDIT_EFFECT.deny);
     expect((mine!.detail as Record<string, unknown>).retirementReason).toBe("context_changed");
     expect(mine!.reason).toContain("policy context");
 
@@ -713,7 +714,7 @@ describe("F14 — the audit evidence, and what it must not contain", () => {
       .orderBy(desc(auditLog.at));
     const mine = rows.find((r) => (r.detail as Record<string, unknown>).approvalId === signed);
     expect(mine).toBeTruthy();
-    expect(mine!.effect).toBe("deny");
+    expect(mine!.effect).toBe(AUDIT_EFFECT.deny);
     expect((mine!.detail as Record<string, unknown>).retirementReason).toBe("expired");
     expect(mine!.reason).toContain("expired");
   });

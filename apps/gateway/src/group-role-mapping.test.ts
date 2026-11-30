@@ -57,6 +57,7 @@ import {
   sql,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { installLicenseFixture, removeLicenseFixture } from "./testing/license-fixture.js";
@@ -845,7 +846,7 @@ describe("ADR-0038 — OIDC login, and the missing-claim fail-safe end to end", 
       .select().from(auditLog)
       .where(and(eq(auditLog.ruleId, "oidc-groups-overage-unresolved"), eq(auditLog.objectId, u)))
       .orderBy(desc(auditLog.at)).limit(1);
-    expect(refusal?.effect).toBe("deny");
+    expect(refusal?.effect).toBe(AUDIT_EFFECT.deny);
     expect(refusal?.detail).toMatchObject({ signal: "claim_sources", reason: "issuer_not_supported" });
     const [rec] = await db
       .select().from(auditLog)

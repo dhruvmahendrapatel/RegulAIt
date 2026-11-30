@@ -22,7 +22,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, auditLog, createDb, desc, eq, mcpServers, runMigrations, type Db } from "@regulait/db";
+import { and, auditLog, createDb, desc, eq, mcpServers, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { TIMEOUT_DEFAULTS, resolveTimeoutConfig } from "./timeouts.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -175,7 +175,7 @@ describe("an upstream that is not there", () => {
 
     const row = await latestAudit("mcp-upstream-unreachable");
     expect(row).not.toBeNull();
-    expect(row!.effect).toBe("deny");
+    expect(row!.effect).toBe(AUDIT_EFFECT.deny);
     expect(row!.serverId).toBe(id);
     // "we refused to reach it" and "we could not reach it" send an operator to
     // a policy screen and a network respectively — one shared id would answer
@@ -410,7 +410,7 @@ describe("the circuit breaker", () => {
       .where(and(eq(auditLog.ruleId, "mcp-upstream-breaker-opened"), eq(auditLog.serverId, id)));
     // exactly one transition, not one row per refused call
     expect(opened).toHaveLength(1);
-    expect(opened[0]!.effect).toBe("deny");
+    expect(opened[0]!.effect).toBe(AUDIT_EFFECT.deny);
   }, 30_000);
 
   it("after the cooldown it probes, and a recovered upstream closes it", async () => {

@@ -48,6 +48,7 @@ import {
   workflowInstances,
   workflowTemplates,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { resolveProvider, type MockGitProvider } from "@regulait/git-provider";
 import { builderKit, type BuilderKit, type Person } from "./testing/builder-fixture.js";
@@ -130,7 +131,7 @@ async function externalEffects(instanceId: string) {
   return rows.map((r) => r.ruleId);
 }
 async function refusals(instanceId: string) {
-  return db.select().from(auditLog).where(sql`${auditLog.ruleId} = ${REFUSED_RULE} and ${auditLog.objectId} = ${instanceId}`);
+  return db.select().from(auditLog).where(sql`${auditLog.ruleId} = ${REFUSED_RULE} and ${auditLog.objectId} = ${instanceId}`).orderBy(auditLog.at, auditLog.seq);
 }
 async function instanceRow(instanceId: string) {
   const [i] = await db.select().from(workflowInstances).where(eq(workflowInstances.id, instanceId));
@@ -158,7 +159,7 @@ async function expectRefusedAt(instanceId: string, useCaseId: string, stageId: s
   expect(ctx.executing, "no claim was taken").toBeUndefined();
   const rows = await refusals(instanceId);
   expect(rows.length).toBeGreaterThanOrEqual(1);
-  expect(rows.at(-1)!.effect).toBe("deny");
+  expect(rows.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
   expect(rows.at(-1)!.detail).toMatchObject({ stageId, code: "bom_signing_unavailable", path });
   expect(await useCaseStatus(useCaseId)).toBe(useCaseWas);
   expect(await approvalSnapshots(useCaseId)).toEqual([]);

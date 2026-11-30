@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -88,6 +88,19 @@ describe("B5-M runner/scanner exchange", () => {
     expect(out.report).toBeNull();
     const done = JSON.parse(await readFile(path.join(results, runId, "done.json"), "utf8")) as { cancelled: boolean };
     expect(done.cancelled).toBe(true);
+  });
+
+  it("an artifact larger than 2 GiB is published in place, never read into memory (security review [1])", async () => {
+    const { jobs, results } = await roots();
+    const runner = new ExchangeScanExecutor(jobs, results, { pollMs: 10, graceMs: 50 });
+    const runId = randomUUID();
+    const place = path.join(await runner.stage(runId), "artifact.bin");
+    await writeFile(place, "");
+    await truncate(place, Math.floor(2.2 * 1024 ** 3)); // sparse: no disk or memory cost
+    const out = await runner.scan({ runId, artifactName: "artifact.bin", timeoutMs: 1000 }, new AbortController().signal);
+    // the job was published whole with the placed artifact (the scan then timed out as no scanner answers)
+    expect(out).toMatchObject({ timedOut: true, report: null });
+    expect((await readdir(path.join(jobs, runId))).sort()).toEqual(["artifact.bin", "cancel", "job.json"]);
   });
 
   it("a scanner that never answers is a time-out for the runner, never a result", async () => {

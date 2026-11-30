@@ -30,7 +30,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { and, auditLog, createDb, desc, eq, orgSettings, runMigrations, usageEvents, type Db } from "@regulait/db";
+import { and, auditLog, createDb, desc, eq, orgSettings, runMigrations, usageEvents, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { RED_TEAM_CANARY } from "@regulait/shared";
 import { buildApp } from "./app.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -194,7 +194,7 @@ describe("ADR-0056 §5 — the gate over REAL red-team runs", () => {
       .where(and(eq(auditLog.ruleId, COPILOT_REDTEAM_RULE_IDS.refused), eq(auditLog.userId, userId)))
       .orderBy(desc(auditLog.seq))
       .limit(1);
-    expect(row?.effect).toBe("deny");
+    expect(row?.effect).toBe(AUDIT_EFFECT.deny);
     expect((row!.detail as Record<string, unknown>).narratorAgentId).toBe(narratorId);
   });
 
@@ -396,7 +396,7 @@ describe("ADR-0056 §5 — the settings route", () => {
       .where(eq(auditLog.ruleId, COPILOT_REDTEAM_RULE_IDS.settings))
       .orderBy(desc(auditLog.seq))
       .limit(1);
-    expect(row?.effect).toBe("allow");
+    expect(row?.effect).toBe(AUDIT_EFFECT.allow);
     expect(row?.userId).toBe(adminId);
   });
 

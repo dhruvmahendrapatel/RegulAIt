@@ -10,6 +10,7 @@ import {
   eq,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { DEFAULT_COMPLIANCE_PACKS } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -275,7 +276,7 @@ describe("a use case maps to ANY shipped framework", () => {
     ] as const) {
       const manage = pack.controls.find((c) => c.controlRef === ref);
       expect(manage?.collector, `v${pack.version} ${ref}`).toBe("audit_decisions");
-      expect((manage?.collectorParams as { effect?: string })?.effect).toBe("deny");
+      expect((manage?.collectorParams as { effect?: string })?.effect).toBe(AUDIT_EFFECT.deny);
     }
     expect(latest.controls.some((c) => c.controlRef === "nist-ai-rmf:MANAGE-2.2")).toBe(false);
   });
@@ -329,7 +330,7 @@ describe("a project-attributed refusal is countable evidence", () => {
       .from(compliancePackControls)
       .where(eq(compliancePackControls.controlRef, `${PRIMARY_FRAMEWORK}:MANAGE-2.2`));
     expect(control?.collector).toBe("audit_decisions");
-    expect((control?.collectorParams as { effect?: string })?.effect).toBe("deny");
+    expect((control?.collectorParams as { effect?: string })?.effect).toBe(AUDIT_EFFECT.deny);
   });
 });
 
@@ -360,13 +361,13 @@ describe("disabling an agent is an audited act", () => {
     const disabled = await rows("agent-disabled");
     expect(disabled).toHaveLength(1);
     // turning it OFF starts refusing, so it is recorded as a deny
-    expect(disabled[0]!.effect).toBe("deny");
+    expect(disabled[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(disabled[0]!.detail).toMatchObject({ from: true, to: false });
 
     await post(`/v1/agents/${agentId}/enabled`, { enabled: true });
     const enabled = await rows("agent-enabled");
     expect(enabled).toHaveLength(1);
-    expect(enabled[0]!.effect).toBe("allow");
+    expect(enabled[0]!.effect).toBe(AUDIT_EFFECT.allow);
 
     // PAIRED NEGATIVE: a no-op write mints no row. Without this, a route that
     // audited unconditionally would pass everything above while filling the

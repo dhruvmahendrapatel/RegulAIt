@@ -48,6 +48,7 @@ import {
   type Db,
   type OrgSettingsRow,
   approvalRules,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { installLicenseFixture, removeLicenseFixture } from "./testing/license-fixture.js";
@@ -537,7 +538,7 @@ describe("ADR-0036 — signature is the whole security model", () => {
     expect(res.statusCode).toBe(401);
     expect(res.json().error).toBe("saml_validation_failed");
     const audit = await latestAudit("saml-login-failed");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("REFUSES a tampered assertion body (the email swapped after signing)", async () => {
@@ -595,7 +596,7 @@ describe("ADR-0036 — the mandatory assertion conditions", () => {
     const { res } = await roundTrip(p.id, { email, recipient: "https://evil.example/acs" });
     expect(res.statusCode).toBe(403);
     expect(res.json().error).toBe("saml_recipient_mismatch");
-    expect((await latestAudit("saml-recipient-refused"))!.effect).toBe("deny");
+    expect((await latestAudit("saml-recipient-refused"))!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("REFUSES an expired NotOnOrAfter (well past the bounded skew)", async () => {
@@ -662,7 +663,7 @@ describe("ADR-0036 — replay and initiation mode", () => {
     expect(second.statusCode).toBe(403);
     expect(second.json().error).toBe("saml_assertion_replayed");
     expect(second.cookies.find((c) => c.name === "regulait_session")).toBeUndefined();
-    expect((await latestAudit("saml-assertion-replayed"))!.effect).toBe("deny");
+    expect((await latestAudit("saml-assertion-replayed"))!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("REFUSES a replayed SOLICITED assertion (the correlation row is single-use)", async () => {
@@ -778,7 +779,7 @@ describe("ADR-0036 — identity mapping, JIT and the domain backstop", () => {
     expect(res.statusCode).toBe(403);
     expect(res.json().error).toBe("unknown_user");
     const audit = await latestAudit("saml-unknown-subject");
-    expect(audit!.effect).toBe("deny");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.deny);
     expect((audit!.detail as Record<string, unknown>).email).toBe(email);
     const [none] = await db.select().from(users).where(eq(users.email, email));
     expect(none).toBeUndefined();
@@ -805,7 +806,7 @@ describe("ADR-0036 — identity mapping, JIT and the domain backstop", () => {
       .where(and(eq(roleAssignments.userId, created!.id), eq(roleAssignments.roleId, roleId)));
     expect(assignment).toBeTruthy();
     const audit = await latestAudit("saml-user-provisioned");
-    expect(audit!.effect).toBe("allow");
+    expect(audit!.effect).toBe(AUDIT_EFFECT.allow);
     expect((audit!.detail as Record<string, unknown>).defaultRoleId).toBe(roleId);
   });
 
@@ -840,7 +841,7 @@ describe("ADR-0036 — identity mapping, JIT and the domain backstop", () => {
     expect(res.json().error).toBe("email_domain_not_allowed");
     const [none] = await db.select().from(users).where(eq(users.email, email));
     expect(none).toBeUndefined();
-    expect((await latestAudit("saml-domain-refused"))!.effect).toBe("deny");
+    expect((await latestAudit("saml-domain-refused"))!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("maps from a configured email ATTRIBUTE when the NameID is not an emailAddress", async () => {

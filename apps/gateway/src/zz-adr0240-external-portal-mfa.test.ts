@@ -37,6 +37,7 @@ import {
   supplierSessions,
   trustPublications,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { PORTAL_STEP_COOKIE, EXTERNAL_MFA_LIMITS, SUPPLIER_SESSION_COOKIE } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -238,7 +239,7 @@ describe("supplier portal second factor", () => {
     expect(wrong.statusCode).toBe(401);
     expect(wrong.json().error).toBe("mfa_code_invalid");
     expect(cookieNamed(wrong, SUPPLIER_SESSION_COOKIE)).toBeUndefined();
-    expect((await lastAudit("supplier-mfa-code-rejected", accessId))?.effect).toBe("deny");
+    expect((await lastAudit("supplier-mfa-code-rejected", accessId))?.effect).toBe(AUDIT_EFFECT.deny);
 
     // the right code proves the enrolment and opens the session; the challenge cookie is cleared
     const ok = await verify(challengeOf(r), codeNow(secret));
@@ -305,7 +306,7 @@ describe("supplier portal second factor", () => {
     expect(last!.statusCode).toBe(423);
     expect(last!.json().error).toBe("mfa_locked");
     const audit = await lastAudit("supplier-mfa-lockout", accessId);
-    expect(audit?.effect).toBe("deny");
+    expect(audit?.effect).toBe(AUDIT_EFFECT.deny);
     // the right code no longer opens anything: the challenge was revoked with the lock
     const late = await verify(ch, codeNow(secret, 1));
     expect(late.statusCode).toBe(401);
@@ -314,7 +315,7 @@ describe("supplier portal second factor", () => {
     const locked = await signIn(await newLink());
     expect(locked.statusCode).toBe(423);
     expect(locked.json().error).toBe("mfa_locked");
-    expect((await lastAudit("supplier-mfa-locked-refused", accessId))?.effect).toBe("deny");
+    expect((await lastAudit("supplier-mfa-locked-refused", accessId))?.effect).toBe(AUDIT_EFFECT.deny);
     const state = await app.inject({ method: "GET", url: `/v1/vendors/${vendorId}/supplier-access/${accessId}/mfa`, headers: admin.auth });
     expect(state.json()).toMatchObject({ state: "locked" });
   });
@@ -471,7 +472,7 @@ describe("auditor portal second factor", () => {
     const wrong = await verify(challengeOf(r), wrongCode(secret));
     expect(wrong.statusCode).toBe(401);
     expect(wrong.json().error).toBe("mfa_code_invalid");
-    expect((await lastAudit("auditor-mfa-code-rejected", grantId))?.effect).toBe("deny");
+    expect((await lastAudit("auditor-mfa-code-rejected", grantId))?.effect).toBe(AUDIT_EFFECT.deny);
 
     const ok = await verify(challengeOf(r), codeNow(secret));
     expect(ok.statusCode, ok.body).toBe(201);
@@ -502,7 +503,7 @@ describe("auditor portal second factor", () => {
     let last: Res | undefined;
     for (let i = 1; i < EXTERNAL_MFA_LIMITS.failuresBeforeLock; i++) last = await verify(ch, wrongCode(secret));
     expect(last!.statusCode).toBe(423);
-    expect((await lastAudit("auditor-mfa-lockout", grantId))?.effect).toBe("deny");
+    expect((await lastAudit("auditor-mfa-lockout", grantId))?.effect).toBe(AUDIT_EFFECT.deny);
     const locked = await redeem(await newLink());
     expect(locked.statusCode).toBe(423);
     expect((await app.inject({ method: "GET", url: `/v1/trust/auditor-grants/${grantId}/mfa`, headers: admin.auth })).json().state).toBe("locked");

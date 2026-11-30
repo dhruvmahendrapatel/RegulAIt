@@ -532,7 +532,7 @@ describe("ADR-0310 slice 2: drift against the ADR-0259 endpoint MCP inventory", 
     try {
       const after = (await drift(`?deviceId=${devA}&vendor=openai-codex`)).json();
       expect(after.coverage).toEqual([
-        { vendor: "openai-codex", status: "collected", catalogueStatus: "collected", collectedPaths: [".codex/config.toml"], missingPaths: [], driftServers: 1 },
+        { vendor: "openai-codex", status: "collected", catalogueStatus: "collected", collectedPaths: [".codex/config.toml"], missingPaths: [], repoScopedPaths: [], driftServers: 1 },
       ]);
       expect(after.summary.complete).toBe(true);
       // NEGATIVE (#902 review [3]): with the org collection switch off, a catalogued vendor is NOT measured

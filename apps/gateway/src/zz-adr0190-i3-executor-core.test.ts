@@ -37,7 +37,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { SignJWT } from "jose";
-import { and, auditLog, createDb, desc, eq, executionOffers, executionPlacements, executorAttestations, executors, governanceAlerts, inArray, runMigrations, sql, type Db } from "@regulait/db";
+import { and, auditLog, createDb, desc, eq, executionOffers, executionPlacements, executorAttestations, executors, governanceAlerts, inArray, runMigrations, sql, type Db, AUDIT_EFFECT } from "@regulait/db";
 import {
   EXECUTION_OFFER_REPORT_TTL_SECONDS,
   EXECUTOR_CHANNEL_ROUTES,
@@ -451,7 +451,7 @@ describe("refused before any sandbox starts (decision 7, no fallback)", () => {
       expect(out, JSON.stringify(over)).toEqual({ kind: "refused", code: "policy_unresolved", placementId: null });
       const [row] = (await audits("execution-refused", null)).filter((a) => (a.detail as { unresolvedFact?: string }).unresolvedFact === fact);
       expect(row, fact).toBeDefined();
-      expect(row!.effect).toBe("deny");
+      expect(row!.effect).toBe(AUDIT_EFFECT.deny);
       expect(row!.detail).toMatchObject({ code: "policy_unresolved", unresolvedFact: fact });
     }
     // no executor was offered work and no sandbox started

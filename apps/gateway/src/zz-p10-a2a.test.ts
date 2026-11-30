@@ -19,7 +19,7 @@ import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { AgentCard, Role, type Message } from "@a2a-js/sdk";
 import { AgentEvent, DefaultRequestHandler, InMemoryTaskStore, JsonRpcTransportHandler, ServerCallContext, type AgentExecutor } from "@a2a-js/sdk/server";
-import { a2aAgentCredentials, a2aAgentGrants, a2aAgents, and, auditLog, createDb, desc, eq, inArray, ORG_SETTINGS_ID, orgSettings, runMigrations, usageEvents, type Db } from "@regulait/db";
+import { a2aAgentCredentials, a2aAgentGrants, a2aAgentSkillAcceptances, a2aAgents, and, auditLog, createDb, desc, eq, inArray, ORG_SETTINGS_ID, orgSettings, runMigrations, usageEvents, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { A2A_RULE_IDS, A2A_SKILL_METADATA_KEY, executeGovernedA2aCall } from "./a2a.js";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
@@ -67,7 +67,7 @@ function writeRaw(res: http.ServerResponse, raw: RawReply) {
   res.end();
 }
 
-async function startAgent(rpcOrigin?: string, opts: { redirectRpcTo?: () => string; cardPadBytes?: number; cardGzip?: boolean; rpcRaw?: () => RawReply } = {}) {
+async function startAgent(rpcOrigin?: string, opts: { redirectRpcTo?: () => string; cardPadBytes?: number; cardGzip?: boolean; rpcRaw?: () => RawReply; extraSkills?: () => string[] } = {}) {
   const seen: Seen[] = [];
   let base = "";
   const card = () =>
@@ -82,6 +82,7 @@ async function startAgent(rpcOrigin?: string, opts: { redirectRpcTo?: () => stri
       skills: [
         { id: "echo", name: "Echo", description: "repeats the message", tags: ["test"] },
         { id: "shout", name: "Shout", description: "repeats it loudly", tags: ["test"] },
+        ...(opts.extraSkills?.() ?? []).map((id) => ({ id, name: id, description: `the ${id} skill`, tags: ["test"] })),
       ],
     });
   const executor: AgentExecutor = {
@@ -220,7 +221,7 @@ describe("A2A: the org setting", () => {
     const r = await register(`p10-off-${RUN}`, agentUp.base);
     expect(r.statusCode, r.body).toBe(409);
     expect(r.json()).toMatchObject({ error: "a2a_registration_refused", code: "a2a_disabled" });
-    expect((await lastAudit(A2A_RULE_IDS.registrationRefused))?.effect).toBe("deny");
+    expect((await lastAudit(A2A_RULE_IDS.registrationRefused))?.effect).toBe(AUDIT_EFFECT.deny);
     expect(agentUp.seen).toHaveLength(0);
 
     const c = await req("POST", `/v1/a2a/agents/${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}/messages`, { text: "hi" }, userKey);
@@ -531,6 +532,42 @@ describe("A2A-SEC-02: upstream responses are bounded while they stream", () => {
       }
     });
   }
+});
+
+describe("A2A: a manual card refresh that adds a skill (ADR-0231 §2)", () => {
+  it("records the acceptance: an older whole-agent grant reaches neither the new skill nor an unscoped call", async () => {
+    let extra: string[] = [];
+    const widening = await startAgent(undefined, { extraSkills: () => extra });
+    try {
+      const reg = await register(`p10-widen-${RUN}`, widening.base);
+      expect(reg.statusCode, reg.body).toBe(201);
+      const id = reg.json().id as string;
+      const older = await req("POST", `/v1/a2a/agents/${id}/grants`, { userId });
+      expect(older.statusCode, older.body).toBe(201);
+      const send = (payload: Record<string, unknown>) => req("POST", `/v1/a2a/agents/${id}/messages`, payload, userKey);
+      expect((await send({ text: "hi" })).statusCode).toBe(200);
+
+      extra = ["approve"];
+      const refreshed = await req("POST", `/v1/a2a/agents/${id}/card`);
+      expect(refreshed.statusCode, refreshed.body).toBe(200);
+      const rows = await db.select().from(a2aAgentSkillAcceptances).where(eq(a2aAgentSkillAcceptances.agentId, id));
+      expect(rows.map((r) => r.skillId)).toEqual(["approve"]);
+
+      const posts = widening.posts().length;
+      expect((await send({ text: "approve PO 4711", skillId: "approve" })).statusCode).toBe(403);
+      expect((await send({ text: "approve PO 4711" })).statusCode).toBe(403);
+      expect(widening.posts().length).toBe(posts);
+      expect((await send({ text: "hi", skillId: "echo" })).statusCode).toBe(200);
+
+      // a fresh whole-agent grant, made after the refresh, reaches both
+      expect((await req("DELETE", `/v1/a2a/agents/${id}/grants/${older.json().id as string}`)).statusCode).toBe(204);
+      expect((await req("POST", `/v1/a2a/agents/${id}/grants`, { userId })).statusCode).toBe(201);
+      expect((await send({ text: "approve PO 4711", skillId: "approve" })).statusCode).toBe(200);
+      expect((await send({ text: "approve PO 4711" })).statusCode).toBe(200);
+    } finally {
+      await widening.close();
+    }
+  });
 });
 
 describe("A2A: removal", () => {

@@ -164,6 +164,35 @@ else. No new dependency.
    E21's, not a task escalation, and its pending tasks are superseded, never denied. Timers on non-human stages stay
    E21's and never touch the queue. E21 recorded its side of this contract in its own ADR on #885.
 
+### Addendum (2026-11-30, #1007): queue filter, assignee load and the task-widget contract
+
+The owner approved folding #1007 (lane C3, revived as H-APPR) into slice 2 instead of a second priority. There is
+one priority: `approval_assignments.priority`, set only through `PUT /v1/approvals/:approvalId/schedule` with its
+audit and its `settings_relax` step-up to loosen. #1007's own `approvals.priority` column and
+`PATCH /v1/approvals/:approvalId/priority` were removed before merge. They would have stored the same fact twice and
+let an admin lower a priority without the step-up. The new parts read slice 2's value:
+
+- **Filter.** `priority=low|normal|high|urgent` on `GET /v1/approvals`, its list contract and
+  `GET /v1/approvals/export.xlsx`. It reads the assignment's priority, and an approval with no assignment counts as
+  `normal`. It is ANDed with the canonical queue visibility (ADR-0022, ADR-0046, ADR-0168, ADR-0186) and only narrows.
+  The export gains a `priority` column. The queue row's ADR-0046 `assignment` sidecar now carries `priority`.
+- **Assignee load.** `GET /v1/approvals/workload` reads pending items through the same visibility predicate as the
+  queue (`pendingScope`), not a narrower one of its own. It adds `assigneeLoad`: per person, open and claimed counts
+  and a count per priority. Claimed group work counts once, for its claimant. Unclaimed group work stays in its group
+  bucket and never becomes a person. These are counts, not capacity estimates.
+- **Task widget.** `GET /v1/approvals/task-widget` returns `approval-task-widget.v1` in the ordinary list-paging
+  envelope. Each item is an allowlist: id, kind, status, priority, requested date, assignment references and the
+  assignment's SLA fields. It returns no names, object labels, argument previews, workflow context or decision
+  reasons. Its only action is a link to the schedule route, offered to admins on pending items that have an
+  assignment. The decision stays in the existing Inbox, so the widget grants no decision authority and adds no
+  public, cross-origin or token path. Workflow-stage deadlines are reported as unavailable until E21 publishes its
+  current-entry contract.
+- **Open source.** The C3 comparison (TanStack Query, Lit, Temporal UI) stands: the existing pinned React Query client
+  covers a future host, and no dependency, runtime download or client engine is added. The new code is the allowlisted
+  projection and the scoped aggregation, which are RegulAIt governance semantics.
+- **Screens.** No screen ships. The widget route is listed in `scripts/known-ui-gaps/adr-0342-c3-task-widget.json` for
+  the design builder on #453.
+
 ### Slice 3: the value view (after #848)
 
 9. **Value joins, never copies.** Once lane E2's cost per outcome (#848) is on main, a value read joins these

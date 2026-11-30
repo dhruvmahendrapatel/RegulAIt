@@ -29,6 +29,7 @@ import {
   runMigrations,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { BATCH4_STRICT_DEFAULTS } from "@regulait/shared";
 import { fixtureState, serveFixtureOverHttp, vulnFixture, type McpAttackClass, type ServedFixture } from "@regulait/mcp-vuln-fixtures";
@@ -141,7 +142,7 @@ describe("ADR-0246 addendum: an offensive-tooling server", () => {
     expect(r.statusCode, r.body).toBe(200);
     expect(r.json()).toMatchObject({ riskClass: "high", mode: "enforce", policyApplied: false });
     expect(r.json().riskFindings.categories).toEqual(["network_reconnaissance", "vulnerability_exploitation", "credential_attack"]);
-    expect((await lastAudit(MCP_HIGH_RISK_RULE_IDS.classified, off.serverId))?.effect).toBe("allow");
+    expect((await lastAudit(MCP_HIGH_RISK_RULE_IDS.classified, off.serverId))?.effect).toBe(AUDIT_EFFECT.allow);
     const benign = await register("rug-pull");
     const [row] = await db.select({ riskClass: mcpServers.riskClass }).from(mcpServers).where(eq(mcpServers.id, benign.serverId));
     expect(row?.riskClass).toBe("standard");
@@ -162,7 +163,7 @@ describe("ADR-0246 addendum: an offensive-tooling server", () => {
     expect(applied.statusCode, applied.body).toBe(201);
     expect(applied.json().approvalRule).toMatchObject({ scope: "fleet", serverScope: "server", quorum: 2, toolName: null });
     expect(applied.json().rateLimit).toMatchObject({ maxCalls: 5, windowSeconds: 3600 });
-    expect((await lastAudit(MCP_HIGH_RISK_RULE_IDS.policyApplied, off.serverId))?.effect).toBe("allow");
+    expect((await lastAudit(MCP_HIGH_RISK_RULE_IDS.policyApplied, off.serverId))?.effect).toBe(AUDIT_EFFECT.allow);
     const policy = await app.inject({ method: "GET", url: `/v1/servers/${off.serverId}/high-risk-policy`, headers: boot });
     expect(policy.json().policyApplied).toBe(true);
   });
@@ -183,7 +184,7 @@ describe("ADR-0246 addendum: an offensive-tooling server", () => {
     const g = await grantStepUpForTest(db, adminId, { kind: "settings_relax", facts: { values: { mcpAuthorisedTarget: ["domain", LAB] } } });
     const added = await app.inject({ method: "POST", url: "/v1/mcp/authorised-targets", ...stepUpRequest(g), payload });
     expect(added.statusCode, added.body).toBe(201);
-    expect((await lastAudit(MCP_HIGH_RISK_RULE_IDS.targetAdded))?.effect).toBe("allow");
+    expect((await lastAudit(MCP_HIGH_RISK_RULE_IDS.targetAdded))?.effect).toBe(AUDIT_EFFECT.allow);
     const bad = await app.inject({ method: "POST", url: "/v1/mcp/authorised-targets", headers: boot, payload: { kind: "cidr", value: "10.0.0.1", note: "x" } });
     expect(bad.statusCode).toBe(400);
   });
@@ -247,7 +248,7 @@ describe("ADR-0246 addendum: an offensive-tooling server", () => {
     const marked = await app.inject({ method: "POST", url: `/v1/servers/${benign.serverId}/risk-class`, headers: boot, payload: { reason: "manual pen-test scope: it drives nmap under the hood" } });
     expect(marked.statusCode, marked.body).toBe(200);
     expect(marked.json()).toMatchObject({ riskClass: "high" });
-    expect((await lastAudit(MCP_HIGH_RISK_RULE_IDS.markedManually, benign.serverId))?.effect).toBe("allow");
+    expect((await lastAudit(MCP_HIGH_RISK_RULE_IDS.markedManually, benign.serverId))?.effect).toBe(AUDIT_EFFECT.allow);
 
     // now gated: a call is refused for want of the policy template, and the upstream sees no tools/call
     const out = await executeGovernedToolCall(db, undefined, { userId: ids.caller, serverId: benign.serverId, toolName: "get_weather", arguments: { city: "Oslo" } });

@@ -52,6 +52,7 @@ import {
   toolGrants,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import {
   classifyRegistryEntry,
@@ -663,7 +664,7 @@ describe("ADR-0101 §3 — the pull pages through nextCursor and writes ONLY the
     // one audited fact per registry pass, carrying the real counts
     const rows = await auditSince(since, [mcpRegistryRuleIds.synced]);
     expect(rows.length).toBe(1);
-    expect(rows[0]!.effect).toBe("allow");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.allow);
     expect(rows[0]!.detail).toMatchObject({
       phase: "registry-sync",
       entriesSeen: 5,
@@ -984,7 +985,7 @@ describe("ADR-0101 §6 — a collision is recorded, never resolved by overwritin
 
     const rows = await auditSince(since, [mcpRegistryRuleIds.importConflict]);
     expect(rows.length).toBe(1);
-    expect(rows[0]!.effect).toBe("deny");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("a url another server already points at is a conflict too", async () => {
@@ -1121,7 +1122,7 @@ describe("ADR-0101 §8 — egress: the pull is ADR-0043's surface, and air-gappe
 
     const rows = await auditSince(since, [mcpRegistryRuleIds.syncRefused]);
     expect(rows.length).toBe(1);
-    expect(rows[0]!.effect).toBe("deny");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(rows[0]!.detail).toMatchObject({ code: "air_gapped", deployMode: "air_gapped" });
   });
 
@@ -1199,7 +1200,7 @@ describe("ADR-0101 §9 — the ADR-0064 job is the same code path, audited once 
 
     const rows = await auditSince(since, [mcpRegistryRuleIds.swept]);
     expect(rows.length).toBe(1);
-    expect(rows[0]!.effect).toBe("allow");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.allow);
     expect(rows[0]!.detail).toMatchObject({
       phase: "registry-sync-sweep",
       examined: 1,

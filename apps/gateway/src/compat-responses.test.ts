@@ -12,6 +12,7 @@ import {
   runMigrations,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -167,7 +168,7 @@ describe("governed dispatch in the Responses envelope", () => {
       .orderBy(desc(auditLog.at))
       .limit(1);
     expect((a?.detail as { surface?: string }).surface).toBe("compat_openai_responses");
-    expect(a?.effect).toBe("allow");
+    expect(a?.effect).toBe(AUDIT_EFFECT.allow);
   });
 
   it("denies an ungranted model with an OpenAI-shaped 403", async () => {

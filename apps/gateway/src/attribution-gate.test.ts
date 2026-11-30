@@ -31,7 +31,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { auditLog, count, createDb, eq, orgSettings, runMigrations, type Db } from "@regulait/db";
+import { auditLog, count, createDb, eq, orgSettings, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
 // ADR-0181: the governance gates this suite would trip but does not test, relaxed by name
 let restoreSb2Gates: () => Promise<void> = async () => {};
@@ -263,10 +263,10 @@ describe("on — refused BEFORE any provider work", () => {
 
     // exactly one new deny row, naming the gate
     expect(await auditCount(GATE_RULE)).toBe(before + 1);
-    const rows = await db.select().from(auditLog).where(eq(auditLog.ruleId, GATE_RULE));
+    const rows = await db.select().from(auditLog).where(eq(auditLog.ruleId, GATE_RULE)).orderBy(auditLog.at, auditLog.seq);
     const mine = rows.filter((r) => r.userId === danaId);
     expect(mine.length).toBeGreaterThan(0);
-    expect(mine.at(-1)!.effect).toBe("deny");
+    expect(mine.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
     expect((mine.at(-1)!.detail as { projectId?: string | null }).projectId).toBeNull();
   });
 

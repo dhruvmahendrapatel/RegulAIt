@@ -45,6 +45,7 @@ import {
   grantCertificationCampaigns,
   runMigrations,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { Scheduler, syncSchedulerJobs } from "./scheduler.js";
@@ -419,7 +420,7 @@ describe("the expiry sweep records visibility facts — once — and decides not
       .from(auditLog)
       .where(and(eq(auditLog.ruleId, "campaign-expired-incomplete"), eq(auditLog.objectId, expiring)));
     expect(row).toBeTruthy();
-    expect(row!.effect).toBe("deny");
+    expect(row!.effect).toBe(AUDIT_EFFECT.deny);
     expect((row!.detail as { undecidedItems: number }).undecidedItems).toBe(detail.items.length);
     expect(row!.reason).toMatch(/stay undecided forever/);
   });

@@ -650,6 +650,39 @@ export {
   type StoredDefinitionPin,
 } from "./mcp-definition-pins.js";
 
+// ADR-0353 part 1 — governed MCP tools from an OpenAPI document or REST endpoint list (the pure half)
+export {
+  allowedOperationEvents,
+  decideOpenApiOperationSchema,
+  importOpenApiToolSourceSchema,
+  nextOperationState,
+  OPENAPI_HTTP_METHODS,
+  OPENAPI_MAX_OPERATIONS,
+  OPENAPI_MAX_SPEC_BYTES,
+  OPENAPI_MAX_EXPANDED_NODES,
+  openApiExpandedNodeCount,
+  OPENAPI_OPERATION_ADMIN_EVENTS,
+  OPENAPI_OPERATION_EVENTS,
+  OPENAPI_SERVED_STATE,
+  openApiDefinitionDigest,
+  openApiOperationKey,
+  planOpenApiReimport,
+  reimportOpenApiToolSourceSchema,
+  restEndpointSchema,
+  restEndpointsToOpenApi,
+  type DecideOpenApiOperation,
+  type ImportedOpenApiOperation,
+  type ImportOpenApiToolSource,
+  type OpenApiOperationAdminEvent,
+  type OpenApiOperationDefinition,
+  type OpenApiOperationEvent,
+  type OpenApiReimportPlan,
+  type OpenApiRequestMapping,
+  type ReimportOpenApiToolSource,
+  type RestEndpoint,
+  type StoredOpenApiOperation,
+} from "./openapi-tools.js";
+
 // ADR-0175 A6 — admission scanning for builder skills (the ADR-0097 rule set
 // through `scanAdmissionUnits`, plus confusable and exfiltration-URL detectors).
 export {
@@ -2542,6 +2575,8 @@ export const updateOrgSettingsSchema = z
     mcpPrivateRangesDefault: z.boolean().optional(),
     /** ADR-0219 (P10): calls to remote agents over A2A. Strict false; true relaxes it (settings_relax step-up). */
     a2aEnabled: z.boolean().optional(),
+    /** ADR-0231 §5: SAP Agent Gateway connections, import and calls. Strict false; true relaxes it (settings_relax step-up). */
+    sapAgentGatewayEnabled: z.boolean().optional(),
     /** ADR-0236 (P11): governed MCP bundles. Strict false; true relaxes it (settings_relax step-up). */
     mcpBundlesEnabled: z.boolean().optional(),
     /** ADR-0251 (migration governed_core_resource_rules): must a connector call name a project? true (the ADR-0180 default) = an unattributed

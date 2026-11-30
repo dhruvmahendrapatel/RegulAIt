@@ -183,9 +183,10 @@ type UserRow = typeof users.$inferSelect;
 type GroupRow = typeof scimGroups.$inferSelect;
 
 /**
- * The SCIM projection of a user. Deliberately narrow: it carries the four
- * attributes the IdP owns (userName/email, displayName, active, externalId)
- * and nothing else. No password state, no admin flag, no username, no key
+ * The SCIM projection of a user. Deliberately narrow: it carries the
+ * attributes the IdP owns (userName/email, displayName, active, externalId,
+ * and the profile text name.givenName, name.familyName and title) and nothing
+ * else. No password state, no admin flag, no username, no key
  * material — a provisioning connector has no business reading any of it, and
  * an attribute we do not emit is an attribute an IdP cannot try to own.
  */
@@ -195,7 +196,12 @@ export function scimUser(u: UserRow) {
     id: u.id,
     ...(u.scimExternalId ? { externalId: u.scimExternalId } : {}),
     userName: u.email,
-    name: { formatted: u.displayName },
+    name: {
+      formatted: u.displayName,
+      ...(u.givenName ? { givenName: u.givenName } : {}),
+      ...(u.familyName ? { familyName: u.familyName } : {}),
+    },
+    ...(u.jobTitle ? { title: u.jobTitle } : {}),
     displayName: u.displayName,
     emails: [{ value: u.email, primary: true, type: "work" }],
     // the whole ADR in one line: `active` is the INVERSE of ADR-0022's
@@ -296,6 +302,7 @@ const scimUserBody = z.object({
   externalId: z.string().optional(),
   displayName: z.string().optional(),
   name: z.object({ formatted: z.string().optional(), givenName: z.string().optional(), familyName: z.string().optional() }).optional(),
+  title: z.string().optional(),
   emails: z.array(emailEntry).optional(),
   active: z.boolean().optional(),
 });
@@ -345,6 +352,42 @@ export function resolveScimDisplayName(body: ScimUserBody, fallbackEmail: string
     .trim();
   if (composed) return composed;
   return fallbackEmail.slice(0, fallbackEmail.indexOf("@"));
+}
+
+/** the longest profile value stored (code points); the DB CHECK repeats it */
+export const SCIM_PROFILE_TEXT_MAX = 256;
+
+/** Validate one SCIM profile text value (`name.givenName`, `name.familyName`,
+ * `title`). Strict: a non-string, an over-long value or one carrying control
+ * characters (C0/C1, and the U+2028/U+2029 separators Postgres also counts as
+ * `[[:cntrl:]]`) is refused, never truncated or cleaned. The value is trimmed;
+ * an empty result is `empty` so the caller decides what "unassigned" means. */
+export function scimProfileText(attr: string, v: unknown): { value: string } | { empty: true } | { error: string } {
+  if (typeof v !== "string") return { error: `${attr} must be a string` };
+  const s = v.trim();
+  if (!s) return { empty: true };
+  if ([...s].length > SCIM_PROFILE_TEXT_MAX) return { error: `${attr} must be at most ${SCIM_PROFILE_TEXT_MAX} characters` };
+  if (/[\p{Cc}\u2028\u2029]/u.test(s)) return { error: `${attr} must not contain control characters` };
+  return { value: s };
+}
+
+export type ScimProfile = { givenName: string | null; familyName: string | null; jobTitle: string | null };
+
+/** The profile text of a POST or PUT body. RFC 7643 §2.5: an unassigned
+ * attribute and an empty one are the same state, so absent or blank is NULL
+ * (on PUT, which replaces the resource, that clears the stored value). */
+export function resolveScimProfile(body: ScimUserBody): { profile: ScimProfile } | { error: string } {
+  const one = (attr: string, v: string | undefined): string | null | { error: string } => {
+    if (v === undefined) return null;
+    const r = scimProfileText(attr, v);
+    if ("error" in r) return r;
+    return "empty" in r ? null : r.value;
+  };
+  const givenName = one("name.givenName", body.name?.givenName);
+  const familyName = one("name.familyName", body.name?.familyName);
+  const jobTitle = one("title", body.title);
+  for (const r of [givenName, familyName, jobTitle]) if (r !== null && typeof r === "object") return r;
+  return { profile: { givenName, familyName, jobTitle } as ScimProfile };
 }
 
 // ---------------------------------------------------------------------------
@@ -520,7 +563,7 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
   const applyAttributes = async (
     token: ScimTokenRow,
     user: UserRow,
-    next: { email?: string; displayName?: string; externalId?: string | null },
+    next: { email?: string; displayName?: string; externalId?: string | null } & Partial<ScimProfile>,
     x: Pick<Db, "update" | "insert"> = db,
   ): Promise<UserRow> => {
     const patch: Partial<typeof users.$inferInsert> = {};
@@ -529,6 +572,9 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
     if (next.externalId !== undefined && next.externalId !== user.scimExternalId) {
       patch.scimExternalId = next.externalId;
     }
+    if (next.givenName !== undefined && next.givenName !== user.givenName) patch.givenName = next.givenName;
+    if (next.familyName !== undefined && next.familyName !== user.familyName) patch.familyName = next.familyName;
+    if (next.jobTitle !== undefined && next.jobTitle !== user.jobTitle) patch.jobTitle = next.jobTitle;
     if (Object.keys(patch).length === 0) return user;
     const [row] = await x.update(users).set(patch).where(eq(users.id, user.id)).returning();
     await audit(token, "user", user.id, "scim-user-updated",
@@ -536,8 +582,14 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
       {
         email: row!.email,
         changed: Object.keys(patch),
-        before: { email: user.email, displayName: user.displayName, externalId: user.scimExternalId },
-        after: { email: row!.email, displayName: row!.displayName, externalId: row!.scimExternalId },
+        before: {
+          email: user.email, displayName: user.displayName, externalId: user.scimExternalId,
+          givenName: user.givenName, familyName: user.familyName, title: user.jobTitle,
+        },
+        after: {
+          email: row!.email, displayName: row!.displayName, externalId: row!.scimExternalId,
+          givenName: row!.givenName, familyName: row!.familyName, title: row!.jobTitle,
+        },
       }, "allow", x);
     return row!;
   };
@@ -793,6 +845,8 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
           "userName (or a primary email) must be an email address — it is the account mapping key",
           "invalidValue");
       }
+      const prof = resolveScimProfile(body);
+      if ("error" in prof) return scimError(reply, 400, prof.error, "invalidValue");
 
       // IDEMPOTENCY, choice recorded: a re-POST of an existing email is a
       // 409 `uniqueness`, NOT a silent 200 returning the existing resource.
@@ -825,6 +879,7 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
           // is left null by omission, and there is no branch below that sets it.
           // `username` (ADR-0030) is likewise never written from a SCIM payload.
           scimExternalId: body.externalId ?? null,
+          ...prof.profile,
           disabledAt: active ? null : new Date(),
         })
         .returning();
@@ -857,6 +912,8 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
           "userName (or a primary email) must be an email address — it is the account mapping key",
           "invalidValue");
       }
+      const prof = resolveScimProfile(body);
+      if ("error" in prof) return scimError(reply, 400, prof.error, "invalidValue");
       if (email !== user.email) {
         const clash = await loadUserByEmail(email);
         if (clash && clash.id !== user.id) {
@@ -868,6 +925,8 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
           email,
           displayName: resolveScimDisplayName(body, email),
           ...(body.externalId !== undefined ? { externalId: body.externalId } : {}),
+          // PUT replaces the resource: profile text it omits is cleared
+          ...prof.profile,
         }, x);
         // `active` last, so the audit trail reads create/update then the
         // lifecycle event rather than the other way round
@@ -900,34 +959,72 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
       /** the attribute writes accumulated across the operation list, applied
        * once at the end so a two-operation patch is one update and one audit
        * row rather than a partial write per operation */
-      const attrs: { email?: string; displayName?: string; externalId?: string | null } = {};
+      const attrs: { email?: string; displayName?: string; externalId?: string | null } & Partial<ScimProfile> = {};
       let activeTarget: boolean | undefined;
 
       /** one `path`-less operation whose value is an object (the Entra shape:
        * `{op:"replace", value:{active:false}}`) is expanded into the same
        * per-attribute handling as the explicit-path form. */
-      const applyOne = (op: string, path: string | undefined, value: unknown): string | null => {
+      type OpError = { detail: string; scimType: ScimType };
+      const badPath = (detail: string): OpError => ({ detail, scimType: "invalidPath" });
+      const badValue = (detail: string): OpError => ({ detail, scimType: "invalidValue" });
+      const applyOne = (op: string, path: string | undefined, value: unknown): OpError | null => {
         const attr = (path ?? "").trim().toLowerCase();
         const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
         const bool = (v: unknown): boolean | null => {
           if (typeof v === "boolean") return v;
-          // Okta has historically sent the string form
-          if (v === "true") return true;
-          if (v === "false") return false;
+          // the string form: Okta has historically sent it, and Entra without
+          // the aadOptscim062020 flag sends `"False"` (capitalised) to disable
+          if (typeof v === "string" && v.toLowerCase() === "true") return true;
+          if (typeof v === "string" && v.toLowerCase() === "false") return false;
           return null;
         };
         switch (attr) {
           case "active": {
             const b = bool(value);
-            if (b === null) return "active must be a boolean";
+            if (b === null) return badValue("active must be a boolean");
             activeTarget = b;
             return null;
           }
           case "displayname":
           case "name.formatted": {
             const s = str(value);
-            if (!s) return "displayName must be a non-empty string";
+            if (!s) return badValue("displayName must be a non-empty string");
             attrs.displayName = s;
+            return null;
+          }
+          // Entra ID's default mapping (PILOT_READINESS G0-2): stored, strictly
+          // validated profile text. `remove` clears it; an add/replace needs a
+          // valid non-empty string (an empty one is refused: say `remove`).
+          case "name.givenname":
+          case "name.familyname":
+          case "title": {
+            const key = attr === "title" ? "jobTitle" : attr === "name.givenname" ? "givenName" : "familyName";
+            const label = attr === "title" ? "title" : attr === "name.givenname" ? "name.givenName" : "name.familyName";
+            if (op === "remove") {
+              attrs[key] = null;
+              return null;
+            }
+            const r = scimProfileText(label, value);
+            if ("error" in r) return badValue(r.error);
+            if ("empty" in r) return badValue(`${label} must be a non-empty string — use op 'remove' to clear it`);
+            attrs[key] = r.value;
+            return null;
+          }
+          // the complex attribute as a whole: `{path:"name", value:{givenName, ...}}`.
+          // Each sub-attribute goes through its own case, so an unknown one
+          // (`name.middleName`, ...) is refused, not dropped.
+          case "name": {
+            if (op === "remove") {
+              return badPath("'name' cannot be removed whole: name.formatted is displayName, which is required — remove name.givenName or name.familyName instead");
+            }
+            if (typeof value !== "object" || value === null || Array.isArray(value)) {
+              return badValue("name must be an object");
+            }
+            for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+              const err = applyOne(op, `name.${k}`, v);
+              if (err) return err;
+            }
             return null;
           }
           case "username":
@@ -943,7 +1040,7 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
               ? (value.find((e) => (e as { primary?: boolean }).primary) ?? value[0])
               : value;
             const s = str(typeof raw === "object" && raw !== null ? (raw as { value?: unknown }).value : raw);
-            if (!s || !s.includes("@")) return "userName/emails must be an email address";
+            if (!s || !s.includes("@")) return badValue("userName/emails must be an email address");
             attrs.email = s.toLowerCase();
             return null;
           }
@@ -953,12 +1050,12 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
               return null;
             }
             const s = str(value);
-            if (!s) return "externalId must be a non-empty string";
+            if (!s) return badValue("externalId must be a non-empty string");
             attrs.externalId = s;
             return null;
           }
           default:
-            return `unsupported patch path '${path ?? "(none)"}'`;
+            return badPath(`unsupported patch path '${path ?? "(none)"}'`);
         }
       };
 
@@ -974,7 +1071,7 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
           }
           for (const [k, v] of Object.entries(op.value as Record<string, unknown>)) {
             const err = applyOne(verb, k, v);
-            if (err) return scimError(reply, 400, err, "invalidPath");
+            if (err) return scimError(reply, 400, err.detail, err.scimType);
           }
           continue;
         }
@@ -984,7 +1081,7 @@ export function registerScimRoutes(app: FastifyInstance, db: Db) {
           // understand tells the IdP the push succeeded when the state it
           // asked for does not exist — the exact failure mode that leaves a
           // "deprovisioned" user provisioned.
-          return scimError(reply, 400, err, "invalidPath");
+          return scimError(reply, 400, err.detail, err.scimType);
         }
       }
 

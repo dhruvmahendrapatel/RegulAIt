@@ -146,6 +146,7 @@ import {
   csvRecord,
 } from "@regulait/shared";
 import { governedEvaluate } from "./governed-evaluate.js";
+import { taskWidgetItem } from "./approval-priorities.js";
 import { APPROVALS_PAGE_LIMIT, approvalsListQuery } from "./list-queries.js";
 import { checkMcpTransportWrite, refuseMcpServerWrite } from "./mcp-egress.js";
 import {
@@ -459,6 +460,7 @@ import { clearUpstreamCredentialOnUrlMove, registerMcpUpstreamCredentialRoutes }
 import { registerIntegrationLifecycleRoutes, withLifecycle } from "./integration-lifecycle.js";
 import { disableUpstreamExchangeOnUrlMove, registerUpstreamTokenExchangeRoutes } from "./upstream-token-exchange.js";
 import { registerA2aRoutes } from "./a2a.js";
+import { registerA2aGatewayRoutes } from "./a2a-gateway.js";
 import { registerMcpBundleRoutes } from "./mcp-bundles.js";
 import { registerGovernanceConfigRoutes } from "./governance-config.js";
 import { registerGovernancePolicyRoutes } from "./governance-policy.js";
@@ -515,6 +517,7 @@ import {
 } from "./mcp-admission.js";
 import { registerMcpToolSyncRoutes } from "./mcp-tool-sync.js";
 import { registerMcpDefinitionPinRoutes } from "./mcp-definition-pins.js";
+import { registerOpenApiToolRoutes } from "./openapi-tool-routes.js";
 import { registerAgentRiskProofRoutes } from "./agent-risk-proof-routes.js";
 import { registerMcpHighRiskRoutes } from "./mcp-high-risk.js";
 import { registerMcpSapBusinessRoutes, sapBusinessHint } from "./mcp-sap-business.js";
@@ -2428,6 +2431,13 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
       return reply.status(409).send({ error: "mcp_server_disabled", detail: "enable the MCP server before editing it" });
     }
     const isStdio = before.transport === "stdio";
+    // ADR-0353: an openapi server's destination is its imported source's base URL, not a url on this row
+    if (before.transport === "openapi" && (body.url !== undefined || body.allowPrivateRanges !== undefined || body.transport !== undefined)) {
+      return reply.status(409).send({
+        error: "mcp_transport_immutable",
+        detail: "this server serves an imported OpenAPI source: its base URL and private-range posture are set at import. Nothing was saved.",
+      });
+    }
     // ADR-0185 G4 — a server's transport is fixed at registration; a stdio
     // block applies to a stdio server only, and a stdio server has no url or
     // private-range posture to change (`ownerUserId` is applied below, after
@@ -4306,7 +4316,7 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
   // count and the Excel export (ADR-0226), so the three cannot disagree.
   const approvalsScope = async (
     req: FastifyRequest,
-    { status, objectType, approverUserId }: Omit<z.infer<typeof approvalsListQuery>, "order">,
+    { status, objectType, approverUserId, priority }: Omit<z.infer<typeof approvalsListQuery>, "order">,
   ) => {
     // B9b — THREE server-side filters, not one.
     //
@@ -4409,6 +4419,10 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
       objectType ? eq(approvals.objectType, objectType) : undefined,
       // ANDed with `scopeCondition`, never substituted for it
       approverUserId ? eq(approvals.approverUserId, approverUserId) : undefined,
+      // ADR-0342 slice 2: the assignment's priority, never a second copy on the approval row; a filter only narrows
+      priority
+        ? sql`coalesce((select aa.priority from approval_assignments aa where aa.approval_id = ${approvals.id}), 'normal') = ${priority}`
+        : undefined,
       scopeCondition,
     ].filter((c) => c !== undefined);
     const listWhere = conditions.length > 0 ? and(...conditions) : undefined;
@@ -4870,6 +4884,7 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
                 ruleId: a.ruleId,
                 quorum: a.quorum,
                 claimedByUserId: a.claimedByUserId,
+                priority: a.priority,
                 claimable:
                   a.assigneeKind !== "user" && a.claimedByUserId === null && r.status === "pending",
                 slaState: a.slaState,
@@ -4910,6 +4925,23 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
   // ADR-0226: the queue as an Excel file, read through approvalsScope (the
   // visibility a non-admin's page has, never wider) and audited before the first
   // byte by sendListExport (the list-export-xlsx row every list export writes).
+  app.get("/v1/approvals/task-widget", async (req, reply) => {
+    try {
+      const q = req.query as Record<string, unknown>;
+      const filters = approvalsFilterQuery.parse(filterParams(q));
+      const page = parseListPage(APPROVALS_LIST, q);
+      const { listWhere, me, delegators } = await approvalsScope(req, filters);
+      const result = await runListPage(db, APPROVALS_LIST, approvalsReader(me, delegators), listWhere, page);
+      return {
+        ...result,
+        contract: "approval-task-widget.v1",
+        authentication: "existing-host-authentication",
+        items: result.items.map((row) => taskWidgetItem(row, req.authCtx.isAdmin)),
+      };
+    } catch (e) {
+      return sendListError(reply, e);
+    }
+  });
   app.get("/v1/approvals/export.xlsx", async (req, reply) => {
     try {
       const q = req.query as Record<string, unknown>;
@@ -4934,8 +4966,8 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
         return sendListError(reply, e);
       }
     }
-    const { status, objectType, approverUserId, order } = approvalsListQuery.parse(req.query);
-    const { listWhere, me, delegators } = await approvalsScope(req, { status, objectType, approverUserId });
+    const { status, objectType, approverUserId, priority, order } = approvalsListQuery.parse(req.query);
+    const { listWhere, me, delegators } = await approvalsScope(req, { status, objectType, approverUserId, priority });
     // `id` breaks requested_at ties so the page boundary is stable in either order
     const [rows, [counted]] = await Promise.all([
       db
@@ -6152,7 +6184,10 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
   // handed `decideOneApproval` — the very function the single-decision route
   // calls — so a bulk item cannot take a shortcut around any guard.
   // ADR-0186: a bulk item can never be signed or stepped up (channel "bulk").
-  registerWorkbenchRoutes(app, db, { decideOne: (i) => decideOneApproval({ ...i, channel: "bulk" }) });
+  registerWorkbenchRoutes(app, db, {
+    decideOne: (i) => decideOneApproval({ ...i, channel: "bulk" }),
+    pendingScope: async (req) => (await approvalsScope(req, { status: ["pending"] })).listWhere,
+  });
   // ADR-0061 — CHATOPS APPROVALS. Handed the SAME `decideOneApproval` the
   // portal route and the bulk endpoint use: the chat surface is a courier over
   // the one decide path, never a second authority path. The inbound callback
@@ -6436,6 +6471,8 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
   // ADR-0238: RFC 8693 token exchange for down-scoped upstream credentials (admin, settings_relax step-up)
   registerUpstreamTokenExchangeRoutes(app, db, { dataKey: opts.dataKey });
   registerA2aRoutes(app, db, { dataKey: opts.dataKey });
+  // ADR-0231 B3: agent gateway connections and the ARD import
+  registerA2aGatewayRoutes(app, db, { dataKey: opts.dataKey });
   // ADR-0236 (P11) — governed MCP bundles: admin-only through the default gate, default-off, audited; enforcement is
   // the kernel's bundle-tool-allow-list rule, fed by loadEntitlements at the existing MCP interception point
   registerMcpBundleRoutes(app, db);
@@ -6453,6 +6490,8 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
   registerMcpToolSyncRoutes(app, db);
   // ADR-0246: definition pinning (rug-pull detection) — the changed-since-approval queue, the diff, the re-approval
   registerMcpDefinitionPinRoutes(app, db);
+  // ADR-0353 (lane E34): governed MCP tools imported from an OpenAPI document or REST endpoint list
+  registerOpenApiToolRoutes(app, db);
   registerAgentRiskProofRoutes(app, db);
   // ADR-0246 addendum: offensive MCP servers as high-risk — the policy template and the authorised-targets list
   registerMcpHighRiskRoutes(app, db);

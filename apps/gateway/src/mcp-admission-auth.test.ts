@@ -55,6 +55,7 @@ import {
   runMigrations,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import {
   MCP_ADMISSION_SCANNER_VERSION,
@@ -484,7 +485,7 @@ describe("ADR-0097 — log mode observes without blocking", () => {
     const held = await auditSince(before, ["mcp-admission-held"]);
     expect(held.length).toBeGreaterThan(0);
     // an audit trail that recorded a deny that never happened would be a lie
-    expect(held[0]!.effect).toBe("allow");
+    expect(held[0]!.effect).toBe(AUDIT_EFFECT.allow);
     expect(held[0]!.reason).toContain("RECORDED ONLY");
   });
 });
@@ -522,7 +523,7 @@ describe("ADR-0097 — enforce mode holds a poisoned server", () => {
     expect(poisonUpstream.requests).toBe(requestsBefore);
     const denies = await auditSince(before, ["mcp-admission-held"]);
     expect(denies.length).toBeGreaterThan(0);
-    expect(denies[0]!.effect).toBe("deny");
+    expect(denies[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect((denies[0]!.detail as Record<string, unknown>).phase).toBe("connect");
   });
 
@@ -605,7 +606,7 @@ describe("ADR-0097 — enforce mode holds a poisoned server", () => {
 
     const audit = await auditSince(before, ["mcp-admission-cleared"]);
     expect(audit).toHaveLength(1);
-    expect(audit[0]!.effect).toBe("allow");
+    expect(audit[0]!.effect).toBe(AUDIT_EFFECT.allow);
     expect(audit[0]!.reason).toContain("reviewed with the vendor");
     expect((audit[0]!.detail as Record<string, unknown>).phase).toBe("admission-clear");
 

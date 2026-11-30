@@ -802,6 +802,32 @@ sync, the links read, the decision record (with its mirror link) and the decisio
 with no reason. All four fail against the handler-wide wrapper. The instance sync has the same shape and is covered by
 the existing suites. The PM, RLS and runtime-login suites pass unchanged.
 
+## Amendment: the cost import tables (lane N-RLS, ADR-0322 follow-up, 2026-11-29)
+
+ADR-0322's #861 review put the four vendor-usage tables under RLS and left ADR-0069's import surface,
+`cost_import_batches` and `imported_cost_lines`, as a tracked follow-up (PENDING §0 E39(c)). Migration
+`pending/rls_cost_import_tables.sql` ENABLEs and FORCEs RLS on both. No new function and no new reason.
+
+They follow the admin-managed pattern, plus two read-only openings that the existing readers need:
+
+- **Read and write:** an active admin principal (or the bootstrap token) through `regulait_rls_is_admin()`, which covers
+  every import, mapping, reconciliation, adoption and cost-outcome route; `system_task` for the scheduled
+  reconciliation, the vendor-usage pull sweep and the governance monitor's spend pass; and `migration`.
+- **Read only, the principal's own lines:** `imported_cost_lines.resolved_user_id` = the principal, and a batch that
+  holds one of those lines (an `EXISTS` on the lines, itself filtered by the lines' policy, so there is no recursion).
+  The two self-scoped NON_ADMIN routes need exactly this: `GET /v1/users/:id/cost-consolidated` (its imported side and
+  its batch freshness) and `GET /v1/users/:id/spend-budget` (which joins `status = 'applied'`).
+- **Read only, `approval_maintenance`:** a remediation decision re-runs the governance monitor after commit, inside
+  the decide step (principal plus `approval_maintenance`). The spend-budget rules sum every user's imported spend;
+  without this opening the monitor would see only the decider's own lines and resolve other people's open
+  imported-spend alerts. The same precedent as `pm_connections`.
+
+Everything else (a plain app connection, `public_ingest`, `credential_request`, `pm_sync`, `authenticate` and the
+other reasons) sees and writes nothing. Foreign-key actions (a user's deletion setting `resolved_user_id` to NULL)
+are referential-integrity checks, which RLS does not filter. `zz-adr0234-rls-cost-imports.test.ts` proves each row
+of this list, including a non-admin principal never seeing another person's line or batch, and the self-scoped read
+end to end.
+
 ## Appendix: the inventory (2026-11-06, migrated head)
 
 - **User-owned (49):** a2a_agent_grants, agent_grants, agent_revocations, agents, ai_incident_actions, ai_incidents,

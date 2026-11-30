@@ -27,6 +27,7 @@ import {
   sql,
   usageEvents,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { executeGovernedToolCall, withBudgetWarning } from "./mcp-proxy.js";
@@ -204,7 +205,7 @@ describe("ADR-0313 default-deny", () => {
     }
     expect(hits[FLAT]).toBe(before);
     const [denied] = await db.select().from(auditLog).where(and(eq(auditLog.ruleId, "paid-call-no-budget"), eq(auditLog.userId, userId)));
-    expect(denied?.effect).toBe("deny");
+    expect(denied?.effect).toBe(AUDIT_EFFECT.deny);
   });
 });
 

@@ -43,6 +43,7 @@ import {
   sql,
   users as usersTable,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { resolvePmProvider } from "@regulait/pm-provider";
 import type { MonitorFinding } from "@regulait/shared";
@@ -228,7 +229,7 @@ describe("PF-14 assignment: an admin or the current owner, audited", () => {
     const refused = await inject("PUT", `/v1/governance/alerts/${a.id}/owner`, u.member.auth, { userId: u.member.id });
     expect(refused.statusCode, refused.body).toBe(403);
     const [r] = await db.select().from(auditLog).where(and(eq(auditLog.ruleId, ALERT_OWNERSHIP_RULE_IDS.ownerAssignRefused), eq(auditLog.objectId, a.id)));
-    expect(r!.effect).toBe("deny");
+    expect(r!.effect).toBe(AUDIT_EFFECT.deny);
 
     const byOwner = await inject("PUT", `/v1/governance/alerts/${a.id}/owner`, u.owner.auth, { userId: u.member.id });
     expect(byOwner.statusCode, byOwner.body).toBe(200);
@@ -417,7 +418,7 @@ describe("PF-14 the ticket: one PM work item per episode", () => {
       await runAlertSlaSweep(db, new Date(), null);
       const recorded = await db.select().from(auditLog).where(eq(auditLog.ruleId, ALERT_OWNERSHIP_RULE_IDS.ticketConnectionMissing)).orderBy(desc(auditLog.seq));
       expect(recorded.filter((r) => Date.now() - r.at.getTime() < 60_000)).toHaveLength(1);
-      expect(recorded[0]!.effect).toBe("deny");
+      expect(recorded[0]!.effect).toBe(AUDIT_EFFECT.deny);
     } finally {
       await inject("PUT", "/v1/org/settings", u.admin.auth, { alertTicketMode: "manual", alertTicketConnectionId: null });
     }

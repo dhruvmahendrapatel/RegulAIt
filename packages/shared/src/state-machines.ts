@@ -189,6 +189,71 @@ export const EVAL_RUN_MACHINE = defineMachine({
   },
 });
 
+export const OPENAPI_OPERATION_STATES = ["staged", "approved", "drifted", "rejected", "withdrawn"] as const;
+export type OpenApiOperationState = (typeof OPENAPI_OPERATION_STATES)[number];
+
+/**
+ * `openapi_tool_operations.state` (ADR-0353, governed MCP tools from OpenAPI; the feature is `openapi-tools.ts`). Only `approved` is served. Every event lands in one state; a re-import
+ * picks its event from the stored state and what it found (`planOpenApiReimport`). A re-import whose definition
+ * digest is unchanged is no event at all.
+ */
+export const OPENAPI_OPERATION_MACHINE = defineMachine({
+  id: "openapi_operation",
+  stored: "openapi_tool_operations.state",
+  states: OPENAPI_OPERATION_STATES,
+  initial: ["staged"],
+  terminal: [],
+  transitions: {
+    approve: {
+      from: ["staged", "drifted"],
+      to: "approved",
+      by: ["admin"],
+      summary: "An admin reviewed this exact definition (by digest, with a step-up) and lets it be served; users still need a grant.",
+    },
+    reject: {
+      from: ["staged", "drifted"],
+      to: "rejected",
+      by: ["admin"],
+      summary: "An admin decided this definition is not to be served.",
+    },
+    revoke: {
+      from: ["approved"],
+      to: "withdrawn",
+      by: ["admin"],
+      summary: "An admin takes a served operation out of service.",
+    },
+    reimport_changed: {
+      from: ["approved", "drifted"],
+      to: "drifted",
+      by: ["admin"],
+      summary: "A re-import changed a served (or already drifted) operation: it is withheld until its new definition is approved.",
+    },
+    reimport_restaged: {
+      from: ["staged", "rejected"],
+      to: "staged",
+      by: ["admin"],
+      summary: "A re-import changed an operation that is not served: the new definition waits for review.",
+    },
+    reimport_reverted: {
+      from: ["drifted"],
+      to: "approved",
+      by: ["admin"],
+      summary: "A re-import went back to exactly the definition an admin approved, so it is served again.",
+    },
+    reimport_missing: {
+      from: ["staged", "approved", "drifted", "rejected"],
+      to: "withdrawn",
+      by: ["admin"],
+      summary: "The re-imported document no longer has this operation, so it is not served.",
+    },
+    reimport_present: {
+      from: ["withdrawn"],
+      to: "staged",
+      by: ["admin"],
+      summary: "The operation is back in a re-imported document and waits for review again.",
+    },
+  },
+});
 /** `custom_classifier_versions.status` (ADR-0363 slice 2). A version takes effect only through an approval in the
  * one queue; publishing supersedes the classifier's previous published version in the same transaction. */
 export const CLASSIFIER_VERSION_MACHINE = defineMachine({
@@ -1231,6 +1296,8 @@ export const STATE_MACHINES: Readonly<Record<string, StateMachine<string, string
   [WORKFLOW_FRAGMENT_VERSION_MACHINE.def.id]: WORKFLOW_FRAGMENT_VERSION_MACHINE,
   [INCIDENT_MACHINE.def.id]: INCIDENT_MACHINE,
   [EVAL_RUN_MACHINE.def.id]: EVAL_RUN_MACHINE,
+  // ADR-0353 (lane E34)
+  [OPENAPI_OPERATION_MACHINE.def.id]: OPENAPI_OPERATION_MACHINE,
   [CLASSIFIER_VERSION_MACHINE.def.id]: CLASSIFIER_VERSION_MACHINE,
   [SAAS_APP_AGENT_LINK_MACHINE.def.id]: SAAS_APP_AGENT_LINK_MACHINE,
   [SAAS_FINDING_REVIEW_MACHINE.def.id]: SAAS_FINDING_REVIEW_MACHINE,

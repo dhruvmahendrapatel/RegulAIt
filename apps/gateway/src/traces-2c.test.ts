@@ -41,6 +41,7 @@ import {
   traces,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxDataPostureForTest } from "./testing/strict-data-posture.js";
@@ -265,7 +266,7 @@ describe("2. tags — owner or admin only, and the shape rules", () => {
     const other = await putTag(boris.auth, anaPlain, "release", "hijacked");
     expect(other.statusCode).toBe(403);
     const denied = await auditRows(boris.id, "trace-tag-refused");
-    expect(denied[0]?.effect).toBe("deny");
+    expect(denied[0]?.effect).toBe(AUDIT_EFFECT.deny);
     expect(denied[0]?.objectId).toBe(anaPlain);
 
     const byAdmin = await putTag(admin.auth, anaPlain, "reviewed", "yes");

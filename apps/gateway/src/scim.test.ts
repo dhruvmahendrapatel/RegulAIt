@@ -43,6 +43,7 @@ import {
   sql,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { installLicenseFixture, removeLicenseFixture } from "./testing/license-fixture.js";
@@ -650,10 +651,176 @@ describe("ADR-0037 — the equality-filter subset", () => {
   it("an unsupported PATCH path is refused rather than silently ignored", async () => {
     const { id } = await provision(uniq("strict.patch"));
     const res = await scimPatch(`/scim/v2/Users/${id}`, {
-      Operations: [{ op: "replace", path: "title", value: "CEO" }],
+      // `title` is supported since G0-2; `nickName` (Entra's own example) is not
+      Operations: [{ op: "replace", path: "nickName", value: "Babs" }],
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().scimType).toBe("invalidPath");
+  });
+});
+
+// ===========================================================================
+// Entra ID's default attribute mapping (PILOT_READINESS G0-2, PENDING E11-6).
+// The payloads are the shapes Microsoft documents: "Known issues and
+// resolutions with SCIM 2.0 protocol compliance" (learn.microsoft.com,
+// application-provisioning-config-problem-scim-compatibility) for the PATCH
+// bodies with and without the aadOptscim062020 flag, and the SCIM tutorial
+// (use-scim-to-provision-users-and-groups) for the create.
+
+describe("G0-2 — Entra's default mapping: name.givenName, name.familyName and title", () => {
+  const dbRow = async (id: string) =>
+    (await db.select().from(users).where(eq(users.id, id)))[0]!;
+
+  it("a create stores givenName, familyName and title and projects them back", async () => {
+    const email = uniq("entra.create");
+    const { id, body } = await provision(email, {
+      displayName: "Ada Lovelace",
+      name: { givenName: "Ada", familyName: "Lovelace", formatted: "Ada Lovelace" },
+      title: "  Analyst  ",
+    });
+    expect(body.name).toEqual({ formatted: "Ada Lovelace", givenName: "Ada", familyName: "Lovelace" });
+    expect(body.title).toBe("Analyst");
+    const row = await dbRow(id);
+    expect([row.givenName, row.familyName, row.jobTitle]).toEqual(["Ada", "Lovelace", "Analyst"]);
+    const got = await scimGet(`/scim/v2/Users/${id}`);
+    expect(got.json().title).toBe("Analyst");
+  });
+
+  it("the default PATCH WITHOUT the flag (one path per op, capitalised verbs) is applied", async () => {
+    const email = uniq("entra.noflag");
+    const { id } = await provision(email);
+    // Entra's sample value, made unique per run: users.scim_external_id is a unique key
+    const externalId = `Eqpj-${randomBytes(4).toString("hex")}`;
+    const res = await scimPatch(`/scim/v2/Users/${id}`, {
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+      Operations: [
+        { op: "Replace", path: "displayName", value: "Pvlo" },
+        { op: "Replace", path: 'emails[type eq "work"].value', value: email },
+        { op: "Replace", path: "name.givenName", value: "Gtfd" },
+        { op: "Replace", path: "name.familyName", value: "Pkqf" },
+        { op: "Add", path: "title", value: "Engineer" },
+        { op: "Replace", path: "externalId", value: externalId },
+      ],
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = await dbRow(id);
+    expect([row.displayName, row.givenName, row.familyName, row.jobTitle, row.scimExternalId])
+      .toEqual(["Pvlo", "Gtfd", "Pkqf", "Engineer", externalId]);
+    // one update, one audit row naming every changed column
+    const audits = await auditRows("scim-user-updated", id);
+    expect(audits).toHaveLength(1);
+  });
+
+  it("the PATCH WITH aadOptscim062020 (path-less, dotted keys) is applied", async () => {
+    const { id } = await provision(uniq("entra.flag"));
+    const res = await scimPatch(`/scim/v2/Users/${id}`, {
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+      Operations: [{
+        op: "replace",
+        value: { displayName: "Bjfe", "name.givenName": "Kkom", "name.familyName": "Unua", title: "Lead" },
+      }],
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().name).toEqual({ formatted: "Bjfe", givenName: "Kkom", familyName: "Unua" });
+    expect(res.json().title).toBe("Lead");
+  });
+
+  it("the complex form {path:'name', value:{...}} is applied, and an unknown sub-attribute refused", async () => {
+    const { id } = await provision(uniq("entra.complex"));
+    const ok = await scimPatch(`/scim/v2/Users/${id}`, {
+      Operations: [{ op: "replace", path: "name", value: { givenName: "Jane", familyName: "Doe" } }],
+    });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect((await dbRow(id)).givenName).toBe("Jane");
+    const bad = await scimPatch(`/scim/v2/Users/${id}`, {
+      Operations: [{ op: "replace", path: "name", value: { givenName: "X", middleName: "Y" } }],
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().scimType).toBe("invalidPath");
+    // refused as a whole: the valid sibling was not written either
+    expect((await dbRow(id)).givenName).toBe("Jane");
+    const whole = await scimPatch(`/scim/v2/Users/${id}`, { Operations: [{ op: "remove", path: "name" }] });
+    expect(whole.statusCode).toBe(400);
+    expect(whole.json().scimType).toBe("invalidPath");
+  });
+
+  it("remove clears the stored value; PUT clears what it omits", async () => {
+    const { id } = await provision(uniq("entra.clear"), { name: { formatted: "P", givenName: "G", familyName: "F" }, title: "T" });
+    const rm = await scimPatch(`/scim/v2/Users/${id}`, { Operations: [{ op: "Remove", path: "title" }] });
+    expect(rm.statusCode, rm.body).toBe(200);
+    expect(rm.json().title).toBeUndefined();
+    let row = await dbRow(id);
+    expect([row.givenName, row.jobTitle]).toEqual(["G", null]);
+    const put = await scimPut(`/scim/v2/Users/${id}`, { userName: row.email, displayName: "P" });
+    expect(put.statusCode, put.body).toBe(200);
+    row = await dbRow(id);
+    expect([row.givenName, row.familyName, row.jobTitle]).toEqual([null, null, null]);
+  });
+
+  it("invalid values are refused with invalidValue and nothing is written", async () => {
+    const { id } = await provision(uniq("entra.invalid"), { title: "Kept" });
+    const cases: unknown[] = [
+      { op: "replace", path: "title", value: 42 },
+      { op: "replace", path: "title", value: "" },
+      { op: "replace", path: "title", value: "   " },
+      { op: "replace", path: "name.givenName", value: null },
+      { op: "replace", path: "name.givenName", value: ["Ada"] },
+      { op: "replace", path: "name.familyName", value: "x".repeat(257) },
+      { op: "replace", path: "title", value: "Evil\u0000Title" },
+      { op: "replace", path: "title", value: "line\nbreak" },
+      { op: "replace", path: "title", value: "sep\u2028arator" },
+      { op: "replace", path: "name", value: "Ada Lovelace" },
+    ];
+    for (const op of cases) {
+      const res = await scimPatch(`/scim/v2/Users/${id}`, { Operations: [op] });
+      expect(res.statusCode, JSON.stringify(op)).toBe(400);
+      expect(res.json().scimType, JSON.stringify(op)).toBe("invalidValue");
+    }
+    expect((await dbRow(id)).jobTitle).toBe("Kept");
+    // exactly at the limit is accepted (code points, not UTF-16 units)
+    const max = await scimPatch(`/scim/v2/Users/${id}`, {
+      Operations: [{ op: "replace", path: "title", value: "😀".repeat(256) }],
+    });
+    expect(max.statusCode, max.body).toBe(200);
+  });
+
+  it("an invalid value on create or PUT is refused and creates or changes nothing", async () => {
+    const email = uniq("entra.badcreate");
+    for (const extra of [
+      { title: 7 },
+      { title: "a\u0007b" },
+      { name: { givenName: "y".repeat(257) } },
+    ]) {
+      const res = await scimPost("/scim/v2/Users", { userName: email, emails: [{ value: email, primary: true }], ...extra });
+      expect(res.statusCode, JSON.stringify(extra)).toBe(400);
+    }
+    expect(await db.select().from(users).where(eq(users.email, email))).toHaveLength(0);
+    const { id } = await provision(uniq("entra.badput"), { title: "Kept" });
+    const row = await dbRow(id);
+    const put = await scimPut(`/scim/v2/Users/${id}`, { userName: row.email, title: "bad\u0001" });
+    expect(put.statusCode).toBe(400);
+    expect(put.json().scimType).toBe("invalidValue");
+    expect((await dbRow(id)).jobTitle).toBe("Kept");
+  });
+
+  it("Entra's disable without the flag (`\"False\"` as a string) deprovisions", async () => {
+    const { id } = await provision(uniq("entra.false"));
+    const res = await scimPatch(`/scim/v2/Users/${id}`, {
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+      Operations: [{ op: "Replace", path: "active", value: "False" }],
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().active).toBe(false);
+    const bad = await scimPatch(`/scim/v2/Users/${id}`, { Operations: [{ op: "replace", path: "active", value: "no" }] });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().scimType).toBe("invalidValue");
+  });
+
+  it("the database refuses what the gateway refuses (CHECK constraints)", async () => {
+    const { id } = await provision(uniq("entra.check"));
+    for (const v of ["", " padded ", "a\u0001b", "z".repeat(257)]) {
+      await expect(db.update(users).set({ jobTitle: v }).where(eq(users.id, id))).rejects.toThrow();
+    }
   });
 });
 
@@ -879,7 +1046,7 @@ describe("ADR-0037 — every provisioning act is audited, with the token as acto
     await scimPost("/scim/v2/Users", { userName: email });
     const rows = await auditRows("scim-user-create-conflict", id);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.effect).toBe("deny");
+    expect(rows[0]!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("token issue/rotate/revoke audit as scim_token", async () => {

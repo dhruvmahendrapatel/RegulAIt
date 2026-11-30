@@ -63,6 +63,7 @@ import {
   users,
   type Db,
   type OrgSettingsRow,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { enrolAdminTotpForTest, relaxIdentityForTest } from "./testing/identity-posture.js";
@@ -350,7 +351,7 @@ describe("broker-hinted sign-in: the idp allow-list", () => {
       expect(r.headers.location).toBeUndefined();
     }
     const row = await latestAudit("oidc-idp-hint-refused");
-    expect(row?.effect).toBe("deny");
+    expect(row?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("an allow-listed idp the provider does not offer is refused too (the provider's own list)", async () => {
@@ -421,7 +422,7 @@ describe("MFA enforcement for federated sessions (org requires MFA)", () => {
       expect(json.json().error).toBe("mfa_required");
       expect(cookieOf(json)).toBeNull();
       const audit = await latestAudit("oidc-mfa-not-asserted");
-      expect(audit?.effect).toBe("deny");
+      expect(audit?.effect).toBe(AUDIT_EFFECT.deny);
       expect((audit?.detail as { email?: string }).email).toBe(address);
 
       const page = await roundTrip(p.id, { email: address }, { accept: "text/html,application/xhtml+xml" });
@@ -553,7 +554,7 @@ describe("local sign-in: break-glass only", () => {
     expect(other.statusCode).toBe(401);
     expect(other.json()).toEqual({ error: "invalid_credentials", detail: "email or password is incorrect" });
     expect(cookieOf(other)).toBeNull();
-    expect((await latestAudit("local-sign-in-refused"))?.effect).toBe("deny");
+    expect((await latestAudit("local-sign-in-refused"))?.effect).toBe(AUDIT_EFFECT.deny);
 
     const wrong = await login(otherAdminEmail, "Wrong-password-123");
     expect(wrong.statusCode).toBe(401);
@@ -807,7 +808,7 @@ describe("account linking without takeover (§5)", () => {
     const [pend] = await db.select().from(federatedLinkRequests).where(and(eq(federatedLinkRequests.userId, uid2), eq(federatedLinkRequests.status, "pending")));
     const deny = await app.inject({ method: "POST", url: `/v1/auth/link-requests/${pend!.id}/deny`, headers: AUTH, payload: {} });
     expect(deny.statusCode).toBe(200);
-    expect((await latestAudit("federated-link-denied"))?.effect).toBe("deny");
+    expect((await latestAudit("federated-link-denied"))?.effect).toBe(AUDIT_EFFECT.deny);
     expect(await linkRows(uid2)).toHaveLength(0);
     const twice = await app.inject({ method: "POST", url: `/v1/auth/link-requests/${pend!.id}/approve`, headers: AUTH, payload: {} });
     expect(twice.statusCode).toBe(409);

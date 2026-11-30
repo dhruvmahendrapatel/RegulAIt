@@ -71,6 +71,7 @@ import {
   usageEvents,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -188,7 +189,7 @@ async function setOrg(values: Record<string, unknown>) {
 }
 
 async function audits(ruleId: string) {
-  return db.select().from(auditLog).where(eq(auditLog.ruleId, ruleId));
+  return db.select().from(auditLog).where(eq(auditLog.ruleId, ruleId)).orderBy(auditLog.at, auditLog.seq);
 }
 
 beforeAll(async () => {
@@ -509,7 +510,7 @@ describe("the ingest scan", () => {
 
     const rows = await audits("llm-dataset-pii-blocked");
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.at(-1)!.effect).toBe("deny");
+    expect(rows.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
     // COUNTS ONLY — the matched address must be nowhere in the trail
     expect(JSON.stringify(rows.at(-1)!.detail)).not.toContain(LEAKY_EMAIL);
     expect(rows.at(-1)!.reason).not.toContain(LEAKY_EMAIL);
@@ -684,9 +685,10 @@ describe("training is not a side channel", () => {
     const denied = await db
       .select()
       .from(auditLog)
-      .where(and(eq(auditLog.objectType, "training_job"), eq(auditLog.userId, rikaId)));
+      .where(and(eq(auditLog.objectType, "training_job"), eq(auditLog.userId, rikaId)))
+      .orderBy(auditLog.at, auditLog.seq);
     expect(denied.length).toBeGreaterThan(0);
-    expect(denied.at(-1)!.effect).toBe("deny");
+    expect(denied.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
     expect(denied.at(-1)!.reason).toMatch(/requires entitlement to that model/);
   });
 
@@ -942,7 +944,7 @@ describe("an expensive job goes to the ONE approvals queue", () => {
     expect(granted.length).toBeGreaterThan(0);
     const refused = await audits("llm-training-job-refused");
     expect(refused.length).toBeGreaterThan(0);
-    expect(refused.at(-1)!.effect).toBe("deny");
+    expect(refused.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
 
     // a refused job still bills a ZERO row, so "we tried and nothing happened"
     // is visible in the cost dashboard rather than an absence somebody notices
@@ -1025,7 +1027,7 @@ describe("a training backend's endpoint is adjudicated by the existing egress gu
     expect(res.json().error).toBe("egress_blocked");
     const rows = await audits("llm-backend-egress-blocked");
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.at(-1)!.effect).toBe("deny");
+    expect(rows.at(-1)!.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("accepts an allow-listed endpoint, then REFUSES the job once the allow-list is withdrawn", async () => {
@@ -1239,7 +1241,8 @@ describe("registering an artifact makes it a governed, dispatchable model", () =
     const rows = await db
       .select()
       .from(usageEvents)
-      .where(and(eq(usageEvents.objectType, "agent"), eq(usageEvents.agentId, servedAgentId)));
+      .where(and(eq(usageEvents.objectType, "agent"), eq(usageEvents.agentId, servedAgentId)))
+      .orderBy(usageEvents.at);
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.at(-1)!.provider).toBe("regulait_llm");
   });

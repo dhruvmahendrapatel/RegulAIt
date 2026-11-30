@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, afterAll } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, auditLog, createDb, eq, runMigrations, type Db } from "@regulait/db";
+import { and, auditLog, createDb, eq, runMigrations, type Db, AUDIT_EFFECT } from "@regulait/db";
 import { buildApp } from "./app.js";
 import { guardProjectPlanOnly } from "./plan-only.js";
 import { relaxStepUpAround } from "./testing/step-up-posture.js";
@@ -247,10 +247,10 @@ describe("the plan-only gate on a direct agent invoke", () => {
     const instanceId = await startInstance();
     const res = await invoke({ mode: "plan", instanceId });
     expect(res.statusCode).toBe(200);
-    expect(res.json().decision.effect).toBe("allow");
+    expect(res.json().decision.effect).toBe(AUDIT_EFFECT.allow);
     const allows = await auditFor(instanceId, "workflow-instance-attributed");
     expect(allows.length).toBe(1);
-    expect(allows[0]!.effect).toBe("allow");
+    expect(allows[0]!.effect).toBe(AUDIT_EFFECT.allow);
     expect((allows[0]!.detail as { mode: string }).mode).toBe("plan");
     expect((allows[0]!.detail as { planOnlyStageId: string }).planOnlyStageId).toBe("plan");
     // nothing was refused
@@ -270,7 +270,7 @@ describe("the plan-only gate on a direct agent invoke", () => {
 
     const denies = await auditFor(instanceId, "workflow-plan-only-stage");
     expect(denies.length).toBe(1);
-    expect(denies[0]!.effect).toBe("deny");
+    expect(denies[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(denies[0]!.objectType).toBe("workflow");
     expect(denies[0]!.userId).toBe(piaId);
     expect(denies[0]!.reason).toContain("plan-only stage 'plan'");
@@ -300,7 +300,7 @@ describe("the plan-only gate on a direct agent invoke", () => {
 
     const after = await invoke({ mode: "execute", instanceId });
     expect(after.statusCode).toBe(200);
-    expect(after.json().decision.effect).toBe("allow");
+    expect(after.json().decision.effect).toBe(AUDIT_EFFECT.allow);
     // the allowed call is attributed and audited; the deny count did not grow
     const allows = await auditFor(instanceId, "workflow-instance-attributed");
     expect(allows.length).toBe(1);
@@ -337,7 +337,7 @@ describe("the plan-only gate on a direct agent invoke", () => {
     // audited on the planning instance's own trail, marked as the project-level enforcement
     const denies = await auditFor(instanceId, "workflow-plan-only-stage");
     expect(denies.length).toBe(1);
-    expect(denies[0]!.effect).toBe("deny");
+    expect(denies[0]!.effect).toBe(AUDIT_EFFECT.deny);
     expect(denies[0]!.detail).toMatchObject({ enforcement: "project", surface: "invoke", projectId, mode: "execute" });
     // a plan/read mode on the same project is untouched
     const plan = await invoke({ mode: "plan", projectId });
@@ -375,7 +375,7 @@ describe("the plan-only gate on a direct agent invoke", () => {
     expect(passed.ok).toBe(true);
     const exceptions = await auditFor(planning, "workflow-plan-only-engine-exception");
     expect(exceptions.length).toBe(1);
-    expect(exceptions[0]!.effect).toBe("allow");
+    expect(exceptions[0]!.effect).toBe(AUDIT_EFFECT.allow);
     expect(exceptions[0]!.detail).toMatchObject({ engineInstanceId: other, surface: "runs" });
     const own = await guardProjectPlanOnly(db, {
       projectIds: [projectId],

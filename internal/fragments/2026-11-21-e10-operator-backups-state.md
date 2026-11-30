@@ -1,4 +1,4 @@
-<!-- fold: state -->
+<!-- fold: state-recap -->
 
 **E10 — operator backups to S3 built (ADR-0325 PR 4, ADR-0305 §2, 2026-11-21, lane E10).** Item (2b) of the
 2026-11-15 E10 pending fragment. `backup-target-s3` gains a `kubernetes_job` writer profile (PutObject on the prefix,

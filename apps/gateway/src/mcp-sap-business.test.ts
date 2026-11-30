@@ -41,6 +41,7 @@ import {
   usageEvents,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { ALL_INTERNATIONAL_CATEGORIES, BATCH4_STRICT_DEFAULTS, detectPII } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -225,7 +226,7 @@ describe("ADR-0230 A2: an SAP business server is approve-first", () => {
     const [row] = await db.select({ systemClass: mcpServers.systemClass }).from(mcpServers).where(eq(mcpServers.id, serverId));
     expect(row!.systemClass).toBe("sap_business");
     const audit = await lastAudit(SAP_BUSINESS_RULE_IDS.marked, serverId);
-    expect(audit?.effect).toBe("allow");
+    expect(audit?.effect).toBe(AUDIT_EFFECT.allow);
     expect(audit?.detail).toMatchObject({ approvalRuleId: marked.json().approvalRule.id, rateLimitId: marked.json().rateLimit.id });
     const status = await app.inject({ method: "GET", url: `/v1/servers/${serverId}/system-class`, headers: adminKey });
     expect(status.json()).toMatchObject({ systemClass: "sap_business", approvalRuleIds: [marked.json().approvalRule.id], rateLimitIds: [marked.json().rateLimit.id] });
@@ -256,7 +257,7 @@ describe("ADR-0230 A2: an SAP business server is approve-first", () => {
     if (out.kind === "denied") expect(out.decision.ruleId).toBe(SAP_BUSINESS_RULE_IDS.needsProject);
     expect(upstreamHits.tool).toBe(hits);
     expect(await usageCount(serverId)).toBe(usage);
-    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.needsProject, serverId))?.effect).toBe("deny");
+    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.needsProject, serverId))?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("a write attributed to an unbudgeted project is refused too", async () => {
@@ -305,7 +306,7 @@ describe("ADR-0230 A2: an SAP business server is approve-first", () => {
     expect(done.statusCode, done.body).toBe(200);
     const [row] = await db.select({ systemClass: mcpServers.systemClass }).from(mcpServers).where(eq(mcpServers.id, serverId));
     expect(row!.systemClass).toBeNull();
-    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.unmarked, serverId))?.effect).toBe("allow");
+    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.unmarked, serverId))?.effect).toBe(AUDIT_EFFECT.allow);
     // the seeded rows stay: they are ordinary rules
     expect((await db.select().from(rateLimits).where(eq(rateLimits.serverId, serverId))).length).toBe(1);
   });
@@ -425,7 +426,7 @@ describe("ADR-0230 A3: the idempotency key, its approval binding, and the busine
       if (out.kind === "denied") expect(out.decision.ruleId).toBe(SAP_BUSINESS_RULE_IDS.keyRequired);
     }
     expect(upstreamHits.tool).toBe(hits);
-    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.keyRequired, serverId))?.effect).toBe("deny");
+    expect((await lastAudit(SAP_BUSINESS_RULE_IDS.keyRequired, serverId))?.effect).toBe(AUDIT_EFFECT.deny);
   });
 
   it("an approval for one key cannot authorise another, even under a tool-scoped rule", async () => {

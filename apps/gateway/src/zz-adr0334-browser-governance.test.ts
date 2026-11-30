@@ -44,6 +44,7 @@ import {
   sql,
   users,
   type Db,
+  AUDIT_EFFECT,
 } from "@regulait/db";
 import { BROWSER_EXTENSION_PATHS, browserPolicySchema } from "@regulait/shared";
 import { buildApp } from "./app.js";
@@ -347,7 +348,7 @@ describe("ADR-0334 enrolment and proofs", () => {
       const none = await verifiedPolicy((await signed(signedOut, BROWSER_EXTENSION_PATHS.policy, { profileEmail: "" })).json().policy);
       expect(none.sites.every((s) => s.decision === "deny" && s.denyReason === "account_not_recognised")).toBe(true);
       const [audited] = await db.select().from(auditLog).where(sql`${auditLog.ruleId} = 'browser-policy-unrecognised-account' and ${auditLog.objectId} = ${signedOut.id}`);
-      expect(audited?.effect).toBe("deny");
+      expect(audited?.effect).toBe(AUDIT_EFFECT.deny);
     } finally {
       await db.update(users).set({ disabledAt: null }).where(eq(users.id, adminId));
     }

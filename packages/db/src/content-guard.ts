@@ -64,6 +64,7 @@ const REGISTRY: ReadonlyArray<readonly [object, readonly string[]]> = [
   [s.agents, ["name"]],
   [s.a2aAgents, ["name"]],
   [s.a2aAgentCredentials, ["headerName"]],
+  [s.a2aGatewayConnections, ["name"]],
   // ADR-0315 (G7): an agent credential audience's admin-typed name
   [s.agentCredentialAudiences, ["name"]],
   // ADR-0236 (P11): governed MCP bundles
@@ -198,6 +199,9 @@ export const CONTENT_GUARD_EXCLUSIONS: Readonly<Record<string, ContentGuardExclu
   "agent_registry_record_components.display_name": "ingested",
   // ADR-0261: an event identifier the sending product chose (a linear lower-case identifier check bounds it)
   "third_party_ingest_records.event_name": "ingested",
+  // ADR-0353: generated from the OpenAPI document an admin imported (the tool name is CHECK-bounded to an identifier)
+  "openapi_tool_operations.tool_name": "ingested",
+  "openapi_tool_sources.spec_title": "ingested",
   // ADR-0337: an app's display name and a scope name as the SaaS vendor reports them (read-only entitlement reads)
   "saas_entitlement_apps.display_name": "ingested",
   "saas_entitlement_scopes.name": "ingested",
@@ -259,6 +263,10 @@ export const CONTENT_GUARD_EXCLUSIONS: Readonly<Record<string, ContentGuardExclu
   "scim_groups.display_name": "ingested",
   "trace_scores.name": "ingested",
   "users.display_name": "ingested",
+  // SCIM profile text from the IdP (ADR-0037 amendment, G0-2), the same source as display_name
+  "users.given_name": "ingested",
+  "users.family_name": "ingested",
+  "users.job_title": "ingested",
   "builder_tool_steps.display_name": "machine",
   "builder_tool_steps.name": "machine",
   "copilot_proposals.title": "machine",
