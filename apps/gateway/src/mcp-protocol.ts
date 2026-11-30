@@ -39,7 +39,7 @@
  * including prompt injection). An output block withholds the result.
  */
 import { randomUUID } from "node:crypto";
-import type { GovernedActor } from "@regulait/policy-kernel";
+import { agentResponseAuditFacts, type GovernedActor } from "@regulait/policy-kernel";
 import { DelegationRefusedError } from "./delegation.js";
 import { definitionPinRefusal } from "./mcp-definition-pins.js";
 import { actorForGrant, delegationRefusalDecision } from "./in-process-delegation.js";
@@ -86,6 +86,7 @@ import {
   type PiiHit,
 } from "@regulait/shared";
 import { approvalTargetForServer, auditPolicyChangedRefusal, decisionPolicyStillCurrent, governedEvaluate } from "./governed-evaluate.js";
+import { applyAgentResponseEffectsInTx, type AgentResponseEffects } from "./agent-response-effects.js";
 import { recordDecision } from "./metrics.js";
 import { loadOrgSettings } from "./org-settings.js";
 import {
@@ -466,8 +467,17 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
   const decisionAuditId = randomUUID();
   let stdioPlacement: GovernedStdioPlacement | null = null;
   const stdioClosure = serverRow.transport === "stdio" ? checkStdioClosure(serverRow.stdioCommandDigest, serverRow.stdioCommand, serverRow.stdioArgs) : null;
+  // ADR-0354 §7: a `disable` halts the acting agent in this transaction; a `block_session` ends its run after commit
+  let responseEffects: AgentResponseEffects | null = null;
   const recorded = await db.transaction(async (tx) => {
     if (!(await decisionPolicyStillCurrent(tx as unknown as Db, { policyEpoch, killSwitch }, { serverId, toolName: grant }))) return false;
+    responseEffects = await applyAgentResponseEffectsInTx(tx as unknown as Db, {
+      response: decision.response,
+      userId,
+      actor: delegatedActor,
+      decisionAuditId,
+      surface: "mcp_protocol",
+    });
     if (decision.effect === "allow" && stdioClosure?.ok) {
       const placed = await placeGovernedStdio(tx as unknown as Db, decisionAuditId, {
         ...(await stdioPlacementContext(tx as unknown as Db, { userId, projectId, delegationGrantId: args.delegationGrantId ?? null, principal: args.principal ?? null })),
@@ -504,6 +514,9 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
       ...(approvedApprovalId ? { approvedApprovalId } : {}),
       policyEpoch,
       killSwitch,
+      // ADR-0354: every decision row records the response the agent was given, and what its side effects did
+      agentResponse: agentResponseAuditFacts(decision),
+      ...(responseEffects ? { responseEffects: (responseEffects as AgentResponseEffects).facts } : {}),
       // ADR-0190 I4: the placement this decision made (its row is keyed to this audit row)
       ...(placement
         ? {
@@ -536,6 +549,7 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
     recordDecision({ surface: "mcp_protocol", effect: "deny" });
     return { kind: "denied", decision: refusal };
   }
+  await (responseEffects as AgentResponseEffects | null)?.afterCommit?.(db);
   // ADR-0190 I4: the executor's stdio window must find the session as soon as its report is accepted. If this call
   // returns without its connect taking the session, `executeGovernedProtocolCall` cancels it (later_gate).
   const linked = stdioPlacement as GovernedStdioPlacement | null;
