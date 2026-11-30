@@ -1271,7 +1271,7 @@ export function registerCostImportRoutes(app: FastifyInstance, db: Db): void {
       await audit(req.authCtx.userId, "user", null, COST_IMPORT_RULE_IDS.rosterPlanned, "allow",
         `roster dry run (${parsed.dialect}): ${parsed.rowsParsed} row(s), ${rowsAccepted} accepted, ` +
           `${rowsRefused} refused; would create ${counts.aliasesToCreate} and update ${counts.aliasesToUpdate} ` +
-          `alias(es), set ${counts.costCentersToSet} cost centre(s). Nothing was written.`,
+          `alias(es), set ${counts.costCentersToSet} cost centre(s). No alias or cost centre was changed; this audit row is the only record.`,
         { source: body.source ?? null, vendor: body.vendor, ...counts, rowsParsed: parsed.rowsParsed, rowsRefused });
       return reply.status(200).send({ ...base, applied: false });
     }
