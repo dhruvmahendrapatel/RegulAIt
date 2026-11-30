@@ -75,7 +75,21 @@ export class IncrementalStreamReleaser {
     private readonly step = STREAM_SCAN_STEP_CHARS,
     private readonly now: () => number = () => performance.now(),
     private readonly scanTimeoutMs = STREAM_SCAN_TIMEOUT_MS,
+    /** ADR-0352 (N-STREAM): called once, the moment a window blocks or a scan fails, so the caller can abort the
+     * upstream provider call and stop the billing. Never throws into the scan chain. */
+    private readonly onHalt?: (why: "violation" | "scan_failure") => void,
   ) {}
+
+  private halt(why: "violation" | "scan_failure"): void {
+    if (this.halted) return;
+    this.halted = true;
+    try {
+      this.onHalt?.(why);
+    } catch {
+      // aborting is best effort; the fail-closed state above already withholds everything further
+    }
+  }
+  private halted = false;
 
   /** Called synchronously by the provider for every text delta. */
   push = (delta: string): void => {
@@ -92,6 +106,7 @@ export class IncrementalStreamReleaser {
       } catch (err) {
         // a scanner failure fails closed: nothing more is released
         this.failure = err;
+        this.halt("scan_failure");
       } finally {
         this.scanning = false;
       }
@@ -111,6 +126,7 @@ export class IncrementalStreamReleaser {
     this.stats.scanMs += this.now() - t0;
     if (verdict.block) {
       this.violation = verdict.reason;
+      this.halt("violation");
       return;
     }
     const piece = this.acc.slice(this.released, target);
