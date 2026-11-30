@@ -49,7 +49,7 @@ import { perCallResourceApprovalRuleEvaluator } from "@regulait/policy-kernel/re
 import { NOT_ADVISORY_SQL } from "@regulait/shared";
 import type { AbacPrincipalContext } from "./abac-principal.js";
 import { actorForGrant } from "./in-process-delegation.js";
-import { checkModelRateLimit } from "./model-rate-limits.js";
+import { bindingModelRateLimits, checkModelRateLimit, releaseModelRateSlot, reserveModelRateSlot } from "./model-rate-limits.js";
 import {
   abacHoldOf,
   modelConsentState,
@@ -354,7 +354,8 @@ export interface ModelGateRefusal {
  * ADR-0251 slice 2 — the core's restriction layer on a MODEL dispatch, run once in the shared dispatch core after
  * the caller's own `evaluateAgent` allowed (so `base` is that allow; a deny never reaches here). Steps: the model
  * rate limit (ADR-0212's `checkModelRateLimit`, its 429 and audit row unchanged; enforced by default since migration
- * governed_core_resource_rules), then approval rules.
+ * governed_core_resource_rules), then approval rules. P-01b: an allowed call takes its slot under the rate lock
+ * (`reserveModelRateSlot`), so the model windows are hard under concurrency like the connector and A2A ones.
  *
  * P-01 remainder: a matching approval rule HOLDS the call in the one approvals queue (202 `approval_pending`, a
  * `model_call` approval per required approver, `model-call-consent.ts`), and the identical re-submitted call is
@@ -385,8 +386,11 @@ export async function governedModelGate(
   let decision: GovernedResourceDecision;
   let consent: ModelConsentState | null = null;
   try {
-    const limited = await checkModelRateLimit(db, { userId: args.userId, agentId: args.agentId, agentName: args.agentName, projectId: args.projectId });
-    if (limited) return limited;
+    const rateArgs = { userId: args.userId, agentId: args.agentId, agentName: args.agentName, projectId: args.projectId };
+    // P-01b: the binding limits are loaded once. An allowed call counts its window once, under the rate lock, as it
+    // takes its slot; any other outcome counts it without the lock first (below), so the rate limit still answers
+    // before an approval hold or an ABAC refusal and a call over its limit is never put to an approver.
+    const rateLimits = await bindingModelRateLimits(db, rateArgs);
     // a grant that cannot be read throws here, and the catch below refuses the call (error is deny)
     const actor = args.delegationGrantId ? await actorForGrant(db, args.delegationGrantId, { costKnown: true }) : null;
     const restrictions = await loadResourceRestrictions(db, {
@@ -420,11 +424,20 @@ export async function governedModelGate(
       restrictions,
     });
     if (decision.effect === "allow") {
+      // P-01b HARD WINDOW: an allowed call takes its slot under the rate lock (the count there refuses a call over its
+      // limit: 429, audited), before any consent is spent, so a refusal here leaves every consent unspent
+      const slot = await reserveModelRateSlot(db, rateArgs, rateLimits);
+      if (!slot.ok) return slot;
       // THE REPLAY: every required consent is spent once, before any provider work
       if (!consent?.allConsented) return null;
       // all or nothing, and a refusal is audited in the same transaction as any consent it retires
-      return await spendModelConsents(db, { userId: args.userId, target, projectId: args.projectId, mode: args.mode, state: consent, decision });
+      const spent = await spendModelConsents(db, { userId: args.userId, target, projectId: args.projectId, mode: args.mode, state: consent, decision });
+      // a call refused at the replay never runs, so it gives its slot back; a slot that cannot be removed stays counted
+      if (spent && slot.slotId) await releaseModelRateSlot(db, slot.slotId).catch(() => undefined);
+      return spent;
     }
+    const limited = await checkModelRateLimit(db, rateArgs, rateLimits);
+    if (limited) return limited;
     if (decision.effect === "require_approval" && consent?.missing) {
       // THE HOLD: the approver whose consent is still missing is asked (each named approver in turn)
       const held = { ...decision, approverUserId: consent.missing.approverUserId };

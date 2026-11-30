@@ -560,10 +560,11 @@ queue and decidable; only the kind filter cannot reach them. For the UI builder 
 the list from the API.
 
 **P-01b — Hard windows for model and MCP tool rate limits (ADR-0251, 2026-11-14, lane L1).** Connector and A2A limits
-are hard since slice 3 (a reservation under a lock). `model_rate_limits` (counted from `usage_events`, written after
-the call) and the MCP path's `rate_limits` are still soft under concurrency: calls decided at the same moment can each
-see the same count, bounded by the calls in flight. Apply the same reservation pattern, with its own latency
-measurement.
+are hard since slice 3 (a reservation under a lock). **Model limits: done 2026-11-29 (lane N-GOV, migration
+`model_rate_reservations`):** an allowed model dispatch takes a slot under a per-(user, model) lock (ADR-0251,
+"P-01b: hard windows for model rate limits"). **Still open:** the MCP path's `rate_limits` are soft under concurrency:
+calls decided at the same moment can each see the same count, bounded by the calls in flight. Apply the same
+reservation pattern (its windows also key on the tool and on write-only), with its own latency measurement.
 
 **P8a — Remove the hand-written approval-rule matcher (ADR-0239 slice 2 follow-up, 2026-11-14, lane L1).** MCP
 approval rules are matched on Cedar in the gateway since slice 2; the kernel keeps `matchingApprovalRules` as its
