@@ -12154,12 +12154,15 @@ export type GrantCertificationItemRow = typeof grantCertificationItems.$inferSel
 // ADR-0091 (migration 0093) — toxic-combination segregation of duties (L23)
 // ---------------------------------------------------------------------------
 
-/** the capability kinds an SoD rule side may name — the four grantable
- * gateway object families. A side is either CONCRETE (one id, plus tool name
- * for mcp_tool; plus an optional mode qualifier for connector) or — since the
+/** the capability kinds an SoD rule side may name — the grantable gateway
+ * object families. A side is either CONCRETE (one id, plus tool name for
+ * mcp_tool; plus an optional mode qualifier for connector) or — since the
  * ADR-0091 amendment (migration 0097) — a PATTERN over one of the enumerable
- * dimensions in SOD_PATTERN_DIMENSIONS below. */
-export const SOD_CAPABILITY_KINDS = ["agent", "connector", "mcp_tool", "mcp_server"] as const;
+ * dimensions in SOD_PATTERN_DIMENSIONS below. `a2a_agent` (ADR-0219 amendment
+ * of 2026-11-29, migration `pending/sod_a2a_agent_selector`) names a remote
+ * agent (`a2a_agents.id`); it is concrete only, and any grant on the agent
+ * (whole agent or one skill) holds it. */
+export const SOD_CAPABILITY_KINDS = ["agent", "connector", "mcp_tool", "mcp_server", "a2a_agent"] as const;
 export type SodCapabilityKind = (typeof SOD_CAPABILITY_KINDS)[number];
 
 /** ADR-0091 amendment (migration 0097) — the CLOSED pattern vocabulary. A

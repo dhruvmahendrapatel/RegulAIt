@@ -301,12 +301,13 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
   rows, each path checked against vendor documentation), with a test that every `MANAGED_VENDOR_CONFIG_PATHS` entry
   is covered. An admin can add the rows today; the coverage turns `collected` at once.
 
-- **SoD rules cannot name a remote (A2A) agent yet** (lane L2, from the PR #810 review). The A2A grant mints call
-  `refuseSodMint` with the mint kinds `a2a` and `role_a2a`, but `selectorSchema.kind` in `apps/gateway/src/sod.ts` covers
-  only `agent`, `connector`, `mcp_tool` and `mcp_server`. So `mintFootprint` gives these mints no capability that a rule
-  can match, and no SoD rule can separate a remote agent from another capability. Adding an `a2a_agent` selector kind
-  needs four things: the selector schema and DB enum, `resolveSelectorObjects`, `holdersOfSelector` (direct A2A grants plus
-  role grants, less revocations) and the two `mintFootprint` cases. ADR-0219 amendment of 2026-11-14.
+- **SoD for remote (A2A) agents, follow-ups** (lane N-SOD, ADR-0219 amendment of 2026-11-29). The `a2a_agent`
+  selector kind is built and enforced. Two gaps remain. (1) A refused A2A grant (mint kinds `a2a` and `role_a2a`)
+  cannot be overridden: `SOD_MINT_KINDS`, the `sod_override_mint_kind_check`, `mintPayloadSchemas` and the override
+  executor do not cover them, so the refusal answers `escalate: null`. Adding them means the executor must perform the
+  A2A route's insert and audit (and the role grant's `insertRoleGrantLocked`). (2) `access-recommendations.ts` lists no
+  conferring grant rows for an `a2a_agent` side of a `sod-violation` finding, because its revoke actions cover only the
+  native grant kinds.
 
 - **Control-plane HA follow-ups (ADR-0343 §4 "As built", lane E24).** (1) The operator (`deploy/operator`) still caps
   `spec.replicas` at 1. Relax it with the chart's checks: a ReadWriteMany install-secrets claim, `RollingUpdate`, a

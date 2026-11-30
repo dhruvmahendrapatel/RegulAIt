@@ -703,7 +703,7 @@ export async function computeAccessRecommendations(
             out.push({ grantKind: "role_tool", grantId: g.id, object: objServer(sel.objectId, sel.toolName), holder: holderRole(g.roleId), revoke: revokePathFor("role_tool", g.id, g.roleId) });
           }
         }
-      } else {
+      } else if (sel.kind === "mcp_server") {
         for (const g of directServer.filter((g) => g.userId === userId && g.serverId === sel.objectId)) {
           out.push({ grantKind: "server", grantId: g.id, object: objServer(sel.objectId, null), holder: holderUser(userId), revoke: revokePathFor("server", g.id, null) });
         }
@@ -713,6 +713,8 @@ export async function computeAccessRecommendations(
           }
         }
       }
+      // an `a2a_agent` side (ADR-0219 amendment of 2026-11-29) lists no conferring rows: the finding still names the
+      // violator and both holdings, but the revoke actions here cover the native grant kinds only (PENDING.md)
       return out;
     };
     // B2c: a rule's sides come from the ONE loader (legacy a/b columns or the
