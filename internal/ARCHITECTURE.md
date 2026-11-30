@@ -138,8 +138,10 @@ over the kernel's `composeResourceDecision`); the MCP tool path keeps `governedE
 | Data-scope rules | `data_scope_rules` | n/a | grant `allowedObjects` | n/a |
 | Attribution mandate, on by default | `requireMcpAttribution` | `requireProjectAttribution` (compat), `dispatchAttributionRequired` (native) | `connector_attribution_required` | `a2a_attribution_required` |
 
-Rate-limit windows are counted when the call is decided, so they are soft under concurrency (bounded by the calls in
-flight for one subject and resource); hard windows are an ADR-0251 follow-up.
+Connector, A2A and model rate-limit windows are hard: an allowed call takes a slot (`resource_rate_reservations`,
+`model_rate_reservations`) under a per-subject advisory lock, in the same transaction as the recount (ADR-0251). The
+MCP tool path's `rate_limits` windows are still counted when the call is decided, so they are soft under concurrency
+(bounded by the calls in flight for one subject); hard windows there are the ADR-0251 P-01b follow-up.
 
 The sequence below is the **MCP tool** path. The others reach the same budget gate and audit chain from their own
 route-level decision.
@@ -194,7 +196,7 @@ sequenceDiagram
   `/v1/chat/completions`, and the stateless `/v1/responses` of ADR-0287; all go through
   `compat-core.ts` into the same primitives): virtual-key allow-list, project attribution, workflow-instance gate,
   grants and revocations, model policy, `evaluateAgent` with the kill switch (allow or deny only: no approval rules
-  and no ABAC), the model rate limit (`checkModelRateLimit`, off until an admin enables it); **then** the optimiser (routing,
+  and no ABAC), the model rate limit (`checkModelRateLimit` and `reserveModelRateSlot`, on by default, hard windows); **then** the optimiser (routing,
   compaction, semantic cache) runs inside the governed envelope; input PII gate; `executeGovernedDispatch` re-evaluates
   every fallback hop; trace spans.
 - **Connector call** — `POST /v1/connectors/:connectorId/invoke` → `connector-call.ts`: `evaluateConnector` (grant,

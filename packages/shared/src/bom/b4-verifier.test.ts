@@ -17,6 +17,7 @@
  */
 import { createHash, createPrivateKey, sign as edSign } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -376,14 +377,32 @@ describe("ADR-0189 B4.9 G12: the AI BOM worked example is what buildAiBom writes
     }
     return bomCanonicalBytes(body);
   };
+  /**
+   * The worked example records the validator identity of its day: `cyclonedx-library 10.3.0`. The identity is read
+   * from the installed library (`cycloneDxValidatorId`), so a library bump changes that one token in each CycloneDX
+   * rendering's `validator` and nothing else; the bundled schemas are pinned by sha256 in
+   * `ai-bom.test.ts`, so a bump that changes them fails there. See ADR-0189, As built 2026-11-29.
+   */
+  const EXAMPLE_CYCLONEDX_LIBRARY = "10.3.0";
+  const installedCycloneDxLibrary = (createRequire(import.meta.url)("@cyclonedx/cyclonedx-library/package.json") as { version: string }).version;
+  const asOfExampleValidator = (bytes: string) => {
+    const body = JSON.parse(bytes) as { renderings: Record<string, { validator?: string }> };
+    for (const [format, r] of Object.entries(body.renderings)) {
+      if (!format.startsWith("cyclonedx-")) continue;
+      const token = `cyclonedx-library ${installedCycloneDxLibrary} `;
+      expect(r.validator, format).toContain(token);
+      r.validator = r.validator!.replace(token, `cyclonedx-library ${EXAMPLE_CYCLONEDX_LIBRARY} `);
+    }
+    return bomCanonicalBytes(body);
+  };
   it("rebuilds A01's body and CycloneDX 1.7 rendering, and A03's body, byte for byte (apart from B9's spdxFields)", () => {
     const meta = { subjectKind: "install" as const, subjectId: AI_BOM_INSTALL_SUBJECT_ID, trigger: "on_demand" as const };
     const v1 = buildAiBom(empty(), { ...meta, id: "ab000000-0000-4000-8000-000000000001", version: 1, supersedes: null, createdAt: "2026-10-10T11:00:00.000Z" }, { cyclonedxVersions: ["1.7"] });
     expect(v1.bodyBytes).not.toBe(block("v1/content/ai-bom.json"));
-    expect(withoutSpdxFields(v1.bodyBytes)).toBe(block("v1/content/ai-bom.json"));
+    expect(asOfExampleValidator(withoutSpdxFields(v1.bodyBytes))).toBe(block("v1/content/ai-bom.json"));
     expect(v1.renderings.find((r) => r.format === "cyclonedx-1.7")!.bytes).toBe(block("v1/content/ai-bom.cyclonedx-1.7.json"));
     const v2 = buildAiBom(empty(), { ...meta, id: "ab000000-0000-4000-8000-000000000002", version: 2, supersedes: "ab000000-0000-4000-8000-000000000001", createdAt: "2026-10-10T11:30:00.000Z" }, { cyclonedxVersions: ["1.7"] });
-    expect(withoutSpdxFields(v2.bodyBytes)).toBe(block("v2/content/ai-bom.json"));
+    expect(asOfExampleValidator(withoutSpdxFields(v2.bodyBytes))).toBe(block("v2/content/ai-bom.json"));
   });
 });
 

@@ -49,7 +49,6 @@ and reports timing and snags in a PR. Item (2b), operator backups to S3, needs n
   - resources, prompts, completions and logging on the new path (the 2025-era path keeps the ADR-0185 G3 surface);
   - subscriptions (`subscriptions/listen` is refused and audited today);
   - `InputRequiredResult`;
-  - `Mcp-Param-*` header validation (the SDK checks it only for its high-level `McpServer`);
   - the upstream client side: speak 2026-07-28 to upstreams that offer it, fall back to 2025-11-25 (d);
   - the governance of MCP Apps `ui://` resources, default-deny (e);
   - dropping 2024-11-05 and 2024-10-07 once telemetry shows no clients use them (f).
@@ -161,13 +160,12 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
 - **Lane E31 emits through `decisionlog.Emitter` (ADR-0350 §7).** Command, file and package decisions use emitter
   `command-rules` and the action kinds `command`, `file_read`, `file_write` and `package`. No second audit path.
 
-- **Move the four older engines onto engine-runner's shared helpers (ADR-0242 L4.4, #874 review).** garak, spikee,
-  modelscan and promptfoo each still carry their own job-directory exchange (`jobDirRunId`, staging to live, the cancel
-  poll, release, reconcile) in `src/exchange.ts`, and garak and spikee their own worker self-test in `src/selftest.ts`.
-  Replace them with `@regulait/engine-runner`'s `JobExchange` and worker self-test helpers (`workerSelfTestSchema`,
-  `observeWorkerSandbox`, `writeWorkerSelfTestFile`, `readWorkerSelfTest`, `workerSelfTestFresh`,
-  `workerIsolationFailures`), keeping each engine's done-file schema, job files and switches in its package. Note the
-  shared `release` also removes the run's results directory, which none of the four copies does today (decide per engine whether its worker or the runner owns that removal).
+- **Move modelscan and promptfoo onto engine-runner's shared helpers (ADR-0242 L4.4, #874 review).** garak and spikee
+  are done (lane N-ENG1). modelscan and promptfoo each still carry their own job-directory exchange (`jobDirRunId`,
+  staging to live, the cancel poll, release, reconcile) in `src/exchange.ts`. Replace them with
+  `@regulait/engine-runner`'s `JobExchange`, keeping each engine's done-file schema, job files and switches in its
+  package. The shared `release` also removes the run's results directory, which neither copy does today (decide per
+  engine whether its worker or the runner owns that removal).
 
 - **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** MCP tool results (`decodeMcpBlobs`),
   browser-extension uploads and endpoint hooks reuse `readEmbeddedLabels` and `decideLabels` unchanged; only the
@@ -303,12 +301,13 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
   rows, each path checked against vendor documentation), with a test that every `MANAGED_VENDOR_CONFIG_PATHS` entry
   is covered. An admin can add the rows today; the coverage turns `collected` at once.
 
-- **SoD rules cannot name a remote (A2A) agent yet** (lane L2, from the PR #810 review). The A2A grant mints call
-  `refuseSodMint` with the mint kinds `a2a` and `role_a2a`, but `selectorSchema.kind` in `apps/gateway/src/sod.ts` covers
-  only `agent`, `connector`, `mcp_tool` and `mcp_server`. So `mintFootprint` gives these mints no capability that a rule
-  can match, and no SoD rule can separate a remote agent from another capability. Adding an `a2a_agent` selector kind
-  needs four things: the selector schema and DB enum, `resolveSelectorObjects`, `holdersOfSelector` (direct A2A grants plus
-  role grants, less revocations) and the two `mintFootprint` cases. ADR-0219 amendment of 2026-11-14.
+- **SoD for remote (A2A) agents, follow-ups** (lane N-SOD, ADR-0219 amendment of 2026-11-29). The `a2a_agent`
+  selector kind is built and enforced. Two gaps remain. (1) A refused A2A grant (mint kinds `a2a` and `role_a2a`)
+  cannot be overridden: `SOD_MINT_KINDS`, the `sod_override_mint_kind_check`, `mintPayloadSchemas` and the override
+  executor do not cover them, so the refusal answers `escalate: null`. Adding them means the executor must perform the
+  A2A route's insert and audit (and the role grant's `insertRoleGrantLocked`). (2) `access-recommendations.ts` lists no
+  conferring grant rows for an `a2a_agent` side of a `sod-violation` finding, because its revoke actions cover only the
+  native grant kinds.
 
 - **Control-plane HA follow-ups (ADR-0343 §4 "As built", lane E24).** (1) The operator (`deploy/operator`) still caps
   `spec.replicas` at 1. Relax it with the chart's checks: a ReadWriteMany install-secrets claim, `RollingUpdate`, a
@@ -364,17 +363,14 @@ today); owner questions on a second approver for publish, non-admin draft editin
   - source and licence verification for open-weight models (E006.2).
 
 **ADR-0234 PM batch follow-ups (lane L6, #828 code re-review, 2026-11-15).** The PM tables are under forced
-row-level security (`rls_pm_tables`). Two follow-ups remain open:
+row-level security (`rls_pm_tables`). One follow-up remains open; the `pmSyncRoute` scope is done (ADR-0234
+amendment of 2026-11-29: each handler steps only its PM statements).
 
 - **The `reencrypt` CLI** (`data-key-reencrypt.ts`) walks the `pm_connections.*_ciphertext` columns with no RLS
   scope. Like the existing `users.totp_secret_ciphertext` case, this is safe only on a superuser or owner login. On
   a non-superuser login it would silently skip the PM secrets.
   - Fix: run its pass under the `migration` reason (or a dedicated key-rotation reason).
   - Fix: make it fail loudly when a table it must rewrite reads as empty.
-- **`pmSyncRoute` scope.** It wraps the whole handler of each of the five non-admin PM routes, so every
-  `pm_connections` row (ciphertext columns included) is visible for that handler's duration. The application
-  predicate still decides what is returned.
-  - Fix: narrow the step to the PM statements of each handler, so RLS stops a forgotten predicate there too.
 
 **S3 follow-ups (ADR-0324, 2026-11-15, lane E9).** (1) The operator (ADR-0304) verifies `keyring.json` (roots,
 threshold, revocations) instead of trusting every `.pub` in the directory (`apply-update-bundle.sh` already calls
@@ -468,20 +464,18 @@ suppression list; a dry-run of a pack over a past window; the incident and rule-
   policy's `denyServers` once ADR-0298 policy content is delivered (SD4).
 - **JSONC and TOML configs.** VS Code `settings.json`, Zed and Codex `config.toml` are reported `unsupported_format`.
   Editing them safely needs a format-preserving editor that meets ADR-0176.
-- **Device-policy key for directives.** Built in slice 3 (ADR-0331 addendum): the shared ADR-0334 key signs them. The
-  key is not created when removal is turned on; it comes from the operator's file or from turning browser governance
-  on. Generating it on the removal switch's first enable is a small follow-up if an org uses removal alone.
+- **Device-policy key for directives — DONE (ADR-0331 addendum, slice 4, lane N-DEVKEY).** The shared ADR-0334 key
+  signs directives (slice 3). The removal switch's first enable now reuses the operator's key or creates the
+  install-generated one, after the step-up and audited by key id. Without either, the switch is refused `503` before the
+  step-up is spent.
 - **Restore a removed entry** (review of #871, F6 × S4). Keep the removed entry's JSON in the agent's state directory
   and add a signed restore directive; recorded as a decision in ADR-0331 ("Not in this slice").
 
 **E12 / ADR-0327 — rule-step suggestions: retention, erasure and RLS — DONE in slice 3 (first part).** Suggestions
 are pruned on the §8.3 floor with traces, located and deleted by a data-subject erasure, and classified deployment-wide
 in ADR-0234.
-Also from review #862 (second round, non-blocking): `POST /v1/rule-steps/scan` answers when the scan finishes; move it
-to 202 with the scan's audit id (the console reads the audit row and suggestions) together with the scheduler entry.
-Also from review #901 (security, non-blocking): the §8.3 prune pass swallows a failed trace or suggestion prune and
-reports 0, so retention can fail silently. Record a content-free error code on the prune's audit row for both, in one
-change.
+Review #862's 202 scan answer and review #901's prune error codes are DONE (lane N-RULES, ADR-0327 "As built").
+Still open: a scheduler entry that calls `runScan` on the same slot claim.
 
 **E12 / ADR-0327 — rule-like AI step → deterministic rule, remaining slices.** (2) settings singleton (off by default,
 step-up, audited) plus a background detection job over captured `trace_spans` for builder and workflow AI steps, and
@@ -500,7 +494,7 @@ read-only admin route (route census + KNOWN_UI_GAPS entry for UI-D). (3) shadow 
 
 **E11-5 — Coding-tool coverage beyond Claude Code (G1-3 to G1-7).** Codex runbook and client-compat test (`config.toml` `base_url`, `wire_api = "responses"`); a key-pinned default project so Cursor's header-less calls are attributed; audit reporting and a signer key for the ADR-0298 on-device hook; an owner decision on Copilot model calls (MCP-only governance, or ingesting GitHub audit and usage data).
 
-**E11-6 — Entra SCIM default mapping and groups overage (G0-2, G0-3).** Accept (store or ignore) the core User attributes Entra's default mapping PATCHes (`name.*`, `title`, ...), and follow the groups overage claim. The live SCIM test pins today's 400 and flips with the fix.
+**E11-6 — Entra SCIM default mapping and groups overage (G0-2, G0-3).** Accept (store or ignore) the core User attributes Entra's default mapping PATCHes (`name.*`, `title`, ...), and follow the groups overage claim (**overage done**, lane N-OIDC, ADR-0038 amendment 2026-11-29: Microsoft Graph through the guarded fetch, fail closed). The live SCIM test pins today's 400 and flips with the fix.
 
 **E11-7 — AWS BYOC runbook (G4-1, G4-3, G4-4, G4-6).** An AWS-specific install guide (VPC, EC2 or EKS sizing, RDS, IAM, DNS/TLS) and customer Terraform, a published operator image, a decision on GHCR package visibility, and scripted IdP, egress and backup setup after install.
 
@@ -565,10 +559,11 @@ queue and decidable; only the kind filter cannot reach them. For the UI builder 
 the list from the API.
 
 **P-01b — Hard windows for model and MCP tool rate limits (ADR-0251, 2026-11-14, lane L1).** Connector and A2A limits
-are hard since slice 3 (a reservation under a lock). `model_rate_limits` (counted from `usage_events`, written after
-the call) and the MCP path's `rate_limits` are still soft under concurrency: calls decided at the same moment can each
-see the same count, bounded by the calls in flight. Apply the same reservation pattern, with its own latency
-measurement.
+are hard since slice 3 (a reservation under a lock). **Model limits: done 2026-11-29 (lane N-GOV, migration
+`model_rate_reservations`):** an allowed model dispatch takes a slot under a per-(user, model) lock (ADR-0251,
+"P-01b: hard windows for model rate limits"). **Still open:** the MCP path's `rate_limits` are soft under concurrency:
+calls decided at the same moment can each see the same count, bounded by the calls in flight. Apply the same
+reservation pattern (its windows also key on the tool and on write-only), with its own latency measurement.
 
 **P8a — Remove the hand-written approval-rule matcher (ADR-0239 slice 2 follow-up, 2026-11-14, lane L1).** MCP
 approval rules are matched on Cedar in the gateway since slice 2; the kernel keeps `matchingApprovalRules` as its
@@ -576,9 +571,9 @@ default (and `demo-relax-e-lib.ts` reads it) for one release. Next release: dele
 limits (no evaluator = refuse), keeping a transcription as the differential oracle. Data scope (slice 3) still waits
 for a typed argument model.
 
-**P-01c — ABAC v5 follow-ups (ADR-0251 slice 4a, 2026-11-14, lane L1).** (1) An ABAC `require_approval` on a model,
-connector or A2A call refuses: queue it once the consent's context digest binds the policy version, as the MCP path
-does. (2) Done 2026-11-21 (slice 4b): the governed core receives the request's session facts and the delegation chain,
+**P-01c — ABAC v5 follow-ups (ADR-0251 slice 4a, 2026-11-14, lane L1).** (1) Done 2026-11-21 (slice 4c) for model and
+connector calls: an ABAC `require_approval` holds the call in the approvals queue, its consent bound to the policy
+version. A2A still refuses (no A2A approval queue yet). (2) Done 2026-11-21 (slice 4b): the governed core receives the request's session facts and the delegation chain,
 each actor evaluated as `Agent`; a missing fact reads as its strict value. `context.rateLimitUsagePct` is still not
 supplied for these calls, and the write-time guard still refuses a v5 policy on a governed action that reads it. (3) Make v5 the default schema version once the policy editor has an action
 picker (UI builder, #453).

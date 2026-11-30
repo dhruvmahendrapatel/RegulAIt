@@ -290,8 +290,9 @@ Lane E13 adopts the ADR-0334 device-policy signer (owner decision B4) and closes
 - **The signer.** With no injected signer (the production wiring), the directive route resolves the shared
   device-policy key (`resolveDevicePolicySigner`) for every read and adapts it (`devicePolicyDirectiveSigner`,
   `directive-signer.ts`). A rotation of the active key applies to the next read. No key, or a key file that does not
-  parse, answers `503 directive_signer_unavailable`, and nothing is served. The key is never created here: it is the
-  operator's key file or the install key created when browser governance is turned on (ADR-0334 §4). The list read
+  parse, answers `503 directive_signer_unavailable`, and nothing is served. The directive route never creates the key:
+  it is the operator's key file or the install key, created when browser governance is turned on (ADR-0334 §4) or,
+  since slice 4 below, when this switch is first turned on. The list read
   reports `signerConfigured` and `signerKeyId`, so an admin knows which key a device must pin (`devicePolicyKeys`,
   ADR-0330 §8). buildApp's code-only seam can still inject a signer, or `null` for none.
 - **Domain separation.** A directive's signature is over `regulait.endpoint-directive/1` and a NUL byte, then the
@@ -305,6 +306,32 @@ Lane E13 adopts the ADR-0334 device-policy signer (owner decision B4) and closes
   `422 idempotency_key_reused`. A refusal rolls the claim back, so the key can be used again once the cause is fixed.
   The stored claim keeps only the removal id and the two counts, never request text.
 - **Open source first (ADR-0176).** Nothing new: Node's and Go's Ed25519 and the repository's idempotency store.
+
+## Addendum (slice 4, 2026-11-29): the switch's first enable makes sure a signing key exists
+
+Lane N-DEVKEY closes the PENDING.md P1 follow-up "Device-policy key for directives". Before this, an org that used
+removal alone (without browser governance) could turn the switch on and still have every directive refused `503`.
+
+- **When.** Only on `PUT /v1/discovery/settings` turning `endpointAddonRemoval` from off to on. Turning it off, or
+  saving other settings, never reads or touches the key.
+- **Order.** Before the `settings_relax` step-up is spent, a read-only preflight (`devicePolicySignerPreflight`)
+  checks that a key exists or can be made: a usable operator key file, or `REGULAIT_INSTALL_SECRETS_DIR` with no
+  operator file or active-key id set. Otherwise the change is refused `503 policy_signer_unavailable`, the grant is
+  not spent and the switch stays off. Only after the step-up is accepted is the key reused or created
+  (`ensureDevicePolicySigner`). If creation fails at that point, a `deny` audit row
+  (`endpoint-addon-removal-signer-unavailable`) is written and the switch stays off.
+- **The key.** This is the same shared ADR-0334 device-policy key, made by the same install-key generator: Ed25519 from
+  `node:crypto`, written `0600` inside a `0700` directory owned by the gateway user, create-exclusive (`link(2)`), never
+  overwritten, and read back by the strict reader. It stays on the gateway's disk. No route returns it and nothing
+  logs it. An operator key file always wins, and nothing is created when one is configured.
+- **Audit.** A newly created key gets its own `device-policy-key-created` row, written outside the settings transaction
+  because the file exists whatever happens to that transaction. The settings change's `discovery-settings-relaxed` row
+  carries `devicePolicyKey: {keyId, source, created}`. Both rows hold only the public key id, never key material.
+- **Rotation.** This is unchanged from ADR-0334: add the next key to an operator key file, publish it, set
+  `REGULAIT_DEVICE_POLICY_ACTIVE_KEY_ID`, then drop the old key. The directive route resolves the key on every read,
+  so a rotation applies at once.
+- **Open source first (ADR-0176).** Nothing new. It uses Node's Ed25519 and the repository's existing install-key
+  generator.
 
 ## Consequences
 
