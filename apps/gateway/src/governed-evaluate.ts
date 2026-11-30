@@ -11,6 +11,7 @@ import {
   deployTargets,
   eq,
   gte,
+  isNotNull,
   governancePolicyEpoch,
   inArray,
   mcpServers,
@@ -102,6 +103,15 @@ function scopedRuleWhere(
 
 export interface GovernedEvaluation {
   decision: Decision;
+  /**
+   * ADR-0251 P-01b HARD WINDOWS. Present when a rate limit binds this call and it is not a simulation; null otherwise.
+   * The caller runs it inside the transaction that writes an ALLOWED decision row, before that row: it takes the
+   * per-user rate lock (`pg_advisory_xact_lock`, held to commit), counts every binding window again, and returns the
+   * decision the kernel makes on those counts (the served decision when nothing moved, a rate-limit deny when a
+   * concurrent call took the last slot). The decision row is the slot: it is written before the tool runs, under the
+   * lock, so two calls of one subject decided at the same moment are counted one after the other.
+   */
+  rateRecheck: ((tx: Db) => Promise<Decision>) | null;
   /** the approved Approvals-Queue row this evaluation relied on, if any */
   approvedApprovalId: string | null;
   /**
@@ -407,6 +417,52 @@ export async function decisionPolicyStillCurrent(
   return killSwitchState(await resolveExecutionPosture(tx, subject)) === decided.killSwitch;
 }
 
+/**
+ * The live window count of one MCP rate limit: this user's allowed, non-advisory decision rows inside the window, on
+ * the database clock (M-075). Module level so the decision-row transaction can count again under the rate lock
+ * (ADR-0251 P-01b, `rateRecheck`) with exactly the predicate the evaluation counted with.
+ */
+async function liveRateLimitCount(
+  q: Pick<Db, "select">,
+  userId: string,
+  serverId: string,
+  l: { serverScope: string; toolName: string | null; windowSeconds: number; writeOnly?: boolean },
+): Promise<number> {
+  const conditions = [
+    eq(auditLog.userId, userId),
+    eq(auditLog.effect, "allow"),
+    // M-075: `audit_log.at` is stamped on the database clock (audit-chain.ts), so the live window is
+    // measured on that clock too, never this replica's (a replay counts with its own recorded instant instead)
+    gte(auditLog.at, sql`now() - make_interval(secs => ${l.windowSeconds})`),
+    // ADR-0127 — count EXECUTIONS, not questions. `/v1/evaluate` and the G9
+    // authorization callout answer "what would you decide" and run nothing,
+    // but they wrote an `allow` row like any other, so a preview spent the
+    // subject's budget on traffic that never happened and a preview followed
+    // by the real call counted twice. See audit-advisory.ts for why the
+    // marker lives in `detail` (it is inside the content hash) and why the
+    // predicate is `IS DISTINCT FROM` (NULL detail must still count).
+    sql.raw(NOT_ADVISORY_SQL),
+  ];
+  // an all-servers limit counts MCP calls on every server, never the user's other allowed rows (a model dispatch, a
+  // connector call, the content-provenance row each tool result writes), which carry no server (ADR-0251 P-01b)
+  conditions.push(l.serverScope !== "all" ? eq(auditLog.serverId, serverId) : isNotNull(auditLog.serverId));
+  if (l.toolName) conditions.push(eq(auditLog.toolName, l.toolName));
+  // ADR-0230 A2: a write-only limit counts write calls only. A row counts unless its tool is known to be a READ
+  // tool on that server: a tool missing from the inventory counts, the conservative reading (an unannotated tool
+  // is a write, mcp-proxy.ts `toolKind`), and so does every tool of an SAP business server.
+  if (l.writeOnly) {
+    conditions.push(
+      // ADR-0230 (review #798): a tool on an SAP business server is a write whatever its row says, as at call time
+      sql`NOT EXISTS (SELECT 1 FROM ${mcpTools} JOIN ${mcpServers} ON ${mcpServers.id} = ${mcpTools.serverId} WHERE ${mcpTools.serverId} = ${auditLog.serverId} AND ${mcpTools.name} = ${auditLog.toolName} AND ${mcpTools.kind} = 'read' AND ${mcpServers.systemClass} IS DISTINCT FROM 'sap_business')`,
+    );
+  }
+  const [row] = await q
+    .select({ value: count() })
+    .from(auditLog)
+    .where(and(...conditions));
+  return Number(row?.value ?? 0);
+}
+
 export async function governedEvaluate(
   db: Db,
   userId: string,
@@ -628,6 +684,7 @@ export async function governedEvaluate(
     // (mcp-protocol.ts), which also decides the refusals made before this runs.
     if (!simulate && tool.surface !== "protocol") recordDecision({ surface: "mcp_tool", effect: "deny" });
     return {
+      rateRecheck: null,
       decision: {
         effect: "deny",
         ruleId: "config-version-unresolvable",
@@ -722,37 +779,7 @@ export async function governedEvaluate(
         to: replay.asOf,
       });
     }
-    const conditions = [
-      eq(auditLog.userId, userId),
-      eq(auditLog.effect, "allow"),
-      // M-075: `audit_log.at` is stamped on the database clock (audit-chain.ts), so the live window is
-      // measured on that clock too, never this replica's (a replay keeps its own recorded instant above)
-      gte(auditLog.at, sql`now() - make_interval(secs => ${l.windowSeconds})`),
-      // ADR-0127 — count EXECUTIONS, not questions. `/v1/evaluate` and the G9
-      // authorization callout answer "what would you decide" and run nothing,
-      // but they wrote an `allow` row like any other, so a preview spent the
-      // subject's budget on traffic that never happened and a preview followed
-      // by the real call counted twice. See audit-advisory.ts for why the
-      // marker lives in `detail` (it is inside the content hash) and why the
-      // predicate is `IS DISTINCT FROM` (NULL detail must still count).
-      sql.raw(NOT_ADVISORY_SQL),
-    ];
-    if (l.serverScope !== "all") conditions.push(eq(auditLog.serverId, serverId));
-    if (l.toolName) conditions.push(eq(auditLog.toolName, l.toolName));
-    // ADR-0230 A2: a write-only limit counts write calls only. A row counts unless its tool is known to be a READ
-    // tool on that server: a tool missing from the inventory counts, the conservative reading (an unannotated tool
-    // is a write, mcp-proxy.ts `toolKind`), and so does every tool of an SAP business server.
-    if (l.writeOnly) {
-      conditions.push(
-        // ADR-0230 (review #798): a tool on an SAP business server is a write whatever its row says, as at call time
-        sql`NOT EXISTS (SELECT 1 FROM ${mcpTools} JOIN ${mcpServers} ON ${mcpServers.id} = ${mcpTools.serverId} WHERE ${mcpTools.serverId} = ${auditLog.serverId} AND ${mcpTools.name} = ${auditLog.toolName} AND ${mcpTools.kind} = 'read' AND ${mcpServers.systemClass} IS DISTINCT FROM 'sap_business')`,
-      );
-    }
-    const [row] = await db
-      .select({ value: count() })
-      .from(auditLog)
-      .where(and(...conditions));
-    return Number(row?.value ?? 0);
+    return liveRateLimitCount(db, userId, serverId, l);
   };
 
   const limitsWithCounts = await Promise.all(
@@ -1186,8 +1213,20 @@ export async function governedEvaluate(
   // ADR-0185 G5: a served decision is counted; a dry-run replay is not (G3:
   // a protocol method is counted by mcp-protocol.ts, see above)
   if (!simulate && tool.surface !== "protocol") recordDecision({ surface: "mcp_tool", effect: decision.effect });
+  const rateRecheck =
+    simulate || limitsWithCounts.length === 0
+      ? null
+      : async (tx: Db): Promise<Decision> => {
+          // a statement of its own, so the counts below take their snapshot after the lock is held (READ COMMITTED);
+          // the key is per user because an all-servers limit counts across servers
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`regulait.mcp-rate:${userId}`}, 0))`);
+          const recounted = [];
+          for (const l of limitsWithCounts) recounted.push({ ...l, currentCount: await liveRateLimitCount(tx, userId, serverId, l) });
+          return withAgentResponse(evaluateWith(servedARules, recounted, servedScopeRules, approvedApprovalId), abacDecision?.response);
+        };
   return {
     decision,
+    rateRecheck,
     approvedApprovalId,
     argumentsDigest,
     approvalScope,

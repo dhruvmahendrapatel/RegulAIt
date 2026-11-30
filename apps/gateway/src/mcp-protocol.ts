@@ -407,6 +407,7 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
   }
   const {
     decision: evaluatedDecision,
+    rateRecheck,
     approvedApprovalId,
     argumentsDigest,
     approvalScope,
@@ -464,6 +465,12 @@ async function executeInner(db: Db, args: GovernedProtocolCallArgs, stdioHold: {
   const stdioClosure = serverRow.transport === "stdio" ? checkStdioClosure(serverRow.stdioCommandDigest, serverRow.stdioCommand, serverRow.stdioArgs) : null;
   const recorded = await db.transaction(async (tx) => {
     if (!(await decisionPolicyStillCurrent(tx as unknown as Db, { policyEpoch, killSwitch }, { serverId, toolName: grant }))) return false;
+    // ADR-0251 P-01b HARD WINDOW: an allowed call counts its rate windows again under the per-user rate lock, held to
+    // commit, before its decision row (the slot) is written; a concurrent call that took the last slot makes this a deny
+    if (decision.effect === "allow" && rateRecheck) {
+      const rechecked = await rateRecheck(tx as unknown as Db);
+      if (rechecked.effect !== "allow") decision = rechecked;
+    }
     if (decision.effect === "allow" && stdioClosure?.ok) {
       const placed = await placeGovernedStdio(tx as unknown as Db, decisionAuditId, {
         ...(await stdioPlacementContext(tx as unknown as Db, { userId, projectId, delegationGrantId: args.delegationGrantId ?? null, principal: args.principal ?? null })),
