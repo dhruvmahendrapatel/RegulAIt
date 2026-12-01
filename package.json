@@ -34,7 +34,8 @@
       "mcp-from-openapi>@apidevtools/json-schema-ref-parser": "16.0.5",
       "@apidevtools/json-schema-ref-parser>js-yaml": "5.5.0",
       "js-yaml@5>argparse": "2.0.1",
-      "cross-spawn": "7.1.2"
+      "cross-spawn": "7.1.2",
+      "ws": "8.23.1"
     },
     "onlyBuiltDependencies": [],
     "ignoredBuiltDependencies": [
