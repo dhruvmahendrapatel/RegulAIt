@@ -139,3 +139,28 @@ export const CONTENTEXTRACT_DRIVER_TIMEOUT_MS = 60 * 1000;
 export function driverTimeoutMs(engine: SubjectEngineId): number {
   return engine === "contentextract" ? CONTENTEXTRACT_DRIVER_TIMEOUT_MS : ADMISSION_DRIVER_TIMEOUT_MS;
 }
+
+/**
+ * ADR-0362 §Cost follow-up: how long an idle runner waits before it asks for a lease again. The content extractor sits
+ * on a dispatch's request path (a user waits for it), and its old 5 s idle poll was most of an inspected dispatch's
+ * latency (extraction is ~40–130 ms for text, ~350 ms per scanned page). It polls every 500 ms: at most half a second
+ * before a queued run is picked up, about 120 lease calls a minute per idle runner, well inside its credential's
+ * rate-limit bucket (6,000 a minute). The admission scanners run in the background and keep the shared 5 s default.
+ */
+export const CONTENTEXTRACT_RUNNER_IDLE_MS = 500;
+export const ADMISSION_RUNNER_IDLE_MS = 5_000;
+/** an operator override, in milliseconds; outside the bounds or not a whole number, the runner refuses to start */
+export const RUNNER_IDLE_ENV = "REGULAIT_RUNNER_IDLE_MS";
+export const RUNNER_IDLE_MIN_MS = 250;
+export const RUNNER_IDLE_MAX_MS = 60_000;
+
+export function runnerIdleMs(engine: SubjectEngineId, env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env[RUNNER_IDLE_ENV];
+  if (raw === undefined || raw === "") return engine === "contentextract" ? CONTENTEXTRACT_RUNNER_IDLE_MS : ADMISSION_RUNNER_IDLE_MS;
+  if (!/^\d{1,6}$/.test(raw)) throw new AdmissionEngineConfigError(`${RUNNER_IDLE_ENV} must be a whole number of milliseconds`);
+  const ms = Number(raw);
+  if (ms < RUNNER_IDLE_MIN_MS || ms > RUNNER_IDLE_MAX_MS) {
+    throw new AdmissionEngineConfigError(`${RUNNER_IDLE_ENV} must be between ${RUNNER_IDLE_MIN_MS} and ${RUNNER_IDLE_MAX_MS}`);
+  }
+  return ms;
+}

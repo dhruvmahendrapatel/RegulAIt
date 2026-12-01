@@ -26,9 +26,8 @@ addendum of 2026-12-01. Still open from B3:
 B2, B0 and B6 stay owner-blocked (P20 open questions 1, 2, 4 and 5 in ADR-0231).
 
 **E43 follow-ups (ADR-0362 §Cost, 2026-11-24).**
-1. Give the `contentextract` runner a short idle interval or a long-poll lease. Today an idle runner polls every 5 s,
-   and that wait dominates an inspected dispatch's latency. Extraction itself takes about 40–130 ms for text formats
-   and about 350 ms per scanned page.
+1. Done (2026-12-01): the `contentextract` runner polls every 500 ms when idle (was 5 s), with a bounded
+   `REGULAIT_RUNNER_IDLE_MS` override (ADR-0362 §Cost, "Follow-up built").
 2. Once the image is admissible, time it end to end under gVisor.
 
 **P8a and P8b — DONE (ADR-0239 "As built: P8a and P8b", 2026-11-21, lane E48).** The hand-written MCP and resource
@@ -379,11 +378,10 @@ settings screens (#453).
   - re-parenting outside this module (a use case's `project_id` changed through the use-case routes, or a unit deleted
     directly) changes the effective policy without the move's loosening check; route it through `effectiveLoosening`.
 
-- **E35 slice 2: block_session and disable side effects (ADR-0354 §7).** Slice 2a (lane N-GOV, 2026-11-30) wires
-  them on the MCP tool and protocol paths (`applyAgentResponseEffectsInTx`: the leaf agent halted in the decision
-  transaction; the run of the call's stored grant aborted after commit; ADR-0354 "As built"). **Still open (2b):** the
-  same effects on the model, connector and A2A paths (`governedEvaluateResource`, `governedModelGate`, ADR-0251), advise
-  and correct rendered on their refusal bodies, then lift the route's `response_not_yet_enforced` refusal.
+- **E35 slice 2 follow-ups (ADR-0354 §7; slices 2a and 2b closed, lane N-GOV, 2026-12-01).** The side effects run
+  on every dispatching surface and the write-time refusal is lifted. Left, disclosed in ADR-0354 "Slice 2b": the compat
+  model surfaces' vendor-shaped error bodies do not carry `agentResponse`, and `advise` on an allowed model or A2A call
+  is recorded but not returned in the reply.
 - **E35 slice 3: endpoint hook adapters (ADR-0354 §8), after lane E31 (on-device command rules) merges.** Map a signed policy's
   graduated response onto the Go `Decision`; render guidance only into each agent's documented plain-text fields;
   Claude Code `continue: false` for block_session.

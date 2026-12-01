@@ -143,16 +143,24 @@ timed here, and the repository records no measured gVisor start-up, ADR-0190 I0)
 
 | Step | Cost | Source |
 |---|---|---|
-| Runner picks up the queued run | 0–5 s (an idle runner polls every 5 s) | `packages/engine-runner/src/loop.ts` idle interval |
+| Runner picks up the queued run | 0–0.5 s (an idle runner polls every 500 ms; was 5 s until the 2026-12-01 follow-up) | `runnerIdleMs`, `packages/engine-admission-scan/src/config.ts` |
 | Bridge notices the job | ≤ 250 ms | `task-bridge.ts` tick |
 | Sandbox start (gVisor) and input fetch | not measured | ADR-0190 I5 |
 | Result frames back to the gateway | ≤ 250 ms per poll | `engine-tasks.ts` frame wait |
 | Gateway awaits the run's end | ≤ 100 ms per poll | `awaitContentExtractResult` |
 
-So an inspected dispatch with files adds **from under a second to several seconds** of latency today, dominated by
-the runner's idle poll, not by extraction. Follow-ups (PENDING): a short idle interval or a long-poll lease for this
+So an inspected dispatch with files added **from under a second to several seconds** of latency, dominated by the
+runner's idle poll, not by extraction. Follow-ups (PENDING): a short idle interval or a long-poll lease for this
 engine's runner, which removes most of it, and an end-to-end timing of the built image under gVisor once the image is
 admissible (owner questions 1 and 3).
+
+**Follow-up built (2026-12-01): the short idle interval.** The contentextract runner now polls every 500 ms when idle
+(`CONTENTEXTRACT_RUNNER_IDLE_MS`); the admission scanners, which run in the background, keep 5 s. The worst-case
+pickup wait falls from 5 s to 0.5 s. The cost is about 120 lease calls a minute per idle runner, each one lease
+transaction, well inside the runner credential's rate-limit bucket (6,000 a minute). An operator may set
+`REGULAIT_RUNNER_IDLE_MS` between 250 ms and 60 s; any other value stops the runner at start. A long-poll lease was not
+built: it would change the lease route's locking and needs a cross-replica wake-up, for at most the remaining 0.5 s.
+The gVisor timing still waits for the image.
 
 ## Consequences
 

@@ -90,6 +90,7 @@ import { answerListExport, answerListPage, noListFilters } from "./identity-list
 import type { ListReader, ListSpec } from "./list-contract.js";
 import { timeouts } from "./timeouts.js";
 import {
+  agentResponseAuditFacts,
   evaluateA2a,
   governedCoreErrorDecision,
   matchingResourceApprovalRulesWith,
@@ -98,6 +99,7 @@ import {
   type GovernedResource,
   type GovernedResourceDecision,
 } from "@regulait/policy-kernel";
+import { applyAgentResponseEffectsInTx, finishAgentResponse } from "./agent-response-effects.js";
 import { abacPrincipalFromRequest, type AbacPrincipalContext } from "./abac-principal.js";
 import { governedEvaluateResource, governedProcessingLimit, loadResourceRestrictions } from "./governed-core.js";
 import {
@@ -485,7 +487,7 @@ export type GovernedA2aCallOutcome =
    * once it is approved. */
   | { kind: "pending"; status: 202; error: "approval_pending"; approvalId: string; reason: string; auditId: string | null }
   /** `auditId` is null only when the refusal's audit row is written by a shared helper that does not return its id */
-  | { kind: "denied"; status: number; error: string; ruleId: string; reason: string; auditId: string | null }
+  | { kind: "denied"; status: number; error: string; ruleId: string; reason: string; auditId: string | null; agentResponse?: NonNullable<Awaited<ReturnType<typeof finishAgentResponse>>> }
   | { kind: "upstream_error"; status: 502; error: "a2a_upstream_error"; reason: string; auditId: string };
 
 /** the text of a reply: a message's text parts, or a task's artifacts and status message, capped */
@@ -516,10 +518,10 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
   const skillId = args.skillId ?? null;
   const projectId = args.projectId ?? null;
   const base = { phase: "call", skillId, projectId, ...(args.ceilingAgentIds ? { ceiling: true } : {}) };
-  const deny = async (status: number, error: string, ruleId: string, reason: string, label: string, extra: Record<string, unknown> = {}): Promise<GovernedA2aCallOutcome> => {
+  const deny = async (status: number, error: string, ruleId: string, reason: string, label: string, extra: Record<string, unknown> = {}, id?: string): Promise<GovernedA2aCallOutcome> => {
     const [row] = await db
       .insert(auditLog)
-      .values({ userId: args.userId, objectType: "a2a_agent", objectId: args.agentId, toolName: skillId, detail: { ...base, ...extra, receiptClass: "decision" }, effect: "deny", ruleId, ruleChain: [ruleId], reason: `${label}: ${reason}` })
+      .values({ ...(id ? { id } : {}), userId: args.userId, objectType: "a2a_agent", objectId: args.agentId, toolName: skillId, detail: { ...base, ...extra, receiptClass: "decision" }, effect: "deny", ruleId, ruleChain: [ruleId], reason: `${label}: ${reason}` })
       .returning({ id: auditLog.id });
     return { kind: "denied", status, error, ruleId, reason, auditId: row!.id };
   };
@@ -626,15 +628,27 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
   }
   if (core.effect !== "allow" || !grantId) {
     const [status, error] = a2aRefusalStatus(core);
+    // ADR-0231 B4: the agent's own hold with nobody named to sign it is refused under its own rule id
     const unroutable = core.ruleId === A2A_RULE_IDS.approvalPerCall;
-    return deny(
+    // ADR-0354 slice 2b: A2A has no delegated path yet (the actor is the person), so a block_session / disable
+    // response has no agent to quarantine and no run to end: it is a deny whose row records exactly that
+    const decisionAuditId = randomUUID();
+    const effects = await applyAgentResponseEffectsInTx(db, { response: core.response, userId: args.userId, actor: null, decisionAuditId, surface: "a2a" });
+    const denied = await deny(
       status,
       error,
       unroutable ? A2A_RULE_IDS.approvalUnroutable : core.ruleId,
       unroutable ? "every call to it needs an approval, but no approver is named for it; nothing was sent" : core.reason,
       label,
-      core.matchedApprovalRuleIds.length ? { matchedApprovalRuleIds: core.matchedApprovalRuleIds } : {},
+      {
+        ...(core.matchedApprovalRuleIds.length ? { matchedApprovalRuleIds: core.matchedApprovalRuleIds } : {}),
+        agentResponse: agentResponseAuditFacts(core),
+        ...(effects ? { responseEffects: effects.facts } : {}),
+      },
+      decisionAuditId,
     );
+    const told = await finishAgentResponse(db, core.response, effects);
+    return told && denied.kind === "denied" ? { ...denied, agentResponse: told } : denied;
   }
   const grant = { id: grantId };
 
@@ -720,6 +734,8 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
     url: agent.url,
     ...(piiDetail ? { pii: piiDetail } : {}),
     ...(approvedApprovalIds.length ? { approvedApprovalIds } : {}),
+    // ADR-0354: an `advise` policy's response is recorded on the allowed row
+    agentResponse: agentResponseAuditFacts(core),
   };
   let result: Message | Task;
   try {
@@ -1383,6 +1399,6 @@ export function registerA2aRoutes(app: FastifyInstance, db: Db, opts: { dataKey?
       return { reply: out.reply, taskState: out.taskState, costUsd: out.costUsd, auditId: out.auditId, withheld: out.withheld, ...(out.pii ? { pii: out.pii } : {}), ...(out.guardrails ? { guardrails: out.guardrails } : {}) };
     // ADR-0231 B4: held for approval; re-submit the identical call once it is approved
     if (out.kind === "pending") return reply.status(202).send({ error: out.error, detail: out.reason, approvalId: out.approvalId, auditId: out.auditId });
-    return reply.status(out.status).send({ error: out.error, detail: out.reason, auditId: out.auditId, ...(out.kind === "denied" ? { ruleId: out.ruleId } : {}) });
+    return reply.status(out.status).send({ error: out.error, detail: out.reason, auditId: out.auditId, ...(out.kind === "denied" ? { ruleId: out.ruleId, ...(out.agentResponse ? { agentResponse: out.agentResponse } : {}) } : {}) });
   });
 }
