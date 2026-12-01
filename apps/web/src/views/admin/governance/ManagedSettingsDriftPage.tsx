@@ -24,6 +24,7 @@ import {
   driftCountText,
   driftHeadline,
   driftUrl,
+  riskLabel,
   type DriftFilters,
   type DriftItem,
   type DriftPage,
@@ -78,7 +79,7 @@ export default function ManagedSettingsDriftPage() {
         ) : list.isPending ? (
           <SkeletonBlock lines={3} />
         ) : null}
-        <Card title="Servers outside the allowlist" contain>
+        <Card title="Servers outside the allowlist">
           <div className={v.row}>
             <Field label="Tool">
               <Select value={f.vendor} onChange={(e) => setF({ ...f, vendor: e.target.value as DriftFilters["vendor"] })}>
@@ -139,7 +140,7 @@ export default function ManagedSettingsDriftPage() {
                     <>
                       {r.risks.map((x) => (
                         <Badge key={x} tone="warn">
-                          {x}
+                          {riskLabel(x)}
                         </Badge>
                       ))}
                       {r.secretTypes.length ? <Badge tone="danger">Secret in config</Badge> : null}

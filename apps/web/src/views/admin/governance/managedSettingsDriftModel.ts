@@ -85,6 +85,12 @@ export function driftCountText(c: Pick<DriftCoverage, "driftServers">): string {
 /** the headline above the list; "none found" is said only when every vendor is measured */
 export function driftHeadline(s: DriftPage["summary"]): string {
   if (s.driftServers === 0) return s.complete ? "No drift found on any device." : "No drift found in the config files that are read. Some vendors are not fully measured.";
-  const n = `${s.driftServers} ${s.driftServers === 1 ? "server" : "servers"} on ${s.devices} ${s.devices === 1 ? "device" : "devices"} sit outside the managed allowlist.`;
+  const n = `${s.driftServers} ${s.driftServers === 1 ? "server" : "servers"} on ${s.devices} ${s.devices === 1 ? "device" : "devices"} ${s.driftServers === 1 ? "sits" : "sit"} outside the managed allowlist.`;
   return s.complete ? n : `${n} Some vendors are not fully measured, so there may be more.`;
+}
+
+/** readable wording for the discovery risk flags the gateway reports (unknown flags are humanised, never hidden) */
+export function riskLabel(flag: string): string {
+  const w = flag.replace(/[_-]+/g, " ").trim();
+  return w ? w.charAt(0).toUpperCase() + w.slice(1) : flag;
 }

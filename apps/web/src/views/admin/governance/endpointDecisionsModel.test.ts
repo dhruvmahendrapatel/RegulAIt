@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bundleMatchText, bypassBadge, filesNeedingAttention, findingsText, type ManagedFileRow } from "./endpointDecisionsModel";
-import { COVERAGE_LABEL, driftCountText, driftHeadline, driftUrl, NO_DRIFT_FILTERS } from "./managedSettingsDriftModel";
+import { COVERAGE_LABEL, driftCountText, driftHeadline, driftUrl, NO_DRIFT_FILTERS, riskLabel } from "./managedSettingsDriftModel";
 
 describe("endpoint decisions model", () => {
   it("never reads an unreported permission mode as safe", () => {
@@ -33,8 +33,12 @@ describe("managed-settings drift model", () => {
   it("says no drift only when every tool is measured", () => {
     expect(driftHeadline({ driftServers: 0, devices: 0, complete: true })).toBe("No drift found on any device.");
     expect(driftHeadline({ driftServers: 0, devices: 0, complete: false })).toContain("not fully measured");
-    expect(driftHeadline({ driftServers: 1, devices: 1, complete: true })).toBe("1 server on 1 device sit outside the managed allowlist.");
+    expect(driftHeadline({ driftServers: 1, devices: 1, complete: true })).toBe("1 server on 1 device sits outside the managed allowlist.");
     expect(driftHeadline({ driftServers: 2, devices: 1, complete: false })).toContain("there may be more");
+  });
+  it("humanises risk flags", () => {
+    expect(riskLabel("shell_command")).toBe("Shell command");
+    expect(riskLabel("unpinned-package")).toBe("Unpinned package");
   });
   it("builds the query with filters and cursor", () => {
     expect(driftUrl(NO_DRIFT_FILTERS, null)).toBe("/v1/managed-settings/drift?limit=50");

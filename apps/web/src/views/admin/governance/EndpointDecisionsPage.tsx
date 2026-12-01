@@ -66,7 +66,7 @@ function SessionsCard() {
   const [agent, setAgent] = useState("");
   const filters = useMemo(() => ({ ...(bypass ? { bypass } : {}), ...(agent ? { agent } : {}) }), [bypass, agent]);
   return (
-    <Card title="Coding sessions" contain>
+    <Card title="Coding sessions">
       <div className={v.row}>
         <Field label="Permission bypass">
           <Select value={bypass} onChange={(e) => setBypass(e.target.value as BypassFilter)}>
@@ -133,7 +133,7 @@ function SessionsCard() {
 
 function ManagedFilesCard() {
   return (
-    <Card title="Managed files" contain>
+    <Card title="Managed files">
       <DataList<ManagedFilesRow>
         listId="endpoint-managed-files"
         noun="devices"
