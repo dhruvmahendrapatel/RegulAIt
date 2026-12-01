@@ -93,6 +93,7 @@ const CampaignsPage = screen(() => import("./screens/admin-access-reviews"), "Ca
 const RecommendationsPage = screen(() => import("./screens/admin-access-reviews"), "RecommendationsPage");
 const SodRulesPage = screen(() => import("./screens/admin-access-reviews"), "SodRulesPage");
 const EndpointDecisionsPage = screen(() => import("./screens/admin-endpoint"), "EndpointDecisionsPage");
+const EndpointFleetPage = screen(() => import("./screens/admin-endpoint-fleet"), "EndpointFleetPage");
 const ManagedSettingsDriftPage = screen(() => import("./screens/admin-endpoint"), "ManagedSettingsDriftPage");
 const AgentRiskPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskPage");
 const AgentRiskDetailPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskDetailPage");
@@ -351,6 +352,7 @@ function ApplicationRoutes() {
                 <Route path="sod" element={<SodRulesPage />} />
                 {/* ADR-0310 (lane E1) */}
                 <Route path="endpoint-decisions" element={<EndpointDecisionsPage />} />
+                <Route path="endpoint-fleet" element={<EndpointFleetPage />} />
                 <Route path="managed-settings-drift" element={<ManagedSettingsDriftPage />} />
                 {/* ADR-0339 */}
                 <Route path="agent-risk" element={<AgentRiskPage />} />

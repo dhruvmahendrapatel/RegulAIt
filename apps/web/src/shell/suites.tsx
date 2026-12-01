@@ -198,6 +198,8 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       // ADR-0310 — what the endpoint hook decided on devices, and MCP servers outside the managed allowlist
       { label: "Endpoint decisions", to: "/admin/endpoint-decisions" },
       { label: "Managed-settings drift", to: "/admin/managed-settings-drift" },
+      // ADR-0360 — staged agent update rollouts, per-group self-update and one-line enrolment
+      { label: "Endpoint fleet", to: "/admin/endpoint-fleet" },
     ],
   },
   {
