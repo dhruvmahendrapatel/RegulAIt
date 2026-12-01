@@ -421,8 +421,8 @@ Cursor pre-write paths, Copilot CLI `toolArgs` and file-tool fields, Codex ask a
   ADR-0185 I3 sweeps; the false-instruction proof test, registered in lane E26's risk/control/test registry once it is
   on main. UI tracked on #453.
 
-**E27 / ADR-0346 — fairness evaluation, remaining slice and follow-ups.** (3) evaluation and schedule APIs (a definition
-looser than the strict defaults behind a `settings_relax` step-up), breach approvals through the one Approvals Queue
+**E27 / ADR-0346 — fairness evaluation, remaining slice and follow-ups.** (3) the evaluation, schedule and gate-settings
+APIs are built (slice 3a, ADR-0346 "As built"); still open: breach approvals through the one Approvals Queue
 (time-boxed acceptance, the ADR-0348 machine), the promotion gate at sign-off, and the card fairness view with
 red-team `bias` results and which evidence kind a pack found; routes as known UI gaps on #453. Then: the first signed
 publish of the `fairlearn` image (CI). Answered by the owner 2026-11-21: `libgomp` is a narrow pinned exception
