@@ -220,8 +220,9 @@ What exists and is reused (repo search, 2026-11-17):
     fallbacks; `redact` is refused, since a file a coding agent reads cannot be redacted). A schema 2 policy is
     refused, so an agent built before this change denies under the existing fail-closed rule until it is updated.
 17. **Strict defaults (ADR-0180) and how it composes.** A refused label, an unmapped label, an encrypted file, a file
-    that cannot be read and a file over 32 MiB deny the read with rule `label.sensitivity`. A missing file, a directory,
-    a named pipe or device (never opened, so the hook cannot hang) and an unlabelled file carry no label. The label
+    that cannot be read and a file over 32 MiB deny the read with rule `label.sensitivity`. A missing file, a file this
+    user may not open (the hook runs as the agent's user, so the agent cannot read it either), a directory, a named pipe
+    or device (never opened, so the hook cannot hang) and an unlabelled file carry no label; the file rules decide them. The label
     only tightens: a read the file rules already deny is never opened, and device exceptions do not relax it (they are
     the subject's entitlements; the label policy is the org's). In `audit` mode the would-deny is recorded and the read
     goes, as for every other rule. The decision record carries the rule id and the reason (which fallback or label id

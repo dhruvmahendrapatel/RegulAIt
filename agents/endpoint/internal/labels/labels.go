@@ -453,6 +453,12 @@ func Valid(p Policy) bool {
 	return true
 }
 
+// noContent: a file that does not exist, or that this user may not open, gives the coding agent nothing either (the
+// hook runs as the agent's user), so no labelled content can reach a model through the read; the file rules decide it.
+func noContent(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission)
+}
+
 // MaxFileBytes bounds what ReadFile reads: a larger file is unreadable (decided by the unreadable fallback).
 const MaxFileBytes = 32 << 20
 
@@ -463,7 +469,7 @@ func ReadFile(path string, max int64) Read {
 	// stat before open: opening a named pipe or a device blocks, and the hook must never hang
 	pre, err := os.Stat(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		if noContent(err) {
 			return Read{Kind: KindNone}
 		}
 		return Read{Kind: KindUnreadable}
@@ -473,7 +479,7 @@ func ReadFile(path string, max int64) Read {
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		if noContent(err) {
 			return Read{Kind: KindNone}
 		}
 		return Read{Kind: KindUnreadable}
