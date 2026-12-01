@@ -86,6 +86,12 @@
     "limit": "11.3 kB"
   },
   {
+    "name": "chunk: AiSaasParts",
+    "path": "dist/assets/AiSaasParts-????????.js",
+    "gzip": true,
+    "limit": "7.0 kB"
+  },
+  {
     "name": "chunk: AssetScore",
     "path": "dist/assets/AssetScore-????????.js",
     "gzip": true,
@@ -474,6 +480,12 @@
     "path": "dist/assets/admin-ai-saas-????????.js",
     "gzip": true,
     "limit": "10.5 kB"
+  },
+  {
+    "name": "chunk: admin-ai-saas-remediation",
+    "path": "dist/assets/admin-ai-saas-remediation-????????.js",
+    "gzip": true,
+    "limit": "6.1 kB"
   },
   {
     "name": "chunk: admin-approvals-audit",
