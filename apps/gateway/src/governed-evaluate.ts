@@ -723,7 +723,7 @@ export async function governedEvaluate(
       effect: "deny",
       ruleId: GOVERNANCE_POLICY_RULE_ID,
       ruleChain: [{ rule: GOVERNANCE_POLICY_RULE_ID, outcome: "deny" }],
-      reason: `the effective governance policy could not be read and the call is refused rather than evaluated without it (${policy.err instanceof Error ? policy.err.message : "error"})`,
+      reason: `the effective governance policy could not be read and the call is refused rather than evaluated without it (${policy.err instanceof Error ? policy.err.name : "error"})`,
     });
   }
   const policyRefusal = policyCallRefusal(policy.rules, {
