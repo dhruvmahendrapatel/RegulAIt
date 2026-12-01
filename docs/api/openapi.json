@@ -1148,7 +1148,8 @@
                 "saas_finding_review",
                 "agent_containment",
                 "ai_saas_remediation",
-                "workflow_migration"
+                "workflow_migration",
+                "a2a_call"
               ]
             }
           },
