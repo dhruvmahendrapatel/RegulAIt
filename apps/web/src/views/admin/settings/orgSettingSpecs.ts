@@ -508,6 +508,29 @@ export const CORE_SPECS: Readonly<Record<string, OrgSettingSpec>> = {
     isRelaxed: () => false,
     looser: dropsAny,
   },
+  // ADR-0352 slice 3: the strict default is the whole-result buffer; incremental release is a settings_relax step-up
+  streamOutputInspection: {
+    key: "streamOutputInspection",
+    label: "Streamed answers under a block policy",
+    strictDefault: "buffer",
+    strict:
+      "Buffer: when an output rule is set to block, the whole answer is checked first and sent in one piece, so " +
+      "nothing reaches the screen before a check has covered it.",
+    relaxed:
+      "Incremental: the answer streams in pieces, each released after the same checks cover it, and the check on the " +
+      "whole answer still decides last. A rule that judges the whole text (a classifier score, or a finding longer " +
+      "than 256 characters) can block after earlier pieces were shown; the stream then ends with an error and the " +
+      "client must discard what it showed. The model call is stopped at the block, and the spend up to then is billed. " +
+      "A request that also streams thinking keeps the buffer.",
+    control: {
+      kind: "enum",
+      options: [
+        { value: "buffer", label: "Buffer: check the whole answer, then send it" },
+        { value: "incremental", label: "Incremental: stream it in checked pieces" },
+      ],
+    },
+    isRelaxed: notEqual("buffer"),
+  },
   modeAuditRetention: {
     key: "modeAuditRetention",
     label: "Audit retention per deploy mode (days)",

@@ -55,6 +55,7 @@ export const STRICT_SETTINGS: Record<string, unknown> = {
   delegationRootDefaultCapMicros: 0,
   delegationRootMaxLifetimeSeconds: 900,
   piiInternationalCategories: [],
+  streamOutputInspection: "buffer",
   modeAuditRetention: {},
   canaryObservationRetentionDays: 90,
   backupVerifyEnabled: true,
@@ -219,6 +220,7 @@ test.describe("U3: each page carries its settings", () => {
   /** `tab`: the tab the card lives on, when its page puts its settings in tabs (I-2) */
   const PAGES: Array<{ path: string; card: string; keys: string[]; tab?: RegExp }> = [
     { path: "/ui/admin/organization", card: "org-pii-international", keys: ["piiInternationalCategories"], tab: /^Data & audit/ },
+    { path: "/ui/admin/organization", card: "org-stream-inspection", keys: ["streamOutputInspection"], tab: /^Data & audit/ },
     { path: "/ui/admin/sso", card: "sso-step-up-settings", keys: ["stepUpMode", "stepUpMaxAgeSeconds", "stepUpActions"], tab: /^Sessions & step-up/ },
     { path: "/ui/admin/enforcement-posture", card: "evidence-detection-settings", keys: ["decisionReceiptsMode", "auditAnchorTimestampMode", "vendoredDetectionPacks", "outboundCredentialAudience"] },
     { path: "/ui/admin/retention", card: "audit-evidence-retention", keys: ["modeAuditRetention", "canaryObservationRetentionDays"] },

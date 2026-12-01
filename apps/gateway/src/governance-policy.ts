@@ -45,7 +45,11 @@ import {
   type PolicyLayerInput,
   type PolicyLevel,
 } from "@regulait/shared";
+import { POLICY_ENFORCEMENT } from "./governance-policy-enforcement.js";
 import { requireStepUp } from "./step-up.js";
+
+/** re-exported: the layer and effective-policy responses carry it */
+export { POLICY_ENFORCEMENT };
 
 const NIL_USER = "00000000-0000-0000-0000-000000000000";
 
@@ -110,20 +114,9 @@ async function layersFor(db: Db, chain: readonly ChainLink[]): Promise<PolicyLay
 }
 
 /**
- * Whether stored policy is applied to calls yet. ADR-0357 §4 slice 2 stores and resolves layers, but no call path
- * reads them yet: wiring the decision core belongs to the ADR-0251 lane (fragment
- * `2026-11-17-e38-policy-enforcement-pending.md`). Every layer and effective-policy response carries this, so an admin
- * (or an agent) is never told a stored rule is in force when it is not (ADR-0180). The enforcement slice flips it.
- */
-export const POLICY_ENFORCEMENT = Object.freeze({
-  enforced: false,
-  status: "not_enforced",
-  reason: "stored and resolved, not yet applied at call time: the decision core does not read the effective policy yet",
-} as const);
-
-/**
- * The effective policy at a level: the chain and each rule's merged value. No call path reads this yet
- * (see POLICY_ENFORCEMENT); it is exported for the enforcement slice, which must fail closed when the read is empty.
+ * The effective policy at a level: the chain and each rule's merged value, for the admin routes. The call paths read
+ * the same merge through `effectivePolicyForCall` (governance-policy-enforcement.ts), which does not depend on the
+ * caller being an admin.
  */
 export async function effectivePolicyAt(db: Db, level: PolicyLevel, id: string | null) {
   const chain = await policyChain(db, level, id);
