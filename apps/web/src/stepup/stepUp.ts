@@ -197,6 +197,7 @@ export const STEP_UP_ACTION_COPY: Readonly<Record<string, string>> = {
   pseudonym_reveal: "revealing a person's name",
   key_management: "changing a signing key or recording a key's custody",
   endpoint_remediation: "removing an MCP server from employees' machines",
+  data_erasure: "erasing a person's data",
 };
 
 /**
