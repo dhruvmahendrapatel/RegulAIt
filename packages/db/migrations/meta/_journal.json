@@ -2584,6 +2584,27 @@
       "when": 1785384000000,
       "tag": "0449_data_erasure_step_up",
       "breakpoints": true
+    },
+    {
+      "idx": 450,
+      "version": "7",
+      "when": 1785385000000,
+      "tag": "0450_a2a_call_approvals",
+      "breakpoints": true
+    },
+    {
+      "idx": 451,
+      "version": "7",
+      "when": 1785386000000,
+      "tag": "0451_dsr_upheld_objection_digest_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 452,
+      "version": "7",
+      "when": 1785387000000,
+      "tag": "0452_governance_policy_call_read",
+      "breakpoints": true
     }
   ]
 }

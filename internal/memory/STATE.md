@@ -116,6 +116,30 @@ roadmap: ../product/ROADMAP.md
 ## Where we are (read this paragraph first)
 <!-- fold:state-recap newest-first -->
 
+**2026-12-01 - Lane P20-B4: an approval per call and a per-agent rate bucket for SAP Agent Gateway agents ([ADR-0231 addendum](../decisions/0231-sap-joule-agents-over-a2a.md), migration `pending/a2a_call_approvals`, numbered at merge).**
+Every call to an agent with `a2a_agents.requires_approval` on waits in the one approvals queue as an `a2a_call`
+approval for the agent's named approver (`approver_user_id`), bound to the message text; the identical re-submitted
+call runs once. SAP Agent Gateway agents get it on at import (approver: the importing admin) and by the migration, plus
+a per-person bucket of 30 calls an hour. Turning the approval off or naming another approver is a step-up; A2A
+approval rules and ABAC holds now queue instead of refusing.
+
+**2026-12-01 - Upheld objections enforced per subject ([ADR-0224](../decisions/0224-privacy-operations-consent-limits.md)
+addendum; lane E47, slice 4).** While the processing limit is on, a governed call whose input names a person whose
+objection was upheld is refused with 409 `processing_not_permitted`. Each email and phone in the input is digested and
+compared with the stored digests, so nothing about the person is stored or logged. One index migration (`dsr_upheld_objection_digest_idx`), no new route. Still
+open in E47: per-call declared purpose.
+
+**2026-12-01 - lane E38 follow-up: the effective policy enforced at call time ([ADR-0357](../decisions/0357-governance-config-as-code-and-policy-inheritance.md) §4 amendment; branch `builder/e38-policy-enforce`).**
+- **Enforced:** the governed decision core (ADR-0251) applies `allowedAgents` (model calls), `allowedConnectors`
+  (connector calls), `allowedMcpServers` (MCP tool and protocol calls) and `deniedTools` (MCP tool calls) from the
+  effective org → business unit → project policy of the call's attributed project. A refusal is rule id
+  `governance-policy`, audited on the call path's own decision row, decided before any other rule.
+- **Fail closed:** the layers are read through `regulait_governance_policy_chain` (pending migration
+  `governance_policy_call_read`), which works for a non-admin caller and a system task; a missing project, an
+  unparsable layer, an unknown target name or a read error refuses the call.
+- **Not yet enforced:** the other eight rules; every layer and effective-policy response lists which rules are
+  enforced (`enforcement.enforcedRules`). The remainder is a PENDING item.
+
 **2026-12-01 - Erasure step-up kind ([ADR-0224](../decisions/0224-privacy-operations-consent-limits.md) addendum; lane
 E47, slice 3).** Completing a data-subject erasure now needs its own `data_erasure` step-up, bound to the request id and
 never to the subject's identifier. Pending migration `data_erasure_step_up` adds the kind to the three kind CHECKs and to
