@@ -9,6 +9,8 @@ export { default as GitConnectionsPage } from "../views/admin/integrations/GitCo
 export { default as McpServersPage } from "../views/admin/integrations/McpServersPage";
 export { default as ModelCredentialsPage } from "../views/admin/integrations/ModelCredentialsPage";
 export { default as PmConnectionsPage } from "../views/admin/integrations/PmConnectionsPage";
+// ADR-0356 (lane N-PM): one PM connection's work triggers
+export { default as PmTriggersPage } from "../views/admin/integrations/PmTriggersPage";
 export { default as RegulAItLlmPage } from "../views/admin/llm/RegulAItLlmPage";
 export { default as WebhooksPage } from "../views/admin/integrations/WebhooksPage";
 export { default as SiemDeliveryPage } from "../views/admin/integrations/SiemDeliveryPage";

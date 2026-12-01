@@ -6,6 +6,7 @@
  */
 import { Suspense, lazy, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { api } from "../../../api/client";
 import type { PmConnection } from "../../../api/adminTypes";
 import { ago } from "../../../api/format";
@@ -185,6 +186,9 @@ export default function PmConnectionsPage() {
                 render: (c) => (
                   <span className={v.row} style={{ gap: "var(--s1)" }}>
                     {c.name}
+                    <Link to={`/admin/pm-connections/${encodeURIComponent(c.name)}/triggers`} aria-label={`Work triggers: ${c.name}`}>
+                      Work triggers
+                    </Link>
                     {c.previousSecretValidUntil && new Date(c.previousSecretValidUntil) > new Date() && (
                       <Badge tone="warn">previous secret valid until {graceEnd(c.previousSecretValidUntil)}</Badge>
                     )}
