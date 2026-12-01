@@ -57,7 +57,11 @@ export const RLS_SYSTEM_REASONS = [
    * read only)
    */
   "approval_maintenance",
-  /** entered only by the SET clause of the 0272 helper functions: users (read) */
+  /**
+   * entered only by the SET clause of the 0272 helper functions: users (read). Also by
+   * `regulait_governance_policy_chain` (ADR-0357 §4, migration `governance_policy_call_read`): governance_policy_layers
+   * (read), so a governed call reads its project's effective policy whatever its caller's scope
+   */
   "rls_membership",
   /**
    * a later migration that touches rows of an RLS table: every slice-1 table. Also the data-key re-encryption CLI
