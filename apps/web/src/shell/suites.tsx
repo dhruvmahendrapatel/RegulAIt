@@ -248,6 +248,8 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       // registration rides the same rails as Custom LLM providers.
       { label: "External scorers", to: "/admin/external-scorers" },
       { label: "Annotation queues", to: "/admin/annotation-queues" }, // ADR-0173 batch 2c: rubric review by named people, worked from the Inbox
+      // ADR-0361 — read the conversations in your own AI SaaS tenants, read-only, off until an admin turns it on
+      { label: "AI SaaS monitoring", to: "/admin/ai-saas-monitoring" },
     ],
   },
   {
