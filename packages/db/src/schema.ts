@@ -1134,10 +1134,17 @@ export const a2aAgents = pgTable(
     pendingCard: jsonb("pending_card").$type<Record<string, unknown>>(),
     pendingCardRawSha256: text("pending_card_raw_sha256"),
     pendingCardFetchedAt: timestamp("pending_card_fetched_at", { withTimezone: true }),
+    // --- ADR-0231 B4 (migration `pending/a2a_call_approvals`) ---
+    /** every call waits in the one approvals queue for `approverUserId`, bound to its message text (ADR-0104); on
+     * for an agent imported from an SAP Agent Gateway, and turning it off is a relaxation (settings_relax step-up) */
+    requiresApproval: boolean("requires_approval").notNull().default(false),
+    /** the person who signs each call off while `requiresApproval` is on; null = nobody, so every call is refused */
+    approverUserId: uuid("approver_user_id").references(() => users.id, { onDelete: "set null" }),
   },
   (t) => [
     unique("a2a_agents_name_uq").on(t.name),
     uniqueIndex("a2a_agents_gateway_ard_uq").on(t.gatewayConnectionId, t.ardIdentifier),
+    index("a2a_agents_approver_user_idx").on(t.approverUserId),
   ],
 );
 export type A2aAgentRow = typeof a2aAgents.$inferSelect;
@@ -2051,6 +2058,9 @@ export const auditLog = pgTable(
         // ADR-0251: a decision on a held model call (the approvals queue's object
         // type rides the audit row). Plain text — no DDL.
         "model_call",
+        // ADR-0231 B4: a decision on a held remote-agent call (the approvals
+        // queue's object type rides the audit row). Plain text — no DDL.
+        "a2a_call",
         // ADR-0173 batch 2c (Q): an annotation queue created / changed /
         // removed or exported (objectId = the queue), and an annotation item
         // queued, read, reviewed, removed or past its deadline (objectId = the
@@ -2831,6 +2841,9 @@ export const approvals = pgTable(
     // ADR-0251 (migration model_call_approvals) — a 'model_call' approval: the agent (model) the consent may be spent
     // against. NULL on every other kind.
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+    // ADR-0231 B4 (migration `pending/a2a_call_approvals`) — an 'a2a_call' approval: the remote agent the consent may
+    // be spent against. NULL on every other kind.
+    a2aAgentId: uuid("a2a_agent_id").references((): AnyPgColumn => a2aAgents.id, { onDelete: "cascade" }),
     // ADR-0186 A/B (migration 0170) — SNAPSHOTTED AT QUEUE TIME. Consulted for
     // the tool-call kinds (`mcp_tool`, `connector_call`) only. Every pre-0170
     // row took quorum 1 and the strict `passkey` mode (no grandfathering).
@@ -2880,6 +2893,10 @@ export const approvals = pgTable(
     index("approvals_agent_binding_idx")
       .on(t.userId, t.agentId, t.status, t.argumentsDigest)
       .where(sql`${t.agentId} IS NOT NULL`),
+    // ADR-0231 B4: the remote-agent consent lookup (user, agent, status, payload)
+    index("approvals_a2a_agent_binding_idx")
+      .on(t.userId, t.a2aAgentId, t.status, t.argumentsDigest)
+      .where(sql`${t.a2aAgentId} IS NOT NULL`),
   ],
 );
 
