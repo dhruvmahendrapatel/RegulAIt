@@ -212,6 +212,23 @@ export type CreateModelInputDataset = z.infer<typeof createModelInputDatasetSche
 
 const intervalHours = z.number().int().min(FAIRNESS_EVALUATION_LIMITS.intervalHours.min).max(FAIRNESS_EVALUATION_LIMITS.intervalHours.max);
 
+/**
+ * ADR-0346 slice 3: how an evaluation's model runs are started (on demand or by its schedule). A model run is an
+ * ADR-0187 engine run against the card's agent, so it bills a project and has a budget, as every engine run does;
+ * the engine's own checks (entitlement, attribution, the budget ceiling, the approver) apply unchanged.
+ */
+export const fairnessEvaluationRunOptionsSchema = z
+  .object({
+    /** the project the run's model calls bill (an engine run against an agent always names one) */
+    projectId: z.string().uuid(),
+    /** USD; omitted = the org's default run budget, capped by the engine's ceiling */
+    budgetUsd: z.number().positive().max(10_000).optional(),
+    /** who approves an over-threshold run (else the org's default approver) */
+    approverUserId: z.string().uuid().optional(),
+  })
+  .strict();
+export type FairnessEvaluationRunOptions = z.infer<typeof fairnessEvaluationRunOptionsSchema>;
+
 export const createFairnessEvaluationSchema = z
   .object({
     cardId: z.string().uuid(),
@@ -232,8 +249,13 @@ export const createFairnessEvaluationSchema = z
       .optional(),
     /** omitted or null = on demand only */
     intervalHours: intervalHours.nullish(),
+    /** how a scheduled run is started; required with `intervalHours` (the schedule stores it) */
+    run: fairnessEvaluationRunOptionsSchema.optional(),
   })
   .strict()
+  .refine((b) => b.intervalHours == null || b.run !== undefined, {
+    message: "a scheduled evaluation names how its runs start: run.projectId (and optionally run.budgetUsd)",
+  })
   .refine((b) => new Set(b.attributes).size === b.attributes.length, { message: "each attribute may be named once" })
   .refine((b) => !b.thresholds || new Set(b.thresholds.map((t) => t.metric)).size === b.thresholds.length, {
     message: "each metric may have one threshold",
@@ -280,6 +302,54 @@ export function fairnessEvaluationRelaxed(
   const out = fairnessRunRelaxed(def.thresholds, def.minGroupSize);
   const rate = def.maxUnparseableRate;
   if (rate !== undefined && rate > FAIRNESS_EVALUATION_LIMITS.maxUnparseableRate.default) out["fairnessEvaluation.maxUnparseableRate"] = rate;
+  return out;
+}
+
+/**
+ * PATCH an evaluation (ADR-0346 slice 3). The definition itself never changes once saved: its runs are signed
+ * evidence of exactly that definition, so a different definition is a new evaluation. What changes is its lifecycle
+ * (`archived`, the ADR-0348 machine's one transition) and its schedule: `intervalHours` null stops it, a number starts
+ * it (with `run`) or changes how often it runs.
+ */
+export const updateFairnessEvaluationSchema = z
+  .object({
+    status: z.literal("archived").optional(),
+    intervalHours: intervalHours.nullable().optional(),
+    run: fairnessEvaluationRunOptionsSchema.optional(),
+  })
+  .strict()
+  .refine((b) => b.status !== undefined || b.intervalHours !== undefined, { message: "send status and/or intervalHours" })
+  .refine((b) => b.run === undefined || (b.intervalHours !== undefined && b.intervalHours !== null), {
+    message: "run is only sent with the interval of the schedule it starts",
+  });
+export type UpdateFairnessEvaluation = z.infer<typeof updateFairnessEvaluationSchema>;
+
+/** PUT /v1/mrm/fairness/gate-settings (ADR-0346 decision 9): every field optional */
+export const updateFairnessGateSettingsSchema = z
+  .object({
+    promotionGate: z.boolean().optional(),
+    runMaxAgeDays: z.number().int().min(FAIRNESS_EVALUATION_LIMITS.runMaxAgeDays.min).max(FAIRNESS_EVALUATION_LIMITS.runMaxAgeDays.max).optional(),
+    tiers: z
+      .object({ prohibited: z.boolean().optional(), high: z.boolean().optional(), limited: z.boolean().optional(), minimal: z.boolean().optional() })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type UpdateFairnessGateSettings = z.infer<typeof updateFairnessGateSettingsSchema>;
+
+/**
+ * How a gate-settings change relaxes the gate (the `settings_relax` step-up facts; empty = it only tightens or keeps):
+ * turning the org gate off, accepting older runs, or turning a tier off (decision 9 as amended: each is audited).
+ */
+export function fairnessGateSettingsRelaxed(
+  body: UpdateFairnessGateSettings,
+  current: { fairnessPromotionGate: boolean; fairnessRunMaxAgeDays: number } & Parameters<typeof fairnessGateTiersOf>[0],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (body.promotionGate === false && current.fairnessPromotionGate) out["fairness.promotionGate"] = false;
+  if (body.runMaxAgeDays !== undefined && body.runMaxAgeDays > current.fairnessRunMaxAgeDays) out["fairness.runMaxAgeDays"] = body.runMaxAgeDays;
+  const tiers = fairnessGateTiersOf(current);
+  for (const t of EU_AI_ACT_TIERS) if (body.tiers?.[t] === false && tiers[t]) out[`fairness.gateTier.${t}`] = false;
   return out;
 }
 

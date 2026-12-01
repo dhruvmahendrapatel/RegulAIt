@@ -485,9 +485,10 @@ describe("I9 GET /v1/inventory/memory-stores", () => {
       retention: { setting: "semanticCacheTtlSeconds", value: 3600, enforcedBy: "semantic-cache-purge-sweep" },
     });
     expect(stores[1]!.retention).toMatchObject({ setting: "conversationRetentionDays", value: 30, enforcedBy: "conversation-retention-sweep" });
+    // ADR-0347 slice 2: agent memory now has its own expiry sweep
     for (const s of stores.slice(2)) {
-      expect(s.retention).toEqual({ setting: null, value: null, enforcedBy: null, lastRunAt: null });
-      expect(s.held).toBeNull();
+      expect(s.retention).toMatchObject({ setting: "agentMemoryTtlHours", enforcedBy: "agent-memory-expiry-sweep" });
+      expect(typeof s.held).toBe("number");
     }
     expect(await cacheExists(expiredHeld)).toBe(true);
   });

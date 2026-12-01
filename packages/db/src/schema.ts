@@ -2238,6 +2238,9 @@ export const auditLog = pgTable(
         // ADR-0359 (lane E40): a behaviour finding, its status change, a day's evaluation summary or a mode change
         // (objectId = the finding when there is one). Plain text column — no DDL.
         "behaviour_baseline",
+        // ADR-0347 slice 2 (lane E28): a quarantined memory write, its release, purge or expiry, an admin's read of its
+        // text, and the memory expiry sweep (objectId = the quarantine row or memory item). Plain text column — no DDL.
+        "agent_memory",
       ],
     })
       .notNull()
@@ -5975,7 +5978,7 @@ export const orgSettings = pgTable(
     check("org_settings_step_up_max_age_seconds_check", sql`${t.stepUpMaxAgeSeconds} BETWEEN 30 AND 900`),
     check(
       "org_settings_step_up_actions_check",
-      sql`jsonb_typeof(${t.stepUpActions}) = 'array' AND ${t.stepUpActions} <@ '["approval_decide", "settings_relax", "evidence_hold_override", "break_glass", "passkey_manage", "owner_change", "identity_manage", "pseudonym_reveal", "key_management", "endpoint_remediation"]'::jsonb`,
+      sql`jsonb_typeof(${t.stepUpActions}) = 'array' AND ${t.stepUpActions} <@ '["approval_decide", "settings_relax", "evidence_hold_override", "break_glass", "passkey_manage", "owner_change", "identity_manage", "pseudonym_reveal", "key_management", "endpoint_remediation", "data_erasure"]'::jsonb`,
     ),
     check(
       "org_settings_tool_approval_sensitive_quorum_check",
@@ -12763,6 +12766,62 @@ export const builderAgentMemory = pgTable(
   (t) => [index("builder_agent_memory_agent_idx").on(t.agentId, t.createdAt)],
 );
 
+/**
+ * ADR-0347 slice 2: a memory write the scan flagged, held where no reader looks (the lifecycle is
+ * `AGENT_MEMORY_QUARANTINE_MACHINE` in @regulait/shared). It is the finding an admin reviews: release writes the text
+ * into its store, purge destroys it, the sweep closes one nobody decided in time; every final state clears `content`.
+ * Admin-only under row-level security; a writer may insert only its own held row. The run, node and agent ids are
+ * FK-free point-in-time provenance, like the context store's (ADR-0200 exception: evidence of who wrote what);
+ * `scan_hits` is the point-in-time, counts-only scan result (ADR-0200 exception: append-only evidence, never text).
+ */
+export const agentMemoryQuarantine = pgTable(
+  "agent_memory_quarantine",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    store: text("store", { enum: ["project_context", "builder_agent_memory"] }).notNull(),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    builderAgentId: uuid("builder_agent_id").references(() => builderAgents.id, { onDelete: "cascade" }),
+    contextKey: text("context_key"),
+    baseRevision: integer("base_revision"),
+    /** the held text; NULL once the row leaves `held` */
+    content: text("content"),
+    requestedTtlHours: integer("requested_ttl_hours"),
+    writtenByUserId: uuid("written_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    writtenByTeamId: uuid("written_by_team_id").references(() => teams.id, { onDelete: "set null" }),
+    sourceArtifactId: uuid("source_artifact_id"),
+    /** point-in-time provenance (see the table comment) */
+    producedByRunId: uuid("produced_by_run_id"),
+    producedByNodeId: text("produced_by_node_id"),
+    producedByAgentId: uuid("produced_by_agent_id"),
+    /** point-in-time, counts-only scan result (see the table comment) */
+    scanHits: jsonb("scan_hits").$type<Array<{ detector: string; category: string; count: number }>>().notNull(),
+    scanVersion: text("scan_version").notNull(),
+    status: text("status", { enum: ["held", "released", "purged", "expired"] }).notNull().default("held"),
+    heldUntil: timestamp("held_until", { withTimezone: true })
+      .notNull()
+      .default(sql`now() + interval '72 hours'`),
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    /** the row release wrote, in whichever store (FK-free: two possible tables, and the sweep may delete it) */
+    releasedItemId: uuid("released_item_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("agent_memory_quarantine_store_check", sql`${t.store} IN ('project_context', 'builder_agent_memory')`),
+    check("agent_memory_quarantine_status_check", sql`${t.status} IN ('held', 'released', 'purged', 'expired')`),
+    check(
+      "agent_memory_quarantine_target_check",
+      sql`(${t.store} = 'project_context' AND ${t.projectId} IS NOT NULL AND ${t.contextKey} IS NOT NULL AND ${t.builderAgentId} IS NULL)
+        OR (${t.store} = 'builder_agent_memory' AND ${t.builderAgentId} IS NOT NULL AND ${t.projectId} IS NULL AND ${t.contextKey} IS NULL)`,
+    ),
+    check("agent_memory_quarantine_content_check", sql`(${t.status} = 'held') = (${t.content} IS NOT NULL)`),
+    check("agent_memory_quarantine_ttl_check", sql`${t.requestedTtlHours} IS NULL OR ${t.requestedTtlHours} BETWEEN 1 AND 8760`),
+    index("agent_memory_quarantine_status_idx").on(t.status, t.createdAt),
+    index("agent_memory_quarantine_project_idx").on(t.projectId),
+    index("agent_memory_quarantine_agent_idx").on(t.builderAgentId),
+  ],
+);
+
 export const builderAgentSchedules = pgTable(
   "builder_agent_schedules",
   {
@@ -14288,7 +14347,7 @@ export const webauthnChallenges = pgTable(
     check("webauthn_challenges_used_check", sql`${t.usedAt} IS NULL OR ${t.usedAt} >= ${t.createdAt}`),
     check(
       "webauthn_challenges_action_kind_check",
-      sql`${t.actionKind} IS NULL OR ${t.actionKind} IN ('approval_decide', 'settings_relax', 'evidence_hold_override', 'break_glass', 'passkey_manage', 'owner_change', 'identity_manage', 'pseudonym_reveal', 'key_management', 'endpoint_remediation')`,
+      sql`${t.actionKind} IS NULL OR ${t.actionKind} IN ('approval_decide', 'settings_relax', 'evidence_hold_override', 'break_glass', 'passkey_manage', 'owner_change', 'identity_manage', 'pseudonym_reveal', 'key_management', 'endpoint_remediation', 'data_erasure')`,
     ),
     check(
       "webauthn_challenges_action_digest_check",
@@ -14333,7 +14392,7 @@ export const stepUpGrants = pgTable(
     check("step_up_grants_method_check", sql`${t.method} IN ('passkey', 'totp', 'sso')`),
     check(
       "step_up_grants_action_kind_check",
-      sql`${t.actionKind} IN ('approval_decide', 'settings_relax', 'evidence_hold_override', 'break_glass', 'passkey_manage', 'owner_change', 'identity_manage', 'pseudonym_reveal', 'key_management', 'endpoint_remediation')`,
+      sql`${t.actionKind} IN ('approval_decide', 'settings_relax', 'evidence_hold_override', 'break_glass', 'passkey_manage', 'owner_change', 'identity_manage', 'pseudonym_reveal', 'key_management', 'endpoint_remediation', 'data_erasure')`,
     ),
     check("step_up_grants_action_digest_check", sql`${t.actionDigest} ~ '^[0-9a-f]{64}$'`),
     check(

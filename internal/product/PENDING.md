@@ -36,8 +36,9 @@ of the old predicate as its oracle. What remains of P8: data scope (slice 3) sti
 Resource rate limits are still matched by the `resource.ts` predicate, and they move into the same Cedar request if a
 third rule type joins.
 
-**E47 follow-ups — ADR-0224 records of processing (2026-11-21).** All governed paths are now limited. Still open:
-per-call declared purpose, per-subject objection enforcement at call time, and an erasure step-up kind. Owner
+**E47 follow-ups — ADR-0224 records of processing (2026-11-21; erasure step-up 2026-12-01).** All governed paths are
+now limited, and completing an erasure needs its own `data_erasure` step-up. Still open: per-call declared purpose and
+per-subject objection enforcement at call time. Owner
 question unchanged: should `privacy_ops_enabled` stay default-off (owner rule 2026-10-30) or move to on under ADR-0180?
 
 - **P2 context graph follow-ups after slice 2 (ADR-0365, lane E46):** the scheduled sync and the work-item-to-run edges are built. Still open:
@@ -121,7 +122,7 @@ than the agent grant, and whether to auto-link people by a verified email.
 
 | **E36** | **Repository agent-config audit (owner, 2026-11-17, from the Manifold review).** Phase 1 built by [ADR-0355](../decisions/0355-repository-agent-config-audit.md): agentaudit v0.1.2 in our offline driver and image, the scored rule catalogue with fix hints, the complementary rules and the PR-check verdict. | Remaining: phase 2 (agentaudit in the engine manifest with the subject shim, the repro matrix and CI image scan, the findings table, the ADR-0195 repo-scan hook, a read-only route with a KNOWN_UI_GAPS entry on #453) and phase 3 (the `automated_check` binding). Owner questions open: the F × S scores, and `failOn` default `low` vs `medium`. |
 
-- **E34 follow-ups (ADR-0353):** (a) the import and review screens for OpenAPI tool sources (five API-only routes, #453); (b) fetching a spec from a URL through the guarded fetch (today the document is sent in the request body); (c) per-user credentials for the target API through the ADR-0238 token exchange (today one static ADR-0204 header); (d) multipart and binary request bodies (skipped at import with a reason); (e) owner questions: whether a drifted operation should keep serving its last-approved definition (built: withheld), and whether `openapi` should stay off by default (built: off, like SSE and stdio).
+- **E34 follow-ups (ADR-0353):** (a) built: the import and review screens for OpenAPI tool sources ("API tools", `/admin/openapi-tools`, closes the five KNOWN_UI_GAPS entries); (b) fetching a spec from a URL through the guarded fetch (today the document is sent in the request body); (c) per-user credentials for the target API through the ADR-0238 token exchange (today one static ADR-0204 header); (d) multipart and binary request bodies (skipped at import with a reason); (e) owner questions: whether a drifted operation should keep serving its last-approved definition (built: withheld), and whether `openapi` should stay off by default (built: off, like SSE and stdio).
 - **MCP 2026-07-28 (ADR-0353 part 3): a new lane to move the MCP proxy to SDK v2 (`@modelcontextprotocol/server` and `/client` 2.x) and speak both protocol eras.** Gaps scored F×S 15, 15 and 16: a 2026-07-28-only client cannot use the gateway, a 2026-07-28-only upstream is unreachable, and the new era's `inputRequests` and `subscriptions/listen` must be refused and audited before it is enabled. The four binding conditions are in ADR-0353 part 3. Not fixable on SDK 1.32.2 (protocol 2025-11-25 is its newest). DELETE 405 is #997 (`triage-low`).
 
 - **ADR-0352 slice 3 follow-ups (lane E33).** (a) Admin screen for `streamOutputInspection` (design builder, #453).
@@ -156,19 +157,17 @@ Organisation page's workflow gates tab (`orgPageRelaxed.ts` lists it once the pa
 the workflow templates area, a create/edit form (cron, time zone, overlap, catch-up, jitter; a relaxed overlap policy
 asks for the step-up), pause and resume with a note, and the fire-time history with each outcome.
 
-**E30-6 (lane E30 incident console, ADR-0349 addition; UI for #453): the incident console has no screen yet.** The API is
-built: `GET /v1/workflows/incidents` (stuck or failed instances, with the allowed actions and why not) and retry, skip
-(step-up, only a check stage marked `skippable`) and cancel under `/v1/workflows/instances/:id/incident/`. For the design
-builder: an incidents list on the Workflows area with the three actions, each asking for a note, and skip asking for the
-step-up. Templates gain a `skippable` checkbox on check stages in the pipeline builder.
+**E30-6 (lane E30 incident console, ADR-0349 addition): the console screen is built** at `/admin/workflow-incidents`
+(linked from Workflow templates): the incidents list with the three actions, each asking for a note, and skip asking for
+the step-up. **Still open:** the `skippable` checkbox on check stages in the pipeline builder.
 
 - **E22 sub-process catalogue: canvas palette.** Calling a sub-process from the builder's palette (and showing a call
   stage as one node) is the lane's next slice, now that the canvas (#893, #895) is on `main`. Until then a call stage
   is written in the stage's Advanced JSON or through the API.
 
-- **AI SaaS monitoring follow-ups (ADR-0361, lane E42).** (a) The AI SaaS monitoring screen on #453 (ten API-only
-  routes). (b) Run the ADR-0220 trained detectors on monitored text, with their cost attribution. (c) A federated
-  (client-assertion) Entra credential for the Copilot connector, so no client secret is stored. (d) Gemini for
+- **AI SaaS monitoring follow-ups (ADR-0361, lane E42).** (a) Run the ADR-0220 trained detectors on monitored text,
+  with their cost attribution. (b) A federated
+  (client-assertion) Entra credential for the Copilot connector, so no client secret is stored. (c) Gemini for
   Workspace, which needs its own review of the Workspace audit and Vault APIs. Slices 2 (ChatGPT Enterprise, Claude
   Enterprise) and 3 (remediation) are in flight on the lane.
 
@@ -231,9 +230,8 @@ The gateway has matched model, connector and A2A approval rules on Cedar since s
 with P8a: refuse when no evaluator is given, and keep a transcription as the differential oracle. Resource rate
 limits are still hand-written, and they move into the same request if a third rule type joins.
 
-**E47 follow-ups — ADR-0224 records of processing (2026-11-20).** A2A calls and training-corpus ingest
-(`regulait-llm.ts`) are not yet limited by records of processing; per-call declared purpose, per-subject objection
-enforcement and an erasure step-up kind remain open. Owner question: should `privacy_ops_enabled` stay default-off
+**E47 follow-ups — ADR-0224 records of processing (2026-11-20).** Superseded by the 2026-11-21 entry above: A2A calls
+and training-corpus ingest are limited, and the erasure step-up kind is built. Owner question: should `privacy_ops_enabled` stay default-off
 (owner rule 2026-10-30) or move to on under ADR-0180?
 
 - **P2 context graph follow-ups (ADR-0365, lane E46):** a scheduled sync (incremental hourly, full daily); a git source (repositories and pull requests, with per-repository scope rows); identity and connector sources; edges from work items to RegulAIt runs (`pm_links`); a live title read-through via the PM adapters; the admin bindings screen and the member graph view (#453); provenance and retention by the compliance cascade.
@@ -290,9 +288,8 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
     - Should OWASP pack versions name the `agent_risk_proofs` collector?
     - Should the proofs carry weight in the posture estimate?
 
-- **Endpoint decision screens (ADR-0310 addendum, lane E1).** `GET /v1/endpoint-decisions/sessions` (permission-bypass
-  sessions) and `GET /v1/endpoint-decisions/tamper` (managed-file changes and hook status) are API-only. The screens
-  are requested on #453 (Governed Designer).
+- ~~**Endpoint decision screens (ADR-0310 addendum, lane E1).**~~ Built: `/admin/endpoint-decisions` (Coding sessions and
+  Managed files tabs on the shared list control, with `export.xlsx` on both routes). The KNOWN_UI_GAPS entry is closed.
 - **Restore of a changed managed file (ADR-0310 addendum (c)).** Not built. Restoring needs admin approval through the
   Approvals Queue, and an agent-side write of a root-owned file. It is a later step, with its own review.
 - **Hook registration in the managed bundle (ADR-0310 addendum, limit).** Bundles do not compile the ADR-0330 hook
@@ -350,7 +347,7 @@ retired with step-up); a day-of-week baseline if findings show weekday seasonali
 hand-written median/MAD (`packages/shared/src/forecasting.ts`) onto `simple-statistics`; the findings, baseline and
 settings screens (#453).
 
-- **E39 adoption analytics follow-ups (ADR-0358).** (a) The screen for the six `/v1/adoption/*` routes (#453). (b) Once
+- **E39 adoption analytics follow-ups (ADR-0358).** (a) Done: the Adoption analytics screen (`/admin/adoption`) covers the six `/v1/adoption/*` routes. (b) Once
   ADR-0322's seat connectors (Copilot seats, Cursor members) land, their pulled lines feed `/v1/adoption/seats` with no
   code change; confirm with a fixture. (c) Done: `imported_cost_lines` and `cost_import_batches` are under row-level
   security (ADR-0234 amendment "the cost import tables").
@@ -409,13 +406,13 @@ Cursor pre-write paths, Copilot CLI `toolArgs` and file-tool fields, Codex ask a
   the already-guarded machines (STATE_MACHINES.md §2) onto declared tables as their files are next touched. UI: screens
   move to the `lifecycle` field (STATE_MACHINES.md §6, #453).
 
-- **Agent memory quarantine and admin controls (ADR-0347 slice 2, lane E28).** Turn the slice-1 refusal into
-  quarantine with a finding; admin list, expire-now and purge (step-up, evidence hold); the expiry sweep beside the
-  ADR-0185 I3 sweeps; the false-instruction proof test, registered in lane E26's risk/control/test registry once it is
-  on main. UI tracked on #453.
+- **Agent memory quarantine and admin controls (ADR-0347 slice 2, lane E28).** Built in the slice-2 PR: quarantine
+  as the finding, admin list/read/release/purge and stored-memory list/expire/purge (step-up, incident hold), the
+  `agent-memory-expiry-sweep`, and the proof test registered as a behaviour control. Remaining: the admin screens
+  (#453, `KNOWN_UI_GAPS`), and owner question 2 (redact PII in place instead of quarantining it).
 
-**E27 / ADR-0346 — fairness evaluation, remaining slice and follow-ups.** (3) evaluation and schedule APIs (a definition
-looser than the strict defaults behind a `settings_relax` step-up), breach approvals through the one Approvals Queue
+**E27 / ADR-0346 — fairness evaluation, remaining slice and follow-ups.** (3) the evaluation, schedule and gate-settings
+APIs are built (slice 3a, ADR-0346 "As built"); still open: breach approvals through the one Approvals Queue
 (time-boxed acceptance, the ADR-0348 machine), the promotion gate at sign-off, and the card fairness view with
 red-team `bias` results and which evidence kind a pack found; routes as known UI gaps on #453. Then: the first signed
 publish of the `fairlearn` image (CI). Answered by the owner 2026-11-21: `libgomp` is a narrow pinned exception
@@ -434,8 +431,9 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
 
 | **E23 slice 2** | **Human-task priority and due dates (ADR-0342 §8).** Built: priority and due source on the approval assignment, one setter for admins and stage timers, relaxations behind a step-up, the declared SLA transition table. | Remaining: lane E21 reworks its stage-timer slice to call `scheduleStageApprovals`; the queue's priority and due-date controls (#453, closes one KNOWN_UI_GAPS entry); slice 3 (value view joined to #848). |
 
-- **Managed-settings drift screen (ADR-0310 slice 2, lane E1).** `GET /v1/managed-settings/drift` is API-only; the
-  drift list with its vendor and device filters is requested on #453 (Governed Designer).
+- ~~**Managed-settings drift screen (ADR-0310 slice 2, lane E1).**~~ Built: `/admin/managed-settings-drift` (per-tool
+  coverage, an honest headline that says "unknown" for unmeasured tools, the drift list with tool and device filters). The
+  KNOWN_UI_GAPS entry is closed.
 - **Per-server drift (ADR-0310 slice 2).** ADR-0259 reports a remote server's host, never its path, so drift is per
   gateway host, not per `/mcp/<serverId>`. A device carrying a gateway server it is not entitled to is not drift (the
   gateway still refuses its calls). Revisit if the endpoint agent ever reports a path shape-checked against `/mcp/<uuid>`.
