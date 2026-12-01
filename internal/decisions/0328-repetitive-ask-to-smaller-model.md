@@ -146,7 +146,13 @@ Facts read from the code on `main` (05aa6293 and later):
     candidate's configuration hash changed, or the run finished more than the 30-day scan window ago) or `passed`.
   - **Routes.** `GET` and `POST /v1/repetitive-asks/clusters/:id/eval`, admin-only and API-only (KNOWN_UI_GAPS for
     UI-D).
-  - **Not built: the shadow period (slice 3b).** Measuring the candidate's agreement on new asks means dispatching
-    each live ask in the cluster a second time, to the candidate. That doubles the spend on those asks and sends a
-    user's live prompt to a model they did not choose (though one they are entitled to). Whether to do that, and who
-    pays, is an owner question; until it is answered the eval gate on captured asks is the only gate.
+  - **Not built in 3a: the shadow period (slice 3b).** Measuring the candidate on new asks means dispatching a live
+    ask in the cluster a second time, to the candidate: more spend, and the user's prompt reaches a model they did
+    not choose (though one they are entitled to).
+- **Owner decision D-2026-12-01-01 (answer to the #1389 question): a sampled live shadow, off by default.** Slice 3b
+  builds it:
+  - An admin turns the shadow on per cluster, with a `settings_relax` step-up, and every change is audited.
+  - The sample rate is capped (for example 10% of the cluster's live asks), and the shadow has a cost cap. Reaching
+    the cap stops it.
+  - The shadow dispatch's cost is charged to the original call's project.
+  - Slice 4's switch requires the eval gate to read `passed` and, where a shadow ran, its result too.

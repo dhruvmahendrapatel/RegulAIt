@@ -470,7 +470,8 @@ Detection is off by default, and turning it on or relaxing it needs a step-up.
   reference) and runs it against the suggested cheaper agent, under a pass-rate floor (0.95 strict; lower is a step-up).
 - **Gate:** the newest linked run reads `passed`, `failed` or `stale` (candidate or its configuration changed, or the
   run is older than 30 days). Slice 4's switch will require `passed`.
-- **Open:** the shadow period (slice 3b) waits on an owner question about dispatching live asks twice.
+- **Next:** the shadow period (slice 3b). The owner chose a sampled live shadow, off by default, with a step-up, a
+  capped sample rate and a cost cap (D-2026-12-01-01).
 
 Next: the eval gate and shadow period (slice 3), then the approval switch, serving and revert (slice 4).
 
