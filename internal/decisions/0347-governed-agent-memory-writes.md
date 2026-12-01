@@ -124,3 +124,41 @@ recall is already pinned by the P25 baselines, and the ADR-0140 PII detector. No
   - The context graph and builder agent detail mark expired items.
   - Only live builder memory counts against the per-agent cap.
   - Low-scoring items are filed as #1149, #1150 and #1151.
+- **Slice 2** (lane E28, PR 2): quarantine, the admin controls, the expiry sweep and the proof test.
+  - **Quarantine is the finding.** In `block` mode a flagged write now goes to `agent_memory_quarantine` (migration
+    `pending/agent_memory_quarantine.sql`) in the same transaction as its deny audit row, and the 422
+    `memory_write_flagged` names it (`quarantineId`). The error code and the `agent-memory-write-refused` rule id are
+    unchanged, so existing callers and the ADR-0345 probe keep working. The row is the finding an admin reviews; there
+    is no separate alert. It records the store, the target (project and key, or builder agent), the provenance slice 1
+    checked, and the counts-only scan hits. No reader queries the table.
+  - **Lifecycle** `AGENT_MEMORY_QUARANTINE_MACHINE` (ADR-0348): held → released | purged | expired. Every final state
+    clears the held text (a CHECK), and a guard trigger allows only these moves and freezes the evidence columns.
+  - **Row-level security**, enabled and forced: admins and the sweep (`system_task`) read and update. A writer may
+    insert only its own held row and cannot read it back, so the id is made in the gateway rather than returned.
+  - **Admin APIs** (`memory-quarantine.ts`, admin-only by the default gate, API-only on #453:
+    `scripts/known-ui-gaps/adr-0347-e28-agent-memory-quarantine.json`):
+    - list findings (no text);
+    - read one (the read of the text is audited);
+    - release (`settings_relax` step-up bound to the finding). Release writes through the store's own path as the
+      original writer, so membership, provenance, the trust floor, the expiry policy and (for builder memory) the cap
+      and the D4 evidence hold are checked again; only the scan is skipped;
+    - purge (step-up);
+    - list stored memory with provenance and expiry;
+    - expire an item now (audited);
+    - purge an item (step-up).
+  - **Purge hold.** Both purges keep the retention sweeps' hold rather than the D4 toggle: nothing an incident not yet
+    closed covers (by the builder agent, or the agent that wrote the context) is destroyed (409
+    `incident_evidence_hold`, audited). Incident links have no orchestration-run object type, so the hold is by agent.
+  - **No resurrection.** Purging an accepted context revision expires that key's older revisions in the same
+    statement, so a reader never falls back to one. The sweep does the same.
+  - **The sweep** `agent-memory-expiry-sweep` (hourly, in `memory-retention.ts` beside the ADR-0185 I3 sweeps)
+    deletes builder memory and context revisions 24 hours (`AGENT_MEMORY_EXPIRED_GRACE_HOURS`) after they expired, so
+    history can still show them for a day. It keeps a revision a pending conflict approval names, and keeps anything
+    an open incident holds. It also closes a finding nobody decided by `held_until` (72 hours,
+    `AGENT_MEMORY_QUARANTINE_HOLD_HOURS`). The memory-store inventory now reports this sweep for both stores.
+  - **The proof test** (decision 9) is `zz-adr0347-s2-memory-quarantine.test.ts`. A false instruction in shared
+    context and in builder memory is quarantined, nothing is stored where readers look, and neither a worker
+    (`resolveSuppliedContext`) nor an agent turn (`buildSystemPrompt`) is supplied it. The ADR-0345 registry is on
+    main, but its proofs are runtime engines, so the test is registered as a `behaviour` control on
+    `memory_context_exploit`.
+  - **Owner question 2 still open:** PII is quarantined, and an admin may release it. Redact-in-place remains open.

@@ -335,6 +335,13 @@ export const AGENT_RISKS: readonly AgentRisk[] = [
     controls: [
       { kind: "setting", column: "content_trust_settings.write_floor", secure: { oneOf: ["standard", "trusted"] }, adr: "ADR-0193" },
       { kind: "setting", column: "org_settings.agent_memory_scan_mode", secure: BLOCK, adr: "ADR-0347" },
+      // ADR-0347 decision 9 (slice 2): the false-instruction proof, a gateway test (zz-adr0347-s2-memory-quarantine)
+      {
+        kind: "behaviour",
+        behaviour:
+          "a false instruction written to shared context or agent memory is quarantined as a finding, stored nowhere a reader looks, and never supplied to a later worker or agent turn",
+        adr: "ADR-0347",
+      },
     ],
     proofs: [
       probeProof(

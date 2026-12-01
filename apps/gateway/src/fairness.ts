@@ -415,7 +415,7 @@ function settingsView(o: { fairnessTestingEnabled: boolean; fairnessBlockOnFail:
 export async function fairnessRateCheck(
   limiter: Pick<SharedRateLimitStore, "incr">,
   key: string,
-  action: "upload" | "run",
+  action: "upload" | "run" | "evaluation",
   max = FAIRNESS_WRITE_RATE_PER_MINUTE,
 ): Promise<{ ok: true } | { ok: false; status: 429 | 503; retryAfterSeconds: number; body: Record<string, unknown> }> {
   const verdict = await new Promise<{ current: number; ttl: number } | null>((resolve) => {
