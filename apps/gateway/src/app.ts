@@ -193,6 +193,7 @@ import { registerEvalRoutes } from "./evals.js";
 import { applyModelCardApprovalDecision, registerMrmRoutes } from "./mrm.js";
 import { registerFairnessRoutes } from "./fairness.js";
 import { registerFairnessEvaluationRoutes } from "./fairness-evaluation-routes.js";
+import { applyFairnessBreachDecision, FAIRNESS_BREACH_PREFIX, precheckFairnessBreachDecision } from "./fairness-breach.js";
 import { registerClassicalDriftRoutes } from "./classical-drift.js";
 import { applyRuleStepSwitchDecision, precheckRuleStepSwitchDecision, registerRuleStepRoutes } from "./rule-steps.js";
 import { applyDecisionTableDecision, precheckDecisionTableDecision, registerDecisionTableRoutes } from "./decision-tables.js";
@@ -4858,6 +4859,7 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
         (r.projectId ? projectLabel.get(r.projectId) : null) ??
         (r.objectType === "infra_operation" ? infraLabelFor(r.stageId) : null) ??
         (r.objectType === "model_card" ? modelCardLabelFor(r.stageId) : null) ??
+        (r.objectType === "fairness_breach" && r.stageId?.startsWith(FAIRNESS_BREACH_PREFIX) ? `fairness breach on run ${r.stageId.slice(FAIRNESS_BREACH_PREFIX.length)}` : null) ??
         (r.objectType === "grant_certification" ? grantCertLabelFor(r.stageId) : null) ??
         (r.objectType === "sod_override" ? sodOverrideLabelFor(r.stageId) : null) ??
         (r.objectType === "remediation" ? governanceRemediationLabelFor(r.stageId) : null) ??
@@ -5470,6 +5472,11 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
       const refusal = await precheckWorkflowMigrationDecision(db, row, deciderUserId);
       if (refusal) return fail(refusal.status, refusal.body);
     }
+    // ADR-0346 slice 3b — accepting a fairness breach is a risk acceptance: refused BY NAME without a written reason
+    if (row.objectType === "fairness_breach") {
+      const refusal = precheckFairnessBreachDecision(binaryDecision, body.reason);
+      if (refusal) return fail(refusal.status, refusal.body);
+    }
     // Separation-of-duties guard: the person deciding IS the person who
     // triggered the governed action. Still decidable (alternate-approver
     // routing is deliberately out of scope) but never silently — a recorded
@@ -5791,6 +5798,10 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
       // card chain HERE, inside the one decide path, so it inherits every
       // separation-of-duties guard above (named approver, admin-override
       // reason, self-review reason, delegation) rather than inventing its own.
+      // ADR-0346 slice 3b: the fairness breach review moves with its queue row, in the same transaction
+      if (updated.objectType === "fairness_breach") {
+        await applyFairnessBreachDecision(tx as unknown as Db, updated, binaryDecision, deciderUserId);
+      }
       if (updated.objectType === "model_card") {
         await applyModelCardApprovalDecision(
           tx as unknown as Db,

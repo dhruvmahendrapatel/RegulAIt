@@ -1,6 +1,6 @@
 # ADR-0346: Scheduled fairness evaluation of a model through the governed gateway
 
-- **Status**: Accepted (slices 1 and 2 built, and slice 3a: the evaluation, schedule and gate-settings APIs; see "As built")
+- **Status**: Accepted (slices 1 and 2 built, slice 3a (the APIs) and 3b-i (breach approvals and the promotion gate); see "As built")
 - **Date**: 2026-11-17
 - **Index**: Fairness evaluation that runs the model through the gateway: Fairlearn in an isolated engine, schedules, signed evidence on the model card and in compliance packs, breach approvals, an opt-in promotion gate, red-team bias results in the same view (extends ADR-0222)
 - **Extends**: [ADR-0222](0222-fairness-testing.md) (fairness testing on uploaded predictions). Everything ADR-0222
@@ -283,3 +283,43 @@ card's sign-off (draft → pending → approved), so that sign-off is the promot
 - **Still open in slice 3 (3b):** breach approvals through the Approvals Queue (time-boxed acceptance, the ADR-0348
   machine), the promotion gate at sign-off (reading `fairnessGateRequirement` with the card's effective tier), the card
   fairness view with red-team `bias` results, and naming in a pack which evidence kind it found.
+
+### Slice 3b-i: breach approvals and the promotion gate
+
+- **A breach opens one queue item** (`apps/gateway/src/fairness-breach.ts`, decision 8). In the transaction that
+  records a run (the supplied-run route and the fairlearn run's end), after its evidence is signed:
+  - a `fail` or `flag` run with signed evidence opens an `approvals` row of the new kind `fairness_breach`
+    (`stageId` = `__fairness_breach__:<run id>`) and a pending `fairness_breach_reviews` row;
+  - the review is unique per run, and the run has exactly one append-only evidence row, so the decision is bound to
+    that evidence; its sha256 is named in the audit row;
+  - the approver is the queue's routing for a system-raised item: the oldest other active admin, else the requester
+    (a self-review, which the decide path admits only with a reason);
+  - an unsigned run opens nothing: there is nothing signed to accept, and the hold stands;
+  - an `inconclusive` run opens nothing.
+- **A later run on the card supersedes** every pending or accepted review of an earlier run (the hold and the gate
+  read the latest run only). A pending queue item is marked `superseded`, so the decide path refuses it with 409.
+- **The decision** rides `POST /v1/approvals/:approvalId/decide`, with every separation-of-duties guard there. An
+  acceptance without a written reason of at least 10 characters is refused by name
+  (`fairness_breach_reason_required`).
+  - **Deviation from decision 8's "an end date of at most 90 days":** the decide body has no end-date field. An
+    acceptance therefore lasts until the sooner of 90 days and the org's `fairness_run_max_age_days`, on the database
+    clock. A run older than that no longer counts for the gate anyway. A decider-chosen shorter end date is a
+    follow-up.
+  - Denying moves the review to `rejected` and keeps the hold. Every status write goes through
+    `FAIRNESS_BREACH_REVIEW_MACHINE`.
+- **The hold reads the acceptance.** `fairnessHold` no longer holds on a non-stale `fail` run whose acceptance is in
+  force (`accepted_until > now()`). A stale or inconclusive run still holds.
+- **The promotion gate at sign-off** (`POST /v1/mrm/cards/:id/sign-off`, after the hold) is `fairnessPromotionGate`:
+  - **Inputs:** `fairnessGateRequirement` reads the org gate, the tier switches, and:
+    - the card's effective tier (`cardRiskContext`): for each live use case that intends the card's agent, its
+      screened tier raised to its jurisdiction floor (`resolveGeography`, then `effectiveRiskTier`); the strictest
+      across those use cases is the card's tier;
+    - the compliance tags whose profile sets `fairness_gate_required` (`projectFairnessGateRequiredBy`), on the
+      projects of those same use cases.
+  - **Deviation from decision 9's "the card's project":** a model card has no project, so the tags come from those
+    use cases' projects.
+  - **Verdict:** `evaluateFairnessGate` decides on the card's latest run and its review, against the database clock.
+  - **When it applies and is not met:** the sign-off is refused with 409 `fairness_gate_not_met`, naming the reason,
+    the sources, the tier and the tags, with an audit row (`fairness-promotion-gate-held`).
+- **Still open (3b-ii):** the card fairness view with red-team `bias` results, and naming in a pack which evidence
+  kind it found.

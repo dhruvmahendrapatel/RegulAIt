@@ -107,6 +107,7 @@ import { loadOrgSettings } from "./org-settings.js";
 import { projectMrmRequiredBy } from "./projects.js";
 import { fairnessCardDeleteBlock } from "./fairness-evaluation.js";
 import { FAIRNESS_RULE_IDS, fairnessHold } from "./fairness.js";
+import { FAIRNESS_BREACH_RULE_IDS, FAIRNESS_GATE_DETAIL, fairnessPromotionGate } from "./fairness-breach.js";
 import { modelCardSignoffSubjects, prepareAiBomSignoff, runAiBomSignoffs, type AiBomSignoff } from "./ai-bom-signoff.js";
 import { settingTransitions } from "./setting-transitions.js";
 import { summarizeGroundedness } from "./evals.js";
@@ -1177,6 +1178,27 @@ export function registerMrmRoutes(app: FastifyInstance, db: Db) {
       return reply
         .status(409)
         .send({ error: "fairness_test_failed", detail: hold.detail, fairnessRunId: hold.runId, outcome: hold.outcome, stale: hold.stale });
+    }
+    // ADR-0346 decision 9: the promotion gate (a requiring compliance tag, a forcing risk tier or the org setting)
+    const gate = await fairnessPromotionGate(db, id);
+    if (gate && !gate.verdict.allowed) {
+      const why = gate.verdict.reason;
+      await db.insert(auditLog).values({
+        userId: req.authCtx.userId ?? NO_IDENTITY,
+        objectType: "model_card",
+        objectId: id,
+        detail: { phase: "sign_off", gate: "fairness_promotion", reasons: gate.reasons, tier: gate.tier, requiredByTags: gate.requiredByTags, verdict: why, fairnessRunId: gate.latestRunId },
+        effect: "deny",
+        ruleId: FAIRNESS_BREACH_RULE_IDS.gateHeld,
+        ruleChain: [],
+        reason: FAIRNESS_GATE_DETAIL[why],
+      });
+      return reply.status(409).send({
+        error: "fairness_gate_not_met",
+        reason: why,
+        detail: FAIRNESS_GATE_DETAIL[why],
+        gate: { reasons: gate.reasons, tier: gate.tier, requiredByTags: gate.requiredByTags, fairnessRunId: gate.latestRunId },
+      });
     }
 
     const created = await db.transaction(async (tx) => {

@@ -77,6 +77,7 @@ import {
   type InternationalPiiCategory,
 } from "@regulait/shared";
 import { decryptSecret } from "./secrets.js";
+import { recordFairnessBreachTx } from "./fairness-breach.js";
 import { loadReceiptSigningKey, ReceiptKeyError, registerReceiptSigningKey, sameReceiptPublicKey } from "./decision-receipts.js";
 
 type Exec = Pick<Db, "select" | "insert" | "update" | "execute">;
@@ -607,6 +608,8 @@ export async function recordFairnessRunEndTx(
     reason: `fairness evaluation '${ev.evaluation.name}' ran the card's model: ${measured.outcome}${problem ? ` (${problem})` : ""}`,
   });
   const evidence = await signFairnessRunEvidenceTx(tx, fr!);
+  // ADR-0346 decision 8: a signed breach opens its Approvals Queue item; any later run supersedes earlier items
+  await recordFairnessBreachTx(tx as unknown as Db, fr!, run.runAsUserId ?? null);
   return { fairnessRunId: fr!.id, outcome: measured.outcome, evidence };
 }
 
