@@ -452,6 +452,12 @@
     "limit": "14.0 kB"
   },
   {
+    "name": "chunk: admin-adoption",
+    "path": "dist/assets/admin-adoption-????????.js",
+    "gzip": true,
+    "limit": "7.0 kB"
+  },
+  {
     "name": "chunk: admin-agent-risk",
     "path": "dist/assets/admin-agent-risk-????????.js",
     "gzip": true,
@@ -462,6 +468,12 @@
     "path": "dist/assets/admin-ai-governance-????????.js",
     "gzip": true,
     "limit": "125.5 kB"
+  },
+  {
+    "name": "chunk: admin-ai-saas",
+    "path": "dist/assets/admin-ai-saas-????????.js",
+    "gzip": true,
+    "limit": "10.5 kB"
   },
   {
     "name": "chunk: admin-approvals-audit",
@@ -482,6 +494,12 @@
     "limit": "29.0 kB"
   },
   {
+    "name": "chunk: admin-endpoint",
+    "path": "dist/assets/admin-endpoint-????????.js",
+    "gzip": true,
+    "limit": "5.8 kB"
+  },
+  {
     "name": "chunk: admin-identity-access",
     "path": "dist/assets/admin-identity-access-????????.js",
     "gzip": true,
@@ -492,6 +510,12 @@
     "path": "dist/assets/admin-integrations-????????.js",
     "gzip": true,
     "limit": "93.8 kB"
+  },
+  {
+    "name": "chunk: admin-openapi-tools",
+    "path": "dist/assets/admin-openapi-tools-????????.js",
+    "gzip": true,
+    "limit": "7.6 kB"
   },
   {
     "name": "chunk: admin-overview",
