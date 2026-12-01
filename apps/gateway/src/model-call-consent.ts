@@ -20,14 +20,17 @@
  *
  * The approval's `tool_name` is `<model name>.<mode>`, what a person reads in the queue.
  *
- * The A2A lane reuses this shape for remote-agent calls; the target union is the extension point.
+ * ADR-0231 B4: a call to a REMOTE (A2A) agent uses the same hold and replay. Its target is `{ kind: "a2a" }`: the
+ * approval is an `a2a_call` row naming the remote agent (`approvals.a2a_agent_id`), its `tool_name` is
+ * `<agent name>.<skill id or "message">`, its payload binding covers the message text, the skill and the project, and
+ * its audit rows are on the `a2a_agent`. Every other step (quorum, signatures, the all-or-nothing spend) is shared.
  *
  * `mcp-proxy.js` (the consent spend and retirement) is imported lazily: a static edge would close an import cycle
  * through the dispatch core (scripts/preflight-import-cycles.mjs), and both uses run long after start-up.
  */
 import { and, approvals, asc, auditLog, eq, governancePolicyEpoch, gt, inArray, isNull, or, sql, type Db } from "@regulait/db";
 import type { GovernedResourceDecision, ResourceApprovalRule } from "@regulait/policy-kernel";
-import { approvalArgumentsDigest, approvalArgumentsPreview, approvalContextDigest } from "@regulait/shared";
+import { approvalArgumentsDigest, approvalArgumentsPreview, approvalContextDigest, type ApprovalTargetRef } from "@regulait/shared";
 import {
   auditQuorumUnsatisfiableAtQueue,
   recheckApprovalSignatures,
@@ -39,6 +42,8 @@ import { loadOrgSettings } from "./org-settings.js";
 import type { RetiredApproval } from "./governed-evaluate.js";
 
 export const MODEL_APPROVAL_OBJECT_TYPE = "model_call" as const;
+/** ADR-0231 B4: a call to a remote (A2A) agent held for approval */
+export const A2A_APPROVAL_OBJECT_TYPE = "a2a_call" as const;
 
 /** The request a model-call consent is bound to: everything that changes what the model is asked. Callers pass the
  * dispatch request as the provider will receive it; streaming callbacks and routing hints are not part of it. */
@@ -55,10 +60,57 @@ export interface ModelInvocation {
 }
 
 export interface ModelCallTarget {
+  kind?: "model";
   agentId: string;
   agentName: string;
   provider: string | null;
   model: string | null;
+}
+
+/** ADR-0231 B4 — a remote (A2A) agent call: the agent, the URL it is called at and the skill named */
+export interface A2aCallTarget {
+  kind: "a2a";
+  a2aAgentId: string;
+  agentName: string;
+  url: string;
+  skillId: string | null;
+}
+
+/** ADR-0231 B4 — the message a remote-agent consent is bound to (`mode` names the skill, or "message") */
+export interface A2aInvocation {
+  mode: string;
+  text: string;
+  skillId: string | null;
+}
+
+export type ConsentTarget = ModelCallTarget | A2aCallTarget;
+
+/** what differs between a model-call consent and a remote-agent call consent; everything else is shared */
+function targetFacts(target: ConsentTarget, mode: string) {
+  if (target.kind === "a2a") {
+    return {
+      objectType: A2A_APPROVAL_OBJECT_TYPE,
+      idColumn: approvals.a2aAgentId,
+      id: target.a2aAgentId,
+      toolName: `${target.agentName}.${target.skillId ?? "message"}`,
+      auditObjectType: "a2a_agent" as const,
+      contextTarget: { kind: "a2a", a2aAgentId: target.a2aAgentId, url: target.url, skillId: target.skillId } satisfies ApprovalTargetRef,
+      idField: { a2aAgentId: target.a2aAgentId },
+      supersedeCtx: { a2aAgent: { id: target.a2aAgentId, name: target.agentName } },
+      lockKind: "a2a-consent",
+    };
+  }
+  return {
+    objectType: MODEL_APPROVAL_OBJECT_TYPE,
+    idColumn: approvals.agentId,
+    id: target.agentId,
+    toolName: modelToolName(target, mode),
+    auditObjectType: "agent" as const,
+    contextTarget: { kind: "model", agentId: target.agentId, provider: target.provider, model: target.model } satisfies ApprovalTargetRef,
+    idField: { agentId: target.agentId },
+    supersedeCtx: { agent: { id: target.agentId, name: target.agentName } },
+    lockKind: "model-consent",
+  };
 }
 
 /** one required approver's consent identity for this call */
@@ -97,7 +149,7 @@ export interface ModelConsentState {
 }
 
 /** undefined fields are dropped so `{maxTokens: undefined}` and `{}` bind the same consent */
-function canonicalInvocation(inv: ModelInvocation): Record<string, unknown> {
+function canonicalInvocation(inv: ModelInvocation | A2aInvocation): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(inv)) if (v !== undefined && v !== null) out[k] = v;
   return out;
@@ -111,16 +163,17 @@ async function modelConsentBinding(
   db: Db,
   input: {
     userId: string;
-    target: ModelCallTarget;
+    target: ConsentTarget;
     projectId: string | null;
-    invocation: ModelInvocation;
+    invocation: ModelInvocation | A2aInvocation;
     approverUserId: string;
     ruleIds: string[];
     /** ADR-0251 slice 4c: the ABAC policy version this consent answers to (the ABAC hold's binding only) */
     abacPolicy?: GovernedAbacHold | undefined;
   },
 ): Promise<ModelConsentBinding> {
-  const args = { agentId: input.target.agentId, ...canonicalInvocation(input.invocation) };
+  const facts = targetFacts(input.target, input.invocation.mode);
+  const args = { ...facts.idField, ...canonicalInvocation(input.invocation) };
   // ADR-0104: computed on the RAW request, so a scrub of the preview cannot move consent identity
   const argumentsDigest = approvalArgumentsDigest({ projectId: input.projectId, arguments: args });
   const org = await loadOrgSettings(db);
@@ -132,7 +185,7 @@ async function modelConsentBinding(
     requiredApproverUserId: input.approverUserId,
     approvalScope: "action",
     orgDualControl: { signatureMode: org.approvalSignatureMode, sensitiveQuorum: org.toolApprovalSensitiveQuorum },
-    target: { kind: "model", agentId: input.target.agentId, provider: input.target.provider, model: input.target.model },
+    target: facts.contextTarget,
   });
   const approved = await db
     .select({ id: approvals.id, contextDigest: approvals.contextDigest, expiresAt: approvals.expiresAt })
@@ -140,8 +193,8 @@ async function modelConsentBinding(
     .where(
       and(
         eq(approvals.userId, input.userId),
-        eq(approvals.objectType, MODEL_APPROVAL_OBJECT_TYPE),
-        eq(approvals.agentId, input.target.agentId),
+        eq(approvals.objectType, facts.objectType),
+        eq(facts.idColumn, facts.id),
         eq(approvals.status, "approved"),
         eq(approvals.argumentsDigest, argumentsDigest),
       ),
@@ -172,14 +225,17 @@ export async function modelConsentState(
   db: Db,
   input: {
     userId: string;
-    target: ModelCallTarget;
+    target: ConsentTarget;
     projectId: string | null;
-    invocation: ModelInvocation;
+    invocation: ModelInvocation | A2aInvocation;
     matchedRules: readonly ResourceApprovalRule[];
     abacHold?: GovernedAbacHold | null;
+    /** ADR-0231 B4: the target's own hold (a remote agent's `requires_approval`), first: its approver and its rule id */
+    targetHold?: { approverUserId: string; ruleId: string } | null;
   },
 ): Promise<ModelConsentState> {
   const required: Array<{ approverUserId: string; ruleIds: string[]; abacPolicy?: GovernedAbacHold }> = [];
+  if (input.targetHold) required.push({ approverUserId: input.targetHold.approverUserId, ruleIds: [input.targetHold.ruleId] });
   if (input.abacHold) required.push({ approverUserId: input.abacHold.approverUserId, ruleIds: [input.abacHold.policyId], abacPolicy: input.abacHold });
   for (const r of input.matchedRules) {
     const slot = required.find((x) => x.approverUserId === r.approverUserId && !x.abacPolicy);
@@ -224,7 +280,7 @@ export async function queueModelConsent(
   db: Db,
   input: {
     userId: string;
-    target: ModelCallTarget;
+    target: ConsentTarget;
     projectId: string | null;
     mode: string;
     decision: GovernedResourceDecision;
@@ -232,7 +288,8 @@ export async function queueModelConsent(
   },
 ): Promise<ModelConsentOutcome> {
   const b = input.state.missing!;
-  const toolName = modelToolName(input.target, input.mode);
+  const facts = targetFacts(input.target, input.mode);
+  const toolName = facts.toolName;
   const { supersedeStaleConsent } = await import("./mcp-proxy.js");
   // read-only, so outside the transaction: who may sign, and the org's expiry
   const requirement = await toolApprovalRequirements(db, {
@@ -245,17 +302,17 @@ export async function queueModelConsent(
   const { approvalTtlHours } = await loadOrgSettings(db);
   return db.transaction(async (tx) => {
     await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`regulait.model-consent:${input.userId}:${input.target.agentId}:${b.argumentsDigest}:${b.contextDigest}`}, 0))`,
+      sql`select pg_advisory_xact_lock(hashtextextended(${`regulait.${facts.lockKind}:${input.userId}:${facts.id}:${b.argumentsDigest}:${b.contextDigest}`}, 0))`,
     );
     const superseded = b.retired.length
-      ? await supersedeStaleConsent(tx, b.retired, { userId: input.userId, agent: { id: input.target.agentId, name: input.target.agentName }, projectId: input.projectId })
+      ? await supersedeStaleConsent(tx, b.retired, { userId: input.userId, ...facts.supersedeCtx, projectId: input.projectId })
       : [];
     if (!requirement.satisfiable) {
       const reason = await auditQuorumUnsatisfiableAtQueue(tx, {
         userId: input.userId,
         req: requirement,
         projectId: input.projectId,
-        target: { agentId: input.target.agentId, toolName },
+        target: { ...facts.idField, toolName },
       });
       return { ok: false, status: 403, error: "approval_quorum_unsatisfiable", detail: reason, ruleId: "approval-quorum-unsatisfiable" };
     }
@@ -266,8 +323,8 @@ export async function queueModelConsent(
       .where(
         and(
           eq(approvals.userId, input.userId),
-          eq(approvals.objectType, MODEL_APPROVAL_OBJECT_TYPE),
-          eq(approvals.agentId, input.target.agentId),
+          eq(approvals.objectType, facts.objectType),
+          eq(facts.idColumn, facts.id),
           eq(approvals.status, "pending"),
           eq(approvals.argumentsDigest, b.argumentsDigest),
           eq(approvals.contextDigest, b.contextDigest),
@@ -283,8 +340,8 @@ export async function queueModelConsent(
           .insert(approvals)
           .values({
             userId: input.userId,
-            objectType: MODEL_APPROVAL_OBJECT_TYPE,
-            agentId: input.target.agentId,
+            objectType: facts.objectType,
+            ...facts.idField,
             toolName,
             approverUserId: b.approverUserId,
             argumentsDigest: b.argumentsDigest,
@@ -305,8 +362,9 @@ export async function queueModelConsent(
       .insert(auditLog)
       .values({
         userId: input.userId,
-        objectType: "agent",
-        objectId: input.target.agentId,
+        objectType: facts.auditObjectType,
+        objectId: facts.id,
+        ...(input.target.kind === "a2a" ? { toolName: input.target.skillId } : {}),
         detail: {
           phase: "governed-core",
           mode: input.mode,
@@ -331,7 +389,7 @@ export async function queueModelConsent(
       ruleId: input.decision.ruleId,
       auditLogId: row?.id ?? null,
       detail:
-        `approval '${approvalId}' is pending sign-off; nothing was sent to the model and nothing was billed. ` +
+        `approval '${approvalId}' is pending sign-off; nothing was sent to the ${input.target.kind === "a2a" ? "remote agent" : "model"} and nothing was billed. ` +
         "Re-submit the identical call once it is approved" +
         (superseded.length
           ? ` (approval ${superseded.join(", ")} ${anyContext ? "was granted under a policy that has since changed" : "expired"} and was superseded)`
@@ -355,7 +413,7 @@ export async function spendModelConsents(
   db: Db,
   input: {
     userId: string;
-    target: ModelCallTarget;
+    target: ConsentTarget;
     projectId: string | null;
     mode: string;
     state: ModelConsentState;
@@ -364,7 +422,8 @@ export async function spendModelConsents(
   },
 ): Promise<ModelConsentOutcome | null> {
   const { signatureRecheckDenial, supersedeStaleConsent } = await import("./mcp-proxy.js");
-  const toolName = modelToolName(input.target, input.mode);
+  const facts = targetFacts(input.target, input.mode);
+  const toolName = facts.toolName;
   const bindings = input.state.bindings
     .filter((b): b is ModelConsentBinding & { approvedApprovalId: string } => b.approvedApprovalId !== null)
     .sort((a, b) => (a.approvedApprovalId < b.approvedApprovalId ? -1 : a.approvedApprovalId > b.approvedApprovalId ? 1 : 0));
@@ -376,8 +435,9 @@ export async function spendModelConsents(
         .insert(auditLog)
         .values({
           userId: input.userId,
-          objectType: "agent",
-          objectId: input.target.agentId,
+          objectType: facts.auditObjectType,
+          objectId: facts.id,
+          ...(input.target.kind === "a2a" ? { toolName: input.target.skillId } : {}),
           detail: {
             phase: "governed-core",
             mode: input.mode,
@@ -425,7 +485,7 @@ export async function spendModelConsents(
       else if (row.argumentsDigest !== b.argumentsDigest || row.contextDigest !== b.contextDigest) stale.push({ id: row.id, reason: "context_changed" });
     }
     if (stale.length) {
-      await supersedeStaleConsent(tx, stale, { userId: input.userId, agent: { id: input.target.agentId, name: input.target.agentName }, projectId: input.projectId });
+      await supersedeStaleConsent(tx, stale, { userId: input.userId, ...facts.supersedeCtx, projectId: input.projectId });
       const first = stale[0]!;
       const expired = first.reason === "expired";
       return refuse({
@@ -442,7 +502,7 @@ export async function spendModelConsents(
     // 2. the approving signatures, rechecked against this exact call (ADR-0186 B)
     for (const b of bindings) {
       const row = byId.get(b.approvedApprovalId)!;
-      const call = { agentId: input.target.agentId, toolName, argumentsDigest: b.argumentsDigest, contextDigest: b.contextDigest };
+      const call = { ...facts.idField, toolName, argumentsDigest: b.argumentsDigest, contextDigest: b.contextDigest };
       const recheck = await recheckApprovalSignatures(tx, row, call);
       if (!recheck.ok) {
         await supersedeOnRecheckFailure(tx, row, call, recheck);

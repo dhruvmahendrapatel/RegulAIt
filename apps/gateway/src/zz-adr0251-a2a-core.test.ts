@@ -4,15 +4,16 @@
  * The remote agent's url is a private address that the egress decision refuses (no private-range opt-in), so a call
  * the governance layer ALLOWS ends at `a2a-egress-blocked` and nothing is ever sent: that rule id is the marker of
  * "governance said yes". Covers the kill switch and safe modes (new for A2A), the literacy gate, the attribution
- * mandate (on by default), rate limits, approval rules (refused: no A2A queue yet), error is deny, and a DIFFERENTIAL
+ * mandate (on by default), rate limits, approval rules (queued since ADR-0231 B4), error is deny, and a DIFFERENTIAL
  * test against a transcription of the pre-ADR-0251 route's own checks (lead ceiling, then the grant).
  *
  * Global state (M-068): org settings and rule rows are restored in afterAll / per test.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { a2aAgentGrants, a2aAgents, auditLog, eq, orgSettings, ORG_SETTINGS_ID, resourceApprovalRules, resourceRateLimits, resourceRateReservations, type Db } from "@regulait/db";
+import { a2aAgentGrants, a2aAgents, approvals, auditLog, eq, orgSettings, ORG_SETTINGS_ID, resourceApprovalRules, resourceRateLimits, resourceRateReservations, type Db } from "@regulait/db";
 import { RESOURCE_RULE_IDS } from "@regulait/policy-kernel";
 import { builderKit, type BuilderKit, type Person } from "./testing/builder-fixture.js";
+import { relaxApprovalSigningForTest } from "./testing/approval-signing-posture.js";
 import { A2A_RULE_IDS, executeGovernedA2aCall } from "./a2a.js";
 
 let k: BuilderKit;
@@ -112,15 +113,19 @@ describe("ADR-0251 slice 3: A2A rate limits and approval rules (P-01)", () => {
     expect(await call(caller)).toMatchObject({ ruleId: ALLOWED_MARKER });
   });
 
-  it("an approval rule refuses (no A2A approval queue yet), naming the approver, and binds only its subject", async () => {
+  it("an approval rule holds the call in the approvals queue (ADR-0231 B4), naming the approver, and binds only its subject", async () => {
     await k.db.insert(a2aAgentGrants).values({ agentId, userId: other.id, skillId: null });
     const [rule] = await k.db.insert(resourceApprovalRules).values({ resourceType: "a2a", a2aAgentId: agentId, scope: "user", userId: caller.id, approverUserId: approver.id }).returning();
+    // the approver has no passkey here: the queue is checked under the relaxed signing posture (restored below)
+    const restoreSigning = await relaxApprovalSigningForTest(k.db);
     try {
       const out = await call(caller);
-      expect(out).toMatchObject({ kind: "denied", status: 403, error: "approval_required", ruleId: rule!.id });
-      expect((out as { reason: string }).reason).toContain("no per-call approval queue");
+      expect(out).toMatchObject({ kind: "pending", status: 202, error: "approval_pending" });
+      const [row] = await k.db.select().from(approvals).where(eq(approvals.id, (out as { approvalId: string }).approvalId));
+      expect(row).toMatchObject({ status: "pending", objectType: "a2a_call", a2aAgentId: agentId, approverUserId: approver.id });
       expect(await call(other)).toMatchObject({ ruleId: ALLOWED_MARKER });
     } finally {
+      await restoreSigning();
       await k.db.delete(resourceApprovalRules).where(eq(resourceApprovalRules.id, rule!.id));
     }
   });

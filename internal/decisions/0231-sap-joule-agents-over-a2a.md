@@ -408,3 +408,37 @@ ships it.
   that names `a2a` or `agent-card`.
 - **Tests.** `zz-adr0231-a2a-gateway.test.ts` (15 tests) runs a fake gateway with a token endpoint, an ACL-filtered
   catalogue, 0.3 cards and the SDK's v0.3 REST server.
+
+## Addendum: slice B4 built (lane P20-B4, 2026-12-01)
+
+The approval per call and the per-agent rate bucket of §5 and the B4 row, as built:
+
+- **The approval per call.** `a2a_agents.requires_approval` (migration `pending/a2a_call_approvals`) holds every call to
+  the agent in the one approvals queue. The column defaults to off for an agent registered by URL. An agent imported
+  from an SAP Agent Gateway gets it on, and existing SAP agents are switched on by the migration (ADR-0180: no
+  grandfathering).
+  - **Who signs: `a2a_agents.approver_user_id`.** The ADR named no approver, so the build adds one per agent. It
+    defaults to the admin who imported the agent. With nobody named, every call is refused (403
+    `approval_required`, rule `a2a-approval-unroutable`), audited, and nothing is sent. A hold that nobody can sign
+    is never queued.
+  - **The queue and replay are the model call's** (`model-call-consent.ts`, ADR-0251), with a remote-agent target. An
+    `a2a_call` approval names the agent (`approvals.a2a_agent_id`). Its `tool_name` is `<agent>.<skill or "message">`.
+    Its payload binding (ADR-0104) covers the message text, the skill and the project, and the approver reads the
+    scrubbed text. Its context binding (ADR-0105) covers the agent's URL and the skill. The signed payload names
+    `a2aAgentId`. The caller gets 202 `approval_pending`; the identical re-submitted call runs once. Each consent is
+    spent right before the message is sent, after the PII, budget, guardrail, egress and credential checks, so a
+    refusal there does not use up the approval.
+  - The agent's hold is the call's base decision (`require_approval`, rule `a2a-approval-per-call`), so the rate
+    limit is still counted first and a held call takes no rate slot. Approval rules and ABAC holds on A2A, which
+    were refused because A2A had no queue, are now queued the same way, one consent per required approver.
+  - Turning `requires_approval` off, or naming a different approver, is a relaxation: a `settings_relax` step-up
+    bound to the new values, audited on the agent. Clearing the approver is not, because every call is then refused.
+- **The rate bucket** is a `resource_rate_limits` row (`a2a`, the agent, scope `fleet`, counted per person) of 30 calls
+  per 3600 s. It is seeded when an SAP agent is imported and by the migration for existing ones
+  (`SAP_AGENT_RATE_BUCKET`). Raising or removing it goes through the existing rate-limit routes, which treat both as
+  a relaxation with a step-up. The 31st call in an hour is refused 429, audited and not costed.
+- **Known limit.** A rate slot is taken when the core allows the call. A call refused after that (PII, budget, egress,
+  a consent that went stale at the replay) keeps its slot, as every A2A refusal after the core already did. That
+  errs on the strict side.
+- **Tests.** `zz-adr0231-b4-a2a-approval.test.ts` uses a real A2A agent on loopback. The B3 gateway suite pins the
+  import defaults, and `zz-adr0251-a2a-core.test.ts` now expects an approval rule to queue the call.
