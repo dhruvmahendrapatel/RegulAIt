@@ -104,6 +104,7 @@ export const DELIBERATELY_API_ONLY = new Map([
  * would remove the proof.
  */
 export const NO_REMOVE_BY_DESIGN = new Map([
+  ["/v1/mrm/fairness/evaluations", "ADR-0346 slice 3a: a fairness evaluation is the definition its signed run evidence names (fairness_engine_inputs FK RESTRICT); it is retired by PATCH /v1/mrm/fairness/evaluations/:id {status: archived} (audited, its schedule stops), never deleted, and it goes with its model card (FK cascade)"],
   ["/v1/pm/audit-sources", "ADR-0356: an Atlassian audit feed is the source its stored third-party evidence names (append-only rows reference it); it is turned off with PATCH enabled:false, never deleted"],
   ["/v1/workflows/schedules", "lane E30 slice 4 (decision in PR #925): a workflow schedule is paused, never deleted; its fire-time history (workflow_schedule_runs) is the evidence of every automatic start and would go with it (FK cascade). Pause, with an audited note, stops it"],
   ["/v1/workflows/fragments", "ADR-0341 §9: a sub-process version is an approval-backed, append-only record, pinned by the template versions that call it (FK RESTRICT); a newer approved version supersedes it, and templates keep their pin until republished, so it is never deleted"],

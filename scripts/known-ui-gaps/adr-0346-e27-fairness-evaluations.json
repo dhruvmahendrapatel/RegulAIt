@@ -1,0 +1,14 @@
+{
+  "adr": "ADR-0346",
+  "lane": "E27",
+  "tracking": "ADR-0346 slice 3 (lane E27): decision 11 keeps this lane API-only; the Fairness testing page gains the evaluation, schedule and gate-settings controls in a UI lane, tracked on #453",
+  "gaps": {
+    "GET /v1/mrm/fairness/evaluations": "lists the saved fairness evaluations with their schedule and latest run",
+    "POST /v1/mrm/fairness/evaluations": "saves a fairness evaluation definition on a model card, optionally scheduled",
+    "GET /v1/mrm/fairness/evaluations/:id": "reads one fairness evaluation, its schedule and its latest run",
+    "PATCH /v1/mrm/fairness/evaluations/:id": "archives a fairness evaluation, or starts, stops or re-times its schedule",
+    "POST /v1/mrm/fairness/evaluations/:id/runs": "starts a fairness evaluation now as a fairlearn engine run",
+    "GET /v1/mrm/fairness/gate-settings": "reads the fairness promotion gate's org settings",
+    "PUT /v1/mrm/fairness/gate-settings": "changes the fairness promotion gate's org settings (relaxing is stepped up)"
+  }
+}

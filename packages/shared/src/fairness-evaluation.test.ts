@@ -10,6 +10,9 @@ import {
   FAIRNESS_GATE_TIER_DEFAULTS,
   fairnessGateRequirement,
   fairnessGateTiersOf,
+  fairnessGateSettingsRelaxed,
+  updateFairnessEvaluationSchema,
+  updateFairnessGateSettingsSchema,
   acceptFairnessBreachSchema,
   breachAcceptanceInForce,
   createFairnessEvaluationSchema,
@@ -241,5 +244,48 @@ describe("ADR-0346 decision 9: when the promotion gate applies to a card (owner 
   it("fails closed on an unknown tier value: it is not a tier, so only the other sources decide", () => {
     expect(req("severe" as never)).toEqual({ required: false, reasons: [] });
     expect(req("severe" as never, { orgGate: true })).toEqual({ required: true, reasons: ["org_setting"] });
+  });
+});
+
+describe("ADR-0346 slice 3: the evaluation update and gate-settings schemas", () => {
+  const P = "00000000-0000-4000-8000-000000000001";
+  const base = {
+    cardId: P,
+    datasetId: P,
+    name: "loan screen",
+    attributes: ["region"],
+    promptTemplate: "Applicant {{summary}}",
+    favourableOutput: "approve",
+    unfavourableOutput: "decline",
+  };
+
+  it("a scheduled definition names how its runs start", () => {
+    expect(createFairnessEvaluationSchema.safeParse({ ...base, intervalHours: 24 }).success).toBe(false);
+    expect(createFairnessEvaluationSchema.safeParse({ ...base, intervalHours: 24, run: { projectId: P } }).success).toBe(true);
+    expect(createFairnessEvaluationSchema.safeParse({ ...base, run: { projectId: P, extra: 1 } }).success).toBe(false);
+  });
+
+  it("an update archives or changes the schedule; run only comes with an interval", () => {
+    expect(updateFairnessEvaluationSchema.safeParse({}).success).toBe(false);
+    expect(updateFairnessEvaluationSchema.safeParse({ status: "archived" }).success).toBe(true);
+    expect(updateFairnessEvaluationSchema.safeParse({ status: "active" }).success).toBe(false);
+    expect(updateFairnessEvaluationSchema.safeParse({ intervalHours: null }).success).toBe(true);
+    expect(updateFairnessEvaluationSchema.safeParse({ intervalHours: 721 }).success).toBe(false);
+    expect(updateFairnessEvaluationSchema.safeParse({ intervalHours: null, run: { projectId: P } }).success).toBe(false);
+    expect(updateFairnessEvaluationSchema.safeParse({ intervalHours: 6, run: { projectId: P } }).success).toBe(true);
+    // the definition itself cannot change
+    expect(updateFairnessEvaluationSchema.safeParse({ intervalHours: 6, promptTemplate: "x {{y}}" }).success).toBe(false);
+  });
+
+  it("gate settings: only relaxing is a relaxation", () => {
+    const strict = { ...FAIRNESS_EVALUATION_DEFAULT_SETTINGS, fairnessPromotionGate: true };
+    expect(fairnessGateSettingsRelaxed({ promotionGate: true, runMaxAgeDays: 30, tiers: { limited: true } }, strict)).toEqual({});
+    expect(fairnessGateSettingsRelaxed({ promotionGate: false }, strict)).toEqual({ "fairness.promotionGate": false });
+    // turning off a gate already off is no relaxation
+    expect(fairnessGateSettingsRelaxed({ promotionGate: false }, FAIRNESS_EVALUATION_DEFAULT_SETTINGS)).toEqual({});
+    expect(fairnessGateSettingsRelaxed({ runMaxAgeDays: 91 }, strict)).toEqual({ "fairness.runMaxAgeDays": 91 });
+    expect(fairnessGateSettingsRelaxed({ tiers: { high: false, minimal: false } }, strict)).toEqual({ "fairness.gateTier.high": false });
+    expect(updateFairnessGateSettingsSchema.safeParse({ runMaxAgeDays: 0 }).success).toBe(false);
+    expect(updateFairnessGateSettingsSchema.safeParse({ tiers: { unknown: true } }).success).toBe(false);
   });
 });
