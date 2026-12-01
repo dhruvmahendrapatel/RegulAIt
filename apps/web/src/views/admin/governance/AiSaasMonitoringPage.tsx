@@ -10,6 +10,7 @@
  * Every write names a reason (kept in the audit trail) and goes through the step-up prompt where the gateway asks.
  */
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../../api/client";
 import { ago, plural } from "../../../api/format";
@@ -129,6 +130,9 @@ function PolicyCard({ posture }: { posture: PostureResponse }) {
             ))}
           </Select>
         </Field>
+        <div>
+          <Link to="/admin/ai-saas-monitoring/remediation">Set up conversation deletion</Link>
+        </div>
         <RefusalNotice guidance={act.guidance} />
         {!change && act.error ? (
           <div className={v.errLine} role="alert">

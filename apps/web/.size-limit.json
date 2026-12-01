@@ -467,7 +467,7 @@
     "name": "chunk: admin-ai-saas",
     "path": "dist/assets/admin-ai-saas-????????.js",
     "gzip": true,
-    "limit": "10.5 kB"
+    "limit": "14.0 kB"
   },
   {
     "name": "chunk: admin-approvals-audit",

@@ -95,6 +95,7 @@ const SodRulesPage = screen(() => import("./screens/admin-access-reviews"), "Sod
 const AgentRiskPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskPage");
 const AgentRiskDetailPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskDetailPage");
 const AiSaasMonitoringPage = screen(() => import("./screens/admin-ai-saas"), "AiSaasMonitoringPage");
+const AiSaasRemediationPage = screen(() => import("./screens/admin-ai-saas"), "AiSaasRemediationPage");
 const AiSaasConnectorPage = screen(() => import("./screens/admin-ai-saas"), "AiSaasConnectorPage");
 const PosturePage = screen(() => import("./screens/admin-overview"), "PosturePage");
 const RedTeamPage = screen(() => import("./screens/admin-quality-security"), "RedTeamPage");
@@ -363,6 +364,7 @@ function ApplicationRoutes() {
                 <Route path="shadow-ai" element={<ShadowAiPage />} />
                 {/* ADR-0361 */}
                 <Route path="ai-saas-monitoring" element={<AiSaasMonitoringPage />} />
+                <Route path="ai-saas-monitoring/remediation" element={<AiSaasRemediationPage />} />
                 <Route path="ai-saas-monitoring/:connectorId" element={<AiSaasConnectorPage />} />
                 {/* ADR-0195 SD0 */}
                 {/* P3 (#453): one lazy chunk owns the overview and its full lists (see DiscoveryListPages) */}
