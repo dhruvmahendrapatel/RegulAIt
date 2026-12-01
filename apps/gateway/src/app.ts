@@ -5020,7 +5020,9 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
             ? { objectType: "connector" as const, objectId: updated.connectorId }
             : updated.objectType === "model_call"
               ? { objectType: "agent" as const, objectId: updated.agentId }
-              : { objectType: "mcp_tool" as const, objectId: null, serverId: updated.serverId, toolName: updated.toolName }),
+              : updated.objectType === "a2a_call"
+                ? { objectType: "a2a_agent" as const, objectId: updated.a2aAgentId }
+                : { objectType: "mcp_tool" as const, objectId: null, serverId: updated.serverId, toolName: updated.toolName }),
           detail: { approvalId: updated.id, phase: "builder-resume", receiptClass: "excluded" },
           effect: "deny",
           ruleId: "builder-tool-step-resume-failed",

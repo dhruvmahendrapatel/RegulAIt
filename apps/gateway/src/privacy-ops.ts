@@ -23,6 +23,9 @@
  *    `processing_not_permitted`, audited with categories and counts only, before any provider work. An unattributed
  *    dispatch has no record to permit it, so personal data in one is refused (default-deny). An input with no
  *    personal data is untouched. The cascade's PII mode still decides first: `block` refuses before this rung runs.
+ *    An upheld objection is enforced here too, before the records are consulted: a call whose input names (by email
+ *    or phone) a person whose objection request was closed `completed` is refused, whatever the records permit. The
+ *    identifiers are digested as a request's is and compared with the stored digests (ADR-0224 addendum 2026-12-01).
  *
  * Open source first (ADR-0176): node's HMAC and HKDF, zod, drizzle and the existing step-up and audit helpers. The
  * record-of-processing and DSR tools found (hosted products, a standalone MCP server, and Fides, an Apache-2.0 Python
@@ -69,6 +72,7 @@ import {
   PROCESSING_NOT_PERMITTED,
   processingRecordWidens,
   processingRefusalDetail,
+  subjectIdentifierCandidates,
   updateProcessingRecordSchema,
   type DsrIdentifierKind,
   type DsrKind,
@@ -113,6 +117,51 @@ function subjectKey(dataKeyHex: string): Buffer {
 
 export function subjectDigest(dataKeyHex: string, kind: DsrIdentifierKind, identifier: string): string {
   return createHmac("sha256", subjectKey(dataKeyHex)).update(`${kind}\u0000${normaliseDsrIdentifier(kind, identifier)}`).digest("hex");
+}
+
+// ---------------------------------------------------------------------------
+// Upheld objections, enforced per subject (ADR-0224 addendum 2026-12-01)
+// ---------------------------------------------------------------------------
+
+/**
+ * Per process, not per app instance: the last `registerPrivacyOpsRoutes` call wins (R9 [3]). One gateway process
+ * builds one app; several apps in one test process share it. With no key registered the check fails closed.
+ */
+let deploymentDataKey: string | undefined;
+/** digests per objection lookup query, so a long input never builds one huge IN list */
+const OBJECTION_LOOKUP_CHUNK = 500;
+/** `registerPrivacyOpsRoutes` registers the data key, so the processing limit can digest a call's identifiers */
+export function registerPrivacySubjectKey(dataKey: string | undefined): void {
+  deploymentDataKey = dataKey;
+}
+
+/**
+ * How many people with an upheld objection (an objection request closed `completed`) the text names, by email or phone.
+ * Each identifier in the text is digested as a request's identifier is and compared with the stored digests; no
+ * identifier is stored, logged or returned. With no data key to digest under, while upheld objections exist, every
+ * identifier in the text counts (fail closed).
+ */
+export async function objectedSubjectsIn(db: Db, text: string): Promise<number> {
+  const candidates = subjectIdentifierCandidates(text);
+  if (candidates.length === 0) return 0;
+  const upheld = and(eq(dataSubjectRequests.kind, "objection"), eq(dataSubjectRequests.status, "completed"));
+  if (!deploymentDataKey) {
+    const [any] = await db.select({ id: dataSubjectRequests.id }).from(dataSubjectRequests).where(upheld).limit(1);
+    return any ? candidates.length : 0;
+  }
+  // every identifier is digested and looked up (no cap, R9 [1]); the lookup is indexed and grows with the input
+  const wanted = new Map<string, DsrIdentifierKind>();
+  for (const c of candidates) wanted.set(subjectDigest(deploymentDataKey, c.kind, c.value), c.kind);
+  const digests = [...wanted.keys()];
+  const hit = new Set<string>();
+  for (let i = 0; i < digests.length; i += OBJECTION_LOOKUP_CHUNK) {
+    const rows = await db
+      .select({ kind: dataSubjectRequests.identifierKind, digest: dataSubjectRequests.subjectDigest })
+      .from(dataSubjectRequests)
+      .where(and(upheld, inArray(dataSubjectRequests.subjectDigest, digests.slice(i, i + OBJECTION_LOOKUP_CHUNK))));
+    for (const r of rows) if (wanted.get(r.digest) === r.kind) hit.add(r.digest);
+  }
+  return hit.size;
 }
 
 // ---------------------------------------------------------------------------
@@ -307,6 +356,11 @@ export type PrivacyGateResult = {
   auditLogId: string;
 } | null;
 
+/** the refusal sentence for a call that names a person whose objection was upheld; it names no one */
+export const OBJECTION_REFUSAL_DETAIL =
+  "this call names a person who has objected to the processing of their personal data, and the objection was upheld: " +
+  "remove their details from the input (the data subject request is under Privacy, Data subject requests)";
+
 /** the categories the active records of processing for `projectId` permit, and how many records there are */
 export async function permittedCategories(db: Db, projectId: string): Promise<{ categories: string[]; recordIds: string[] }> {
   const rows = await db
@@ -361,14 +415,19 @@ export async function processingLimitGate(db: Db, ctx: ProcessingLimitInput): Pr
   if (!org.privacyOpsEnabled) return null;
   const hits: PiiHit[] = detectPII(ctx.input, await piiInternationalCategories(db));
   if (hits.length === 0) return null;
+  // an upheld objection is categorical: no record of processing permits that person's data (checked first)
+  const objectedSubjects = hits.some((h) => h.category === "email" || h.category === "phone") ? await objectedSubjectsIn(db, ctx.input) : 0;
   const permitted = ctx.projectId ? await permittedCategories(db, ctx.projectId) : { categories: [], recordIds: [] };
   const refused = categoriesNotPermitted(hits.map((h) => h.category), permitted.categories);
-  if (refused.length === 0) return null;
-  const detail = processingRefusalDetail({
-    refused,
-    projectAttributed: Boolean(ctx.projectId),
-    recordCount: permitted.recordIds.length,
-  });
+  if (objectedSubjects === 0 && refused.length === 0) return null;
+  const detail =
+    objectedSubjects > 0
+      ? OBJECTION_REFUSAL_DETAIL
+      : processingRefusalDetail({
+          refused,
+          projectAttributed: Boolean(ctx.projectId),
+          recordCount: permitted.recordIds.length,
+        });
   const target = targetAuditColumns(ctx.target);
   const [row] = await db
     .insert(auditLog)
@@ -382,6 +441,7 @@ export async function processingLimitGate(db: Db, ctx: ProcessingLimitInput): Pr
         ...(ctx.projectId ? { projectId: ctx.projectId } : {}),
         hits,
         refusedCategories: refused,
+        ...(objectedSubjects > 0 ? { objectedSubjects } : {}),
         permittedCategories: permitted.categories,
         processingRecordIds: permitted.recordIds,
         receiptClass: "decision",
@@ -451,6 +511,7 @@ async function stepUpOk(
 }
 
 export function registerPrivacyOpsRoutes(app: FastifyInstance, db: Db, opts: { dataKey?: string | undefined } = {}): void {
+  registerPrivacySubjectKey(opts.dataKey);
   // --- records of processing --------------------------------------------------
   app.get("/v1/privacy/processing-records", async (req) => {
     const q = listQuery.parse(req.query);

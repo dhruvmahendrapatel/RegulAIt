@@ -2570,6 +2570,20 @@
       "when": 1785382000000,
       "tag": "0447_mcp_tool_definition",
       "breakpoints": true
+    },
+    {
+      "idx": 448,
+      "version": "7",
+      "when": 1785383000000,
+      "tag": "0448_agent_memory_quarantine",
+      "breakpoints": true
+    },
+    {
+      "idx": 449,
+      "version": "7",
+      "when": 1785384000000,
+      "tag": "0449_data_erasure_step_up",
+      "breakpoints": true
     }
   ]
 }

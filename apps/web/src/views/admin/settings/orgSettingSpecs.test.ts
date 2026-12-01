@@ -173,6 +173,24 @@ describe("the remaining rows follow the gateway's strictness registry", () => {
     // looser than what is stored is a step-up even under the default
     expect(needsStepUp(sla, 20, 14)).toBe(true);
   });
+  it("streamed answers (ADR-0352): buffer is strict, incremental is a step-up, and the row follows the registry", async () => {
+    const spec = CORE_SPECS.streamOutputInspection!;
+    expect(spec.strictDefault).toBe("buffer");
+    expect(spec.control).toMatchObject({ kind: "enum" });
+    const values = spec.control.kind === "enum" ? spec.control.options.map((o) => o.value) : [];
+    expect(values).toEqual(["buffer", "incremental"]);
+    expect(spec.isRelaxed("buffer")).toBe(false);
+    expect(spec.isRelaxed("incremental")).toBe(true);
+    // buffer -> incremental asks for the settings_relax step-up; going back to buffer never does
+    expect(needsStepUp(spec, "incremental", "buffer")).toBe(true);
+    expect(needsStepUp(spec, "buffer", "incremental")).toBe(false);
+    expect(needsStepUp(spec, "incremental", "incremental")).toBe(false);
+    // the gateway's registry judges the same way
+    const reg = (await import(/* @vite-ignore */ new URL("../../../../../gateway/src/org-setting-strictness.ts", import.meta.url).pathname))
+      .ORG_SETTING_STRICTNESS.streamOutputInspection;
+    expect(reg.strict).toBe(spec.strictDefault);
+    for (const v of values) expect(reg.relaxed(v), v).toBe(spec.isRelaxed(v));
+  }, 60_000);
   it("the warn window never asks for a step-up (exempt in the registry)", () => {
     expect(needsStepUp(CORE_SPECS.mrmExpiryWarnDays!, 0, 30)).toBe(false);
   });

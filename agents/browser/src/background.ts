@@ -251,6 +251,7 @@ chrome.runtime.onMessage.addListener((msg: ContentRequest, sender, sendResponse)
         verdict: v,
         dlpRuleIds: policy ? policy.dlp.ruleIds : null,
         promptCapture: Boolean(policy?.promptCapture.enabled),
+        labels: policy ? policy.labels : null,
       };
       sendResponse(reply);
       return;

@@ -12,6 +12,9 @@ browser tabs with the gateway's policy, audit trail and credential rules. Manife
   is signed in with another account.
 - Stops a prompt that contains what looks like a password, key or token before it is sent, and records that it did,
   without the text.
+- Holds a file you attach on a governed site (picker, drop or paste) until its sensitivity label is checked on this
+  device against your organisation's label policy (ADR-0363), and refuses one the policy does not allow, recording only
+  that it did. The file itself never leaves the device for this check.
 - Shows a notice on governed sites while your organisation has prompt capture on, and only then sends prompts.
 
 ## What it cannot do

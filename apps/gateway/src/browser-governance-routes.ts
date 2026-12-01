@@ -79,9 +79,11 @@ import {
   type WorkloadPublicJwk,
 } from "@regulait/shared";
 import {
+  browserLabelPolicy,
   buildBrowserPolicy,
   conversationRef,
 } from "./browser-governance.js";
+import { loadLabelPolicy } from "./sensitivity-labels.js";
 import { asDeviceIdentity, nameDeviceIdentity } from "./browser-device.js";
 import { databaseNow } from "./db-clock.js";
 import { DEVICE_POLICY_KEY_FILE_ENV, resolveDevicePolicySigner, signDevicePolicy } from "./device-policy-signer.js";
@@ -407,7 +409,8 @@ export function registerBrowserGovernanceRoutes(app: FastifyInstance, db: Db, op
       const account = await accountOf(authed, body.data.profileEmail, route, reply);
       if (!account) return reply;
       const { email, subject, user } = account;
-      const [posture, rules] = await Promise.all([resolveExecutionPosture(db), loadRules(db)]);
+      // ADR-0363 (E44): the org's label policy travels in the signed policy, so an attached file is decided on the device
+      const [posture, rules, labelPolicy] = await Promise.all([resolveExecutionPosture(db), loadRules(db), loadLabelPolicy(db)]);
       const policy = buildBrowserPolicy({
         deviceId: authed.device.id,
         subject,
@@ -417,6 +420,7 @@ export function registerBrowserGovernanceRoutes(app: FastifyInstance, db: Db, op
         user,
         posture,
         rules,
+        labels: browserLabelPolicy(labelPolicy),
         nowSeconds: Math.floor((await databaseNow(db)).getTime() / 1000),
       });
       // #1028 (owner decision 2026-11-21, reversing B1): an account that matches no active RegulAIt user, or no account,

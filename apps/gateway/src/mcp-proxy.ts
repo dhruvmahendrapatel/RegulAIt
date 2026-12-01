@@ -662,12 +662,20 @@ export async function supersedeStaleConsent(
   db: Pick<Db, "update" | "insert">,
   rows: readonly RetiredApproval[],
   ctx:
-    | { userId: string; serverId: string; toolName: string; projectId: string | null; connector?: undefined; agent?: undefined }
-    | { userId: string; connector: { id: string; name: string }; projectId: string | null; serverId?: undefined; toolName?: undefined; agent?: undefined }
+    | { userId: string; serverId: string; toolName: string; projectId: string | null; connector?: undefined; agent?: undefined; a2aAgent?: undefined }
+    | { userId: string; connector: { id: string; name: string }; projectId: string | null; serverId?: undefined; toolName?: undefined; agent?: undefined; a2aAgent?: undefined }
     // ADR-0251: a model-call consent, audited on the agent
-    | { userId: string; agent: { id: string; name: string }; projectId: string | null; serverId?: undefined; toolName?: undefined; connector?: undefined },
+    | { userId: string; agent: { id: string; name: string }; projectId: string | null; serverId?: undefined; toolName?: undefined; connector?: undefined; a2aAgent?: undefined }
+    // ADR-0231 B4: a remote-agent call consent, audited on the remote agent
+    | { userId: string; a2aAgent: { id: string; name: string }; projectId: string | null; serverId?: undefined; toolName?: undefined; connector?: undefined; agent?: undefined },
 ): Promise<string[]> {
-  const subject = ctx.connector ? `connector '${ctx.connector.name}'` : ctx.agent ? `model '${ctx.agent.name}'` : `tool '${ctx.toolName}'`;
+  const subject = ctx.connector
+    ? `connector '${ctx.connector.name}'`
+    : ctx.agent
+      ? `model '${ctx.agent.name}'`
+      : ctx.a2aAgent
+        ? `remote agent '${ctx.a2aAgent.name}'`
+        : `tool '${ctx.toolName}'`;
   const retired: string[] = [];
   for (const row of rows) {
     const moved = await db
@@ -689,7 +697,9 @@ export async function supersedeStaleConsent(
         ? { objectType: "connector" as const, objectId: ctx.connector.id }
         : ctx.agent
           ? { objectType: "agent" as const, objectId: ctx.agent.id }
-          : { serverId: ctx.serverId, toolName: ctx.toolName }),
+          : ctx.a2aAgent
+            ? { objectType: "a2a_agent" as const, objectId: ctx.a2aAgent.id }
+            : { serverId: ctx.serverId, toolName: ctx.toolName }),
       // the approval id rides in `detail.approvalId`, exactly as ADR-0046's
       // `approval-routed` / `approval-sla-breached` rows do, so "what happened
       // to this approval" stays ONE query on one objectType.

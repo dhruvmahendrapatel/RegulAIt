@@ -67,7 +67,7 @@ import { isolationOrgSettingsFields } from "./isolation/settings.js";
 import { appearanceOrgSettingsFields } from "./appearance.js";
 import { CONTAINMENT_AUTO_THRESHOLDS } from "./rogue-containment.js";
 
-export { detectPII, redactPII, PII_REDACTION_VERSION, type PiiHit, type PiiCategory, type BasePiiCategory } from "./pii.js";
+export { detectPII, redactPII, visitEmails, visitPhones, PII_REDACTION_VERSION, type PiiHit, type PiiCategory, type BasePiiCategory } from "./pii.js";
 export {
   redactPiiPayload, PiiPayloadError, PII_PAYLOAD_VERSION, PII_PAYLOAD_LIMITS,
   type PiiJsonValue, type PiiPayloadLimits, type PiiPayloadErrorCode,

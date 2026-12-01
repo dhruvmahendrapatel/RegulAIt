@@ -126,6 +126,8 @@ export const APPROVAL_OBJECT_TYPES = [
   "ai_saas_remediation",
   // ADR-0340 slice 3: moving one running workflow instance to another template version (stageId = migration:<id>)
   "workflow_migration",
+  // ADR-0231 B4: a call to a remote (A2A) agent held for approval, released once by the identical re-submitted call
+  "a2a_call",
 ] as const;
 export type ApprovalObjectType = (typeof APPROVAL_OBJECT_TYPES)[number];
 
@@ -148,6 +150,7 @@ export const APPROVAL_OBJECT_TYPE_LABELS: Record<ApprovalObjectType, string> = {
   eval_run: "eval run (offensive built-in dataset)",
   compliance_profile: "compliance profile change",
   model_call: "model call",
+  a2a_call: "remote agent call",
   workflow_fragment: "sub-process version",
   custom_classifier: "customer classifier version",
   decision_table: "decision table version",
@@ -435,6 +438,16 @@ export type ApprovalTargetRef =
       agentId: string;
       provider: string | null;
       model: string | null;
+    }
+  /**
+   * ADR-0231 B4 — a remote (A2A) agent call's target: the agent, the URL it is called at and the skill named. Repointing
+   * the agent at another URL under the same id is a new target, so a consent signed for the old one goes stale.
+   */
+  | {
+      kind: "a2a";
+      a2aAgentId: string;
+      url: string;
+      skillId: string | null;
     };
 
 /** The identity of the POLICY CONTEXT a consent was granted under. */
@@ -520,7 +533,9 @@ export function approvalContextDigest(ref: ApprovalContextRef): string {
             }
           : ref.target.kind === "model"
             ? { kind: ref.target.kind, agentId: ref.target.agentId, provider: ref.target.provider ?? null, model: ref.target.model ?? null }
-            : {
+            : ref.target.kind === "a2a"
+              ? { kind: ref.target.kind, a2aAgentId: ref.target.a2aAgentId, url: ref.target.url, skillId: ref.target.skillId ?? null }
+              : {
               kind: ref.target.kind,
               serverId: ref.target.serverId,
               url: ref.target.url,

@@ -195,7 +195,7 @@ function AgentRowActions(props: { agent: A2aAgent; selected: boolean; onManage: 
         }
         rest={
           <>
-            <Button size="sm" variant="ghost" disabled={act.busy} aria-label={`${agent.enabled ? "Turn off" : "Turn on"} ${agent.name}`} onClick={() => void act.run(() => api.patch(`/v1/a2a/agents/${agent.id}`, { enabled: !agent.enabled }), `${agent.name} turned ${agent.enabled ? "off" : "on"}`)}>
+            <Button size="sm" variant="ghost" disabled={act.busy} aria-label={`${agent.enabled ? "Turn off" : "Turn on"} ${agent.name}`} onClick={() => void act.run(() => withStepUp((h) => stepUpApi.patch(`/v1/a2a/agents/${agent.id}`, { enabled: !agent.enabled }, h)), `${agent.name} turned ${agent.enabled ? "off" : "on"}`)}>
               {agent.enabled ? "Turn off" : "Turn on"}
             </Button>
             <RemoveButton

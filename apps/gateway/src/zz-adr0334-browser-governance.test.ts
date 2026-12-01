@@ -292,6 +292,8 @@ describe("ADR-0334 enrolment and proofs", () => {
     expect(known.deviceId).toBe(a.id);
     expect(known.subject).toMatch(/^psn:[0-9a-f]{24}$/);
     expect(known.sites.every((s) => s.denyReason === "no_site_rule")).toBe(true);
+    // ADR-0363 (E44): the org's label policy travels in the signed policy; with no mapping it is the strict default
+    expect(known.labels).toMatchObject({ unmappedAction: "block", protectedAction: "block", unreadableAction: "block" });
     // the first account presented binds the device (audited)
     const [bound] = await db.select().from(browserDevices).where(eq(browserDevices.id, a.id));
     expect(bound!.boundSubject).toBe(known.subject);
@@ -379,6 +381,18 @@ describe("ADR-0334 enrolment and proofs", () => {
     expect(shown).not.toHaveProperty("userId");
     const bad = await signed(a, BROWSER_EXTENSION_PATHS.events, { profileEmail: "", events: [{ ...event, eventId: randomUUID(), text: "secret" }] });
     expect(bad.json()).toEqual({ error: "invalid_body" });
+  });
+
+  it("ADR-0363 (E44): stores a refused attachment as label_blocked, with the code alone", async () => {
+    const a = dev.a!;
+    const event = { eventId: randomUUID(), kind: "label_blocked", outcome: "blocked", code: "sensitivity_label", siteId: "ep-poe-web", ruleIds: [], path: "/chat", occurredAt: Math.floor(Date.now() / 1000) };
+    const res = await signed(a, BROWSER_EXTENSION_PATHS.events, { profileEmail: ADMIN_EMAIL, events: [event] });
+    expect(res.statusCode, res.body).toBe(202);
+    const [row] = await db.select().from(browserEvents).where(eq(browserEvents.eventId, event.eventId));
+    expect(row).toMatchObject({ kind: "label_blocked", code: "sensitivity_label", ruleIds: [] });
+    // a label event never carries rule ids
+    const withRule = await signed(a, BROWSER_EXTENSION_PATHS.events, { profileEmail: ADMIN_EMAIL, events: [{ ...event, eventId: randomUUID(), ruleIds: ["dlp.secret.aws_key"] }] });
+    expect(withRule.json()).toEqual({ error: "invalid_body" });
   });
 
   it("refuses a prompt capture until it is enabled; a captured prompt is enveloped and read with its own step-up", async () => {

@@ -26,6 +26,7 @@ const policy = (over: Partial<BrowserPolicy> = {}): BrowserPolicy => ({
   ],
   dlp: { ruleIds: [...BROWSER_DLP_RULE_IDS] },
   promptCapture: { enabled: false },
+  labels: { trustedTenantIds: [], rules: [], unmappedAction: "block", protectedAction: "block", unreadableAction: "block" },
   ...over,
 });
 

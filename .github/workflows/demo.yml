@@ -173,7 +173,13 @@ jobs:
             nohup node apps/gateway/dist/main.js > "$RUNNER_TEMP/gateway.log" 2>&1 &
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:3105/health; then
-              # ADR-0234 batch 7b: the journeys must run on the runtime login, never on the privileged opt-in
+              # ADR-0234 batch 7b: the journeys must run on the runtime login, never on the privileged opt-in.
+              # /health answers as soon as the server listens, but the boot prints its posture block (with the
+              # "db login:" line) only after the scheduler sync and the workers start, so wait for that line first.
+              for j in $(seq 1 30); do
+                grep -q "db login:" "$RUNNER_TEMP/gateway.log" && break
+                sleep 1
+              done
               grep -q "row-level security enforced" "$RUNNER_TEMP/gateway.log" && exit 0
               echo "::error::the gateway is not serving on the runtime login"; cat "$RUNNER_TEMP/gateway.log"; exit 1
             fi

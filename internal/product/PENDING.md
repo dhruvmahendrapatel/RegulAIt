@@ -18,13 +18,8 @@ this file.
 
 <!-- fold:pending newest-first -->
 
-**P20-B4: approval per call and a per-agent rate bucket for SAP Agent Gateway agents (ADR-0231 §5, lane L2 follow-up).**
-Not built in lane L2, because it waits for lane L1's approval queue to merge. Scope:
-- `a2a_agents.requires_approval`, true by default for gateway agents;
-- the message text bound into the approval payload (ADR-0104);
-- a per-agent A2A rate bucket seeded at 30 calls per person per hour, where raising it is a relaxation.
-
-Also open from B3:
+**P20 follow-ups (ADR-0231).** B4 (the approval per call and the per-agent rate bucket) is built; see the ADR-0231
+addendum of 2026-12-01. Still open from B3:
 - mTLS and jwt-bearer client authentication for the discovery token (with B2);
 - a per-remote-agent guardrail override scope.
 
@@ -42,8 +37,8 @@ Resource rate limits are still matched by the `resource.ts` predicate, and they 
 third rule type joins.
 
 **E47 follow-ups — ADR-0224 records of processing (2026-11-21; erasure step-up 2026-12-01).** All governed paths are
-now limited, and completing an erasure needs its own `data_erasure` step-up. Still open: per-call declared purpose and
-per-subject objection enforcement at call time. Owner
+now limited, completing an erasure needs its own `data_erasure` step-up, and an upheld objection is enforced per subject
+at call time. Still open: per-call declared purpose. Owner
 question unchanged: should `privacy_ops_enabled` stay default-off (owner rule 2026-10-30) or move to on under ADR-0180?
 
 - **P2 context graph follow-ups after slice 2 (ADR-0365, lane E46):** the scheduled sync and the work-item-to-run edges are built. Still open:
@@ -93,9 +88,9 @@ Remaining:
   credential reports `controlScope: unverified`.
 - **Screen.** The admin screen is on #453.
 
-- **AI SaaS remediation follow-ups (ADR-0361 slice 3, lane E42).** (a) The remediation screen on #453 (seven API-only
-  routes). (b) Register `ai_saas_monitor_run` and `ai_saas_remediation` in lane E29's `STATE_MACHINES` registry so
-  `GET /v1/state-machines` lists them (E29 owns the registry). (c) Owner question: whether a conversation delete
+- **AI SaaS remediation follow-ups (ADR-0361 slice 3, lane E42).** (a) Register `ai_saas_monitor_run` and
+  `ai_saas_remediation` in lane E29's `STATE_MACHINES` registry so
+  `GET /v1/state-machines` lists them (E29 owns the registry). (b) Owner question: whether a conversation delete
   should stay blocked under a non-`normal` execution mode (built: blocked, through `runExternalWrite`) or be allowed
   as a narrowing action during an incident.
 
@@ -108,8 +103,8 @@ tenants before GA (built from vendor documentation; contract tests pin it), incl
 delivery timestamp, so freshness need not rest on the event's own `createdAt` (review of #979). (d was done on 2026-11-23: the
 isolation lifecycle is `EDR_ISOLATION_MACHINE`, an ADR-0348 `defineMachine` registered in `STATE_MACHINES`.)
 
-- **E39 CMDB sync follow-ups (ADR-0358).** (a) The CMDB connector screen for the nine `/v1/cmdb/*` routes (#453); remove
-  the affordance-census exemption for the credential DELETE when it lands. (b) Apply a CMDB-reported owner to a RegulAIt
+- **E39 CMDB sync follow-ups (ADR-0358).** (a) Done: the CMDB connectors screen (`/admin/cmdb`) covers the nine `/v1/cmdb/*` routes, and the
+  affordance-census exemption for the credential DELETE is removed. (b) Apply a CMDB-reported owner to a RegulAIt
   agent as an explicit, audited admin act per item (today it is recorded only). (c) OAuth client-credentials auth for
   ServiceNow. (d) A live test against a ServiceNow developer instance (owner-gated, lane E11). (e) A second adapter
   (NetBox, Apache-2.0) if a customer asks.
@@ -130,10 +125,10 @@ than the agent grant, and whether to auto-link people by a verified email.
 - **E34 follow-ups (ADR-0353):** (a) built: the import and review screens for OpenAPI tool sources ("API tools", `/admin/openapi-tools`, closes the five KNOWN_UI_GAPS entries); (b) fetching a spec from a URL through the guarded fetch (today the document is sent in the request body); (c) per-user credentials for the target API through the ADR-0238 token exchange (today one static ADR-0204 header); (d) multipart and binary request bodies (skipped at import with a reason); (e) owner questions: whether a drifted operation should keep serving its last-approved definition (built: withheld), and whether `openapi` should stay off by default (built: off, like SSE and stdio).
 - **MCP 2026-07-28 (ADR-0353 part 3): a new lane to move the MCP proxy to SDK v2 (`@modelcontextprotocol/server` and `/client` 2.x) and speak both protocol eras.** Gaps scored F×S 15, 15 and 16: a 2026-07-28-only client cannot use the gateway, a 2026-07-28-only upstream is unreachable, and the new era's `inputRequests` and `subscriptions/listen` must be refused and audited before it is enabled. The four binding conditions are in ADR-0353 part 3. Not fixable on SDK 1.32.2 (protocol 2025-11-25 is its newest). DELETE 405 is #997 (`triage-low`).
 
-- **ADR-0352 slice 3 follow-ups (lane E33).** (a) Admin screen for `streamOutputInspection` (design builder, #453).
-  (b) A windowed path for streamed thinking (today a request that streams thinking keeps the buffer). (c) Cancel the
-  provider call on a window block to stop billing the rest of the answer (needs an abort signal on the adapter
-  contract). (d) In-flight redaction instead of stop, once ADR-0137's span contract exists.
+- **ADR-0352 slice 3 follow-ups (lane E33).** (a) Built: the admin screen for `streamOutputInspection` (Organisation,
+  Data & audit tab, card 2a-i; incremental is a `settings_relax` step-up).
+  (b) A windowed path for streamed thinking (today a request that streams thinking keeps the buffer). (c) Built (N-STREAM,
+  #1343): a window block aborts the provider call. (d) In-flight redaction instead of stop, once ADR-0137's span contract exists.
 
 - **ADR-0352 slice 2 follow-ups (lane E33).** (a) Admin screen for the meaning-based tier's three org settings and the
   `text_embedding` embedder registration (design builder, #453; API complete). (b) Decide whether the OpenAI/Anthropic
@@ -156,11 +151,9 @@ once its state-machine helper merges.
 a work-item field on the intake form, the 409 shown with a link to the open instance, and the policy on the
 Organisation page's workflow gates tab (`orgPageRelaxed.ts` lists it once the page edits it).
 
-**E30-4 (lane E30 slice 4, decision in PR #925; UI for #453): workflow schedules have no screen yet.** The API is built
-(`/v1/workflows/schedules`: create, list, read with recent fire times, edit, pause, resume, backfill, run-due), and the
-`workflow-schedules` scheduler job starts due schedules as their creators. For the design builder: a schedules list on
-the workflow templates area, a create/edit form (cron, time zone, overlap, catch-up, jitter; a relaxed overlap policy
-asks for the step-up), pause and resume with a note, and the fire-time history with each outcome.
+**E30-4 (lane E30 slice 4): the schedules screen is built** at `/admin/workflow-schedules` (linked from Workflow templates):
+the list, a create/edit form (cron, time zone, overlap with its step-up, catch-up, jitter), pause and resume with a note,
+and the fire-time history with each outcome and a backfill for the run-as admin.
 
 **E30-6 (lane E30 incident console, ADR-0349 addition): the console screen is built** at `/admin/workflow-incidents`
 (linked from Workflow templates): the incidents list with the three actions, each asking for a note, and skip asking for
@@ -314,9 +307,9 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
   `workerSelfTestSchema` (no `usageDataEnv` or `runnerCredentialVisible`; promptfoo adds a `credential` block), so
   moving them is a report and image change, not a refactor. Left as they are; decide if it is worth it.
 
-- **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** Browser-extension uploads and endpoint
-  hooks reuse `readEmbeddedLabels` and `decideLabels` unchanged; the model-dispatch path and MCP results are gated today
-  (MCP: ADR-0363 amendment 6-10). On MCP, still open: the `MSIP_Labels` header of a `message/rfc822` text resource, and
+- **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** Endpoint hooks still need it (the agent is
+  Go, so the reader has a Go counterpart there); the model-dispatch path, MCP results (ADR-0363 amendment 6-10) and files
+  attached in the browser extension (amendment 11-14) are gated today. On MCP, still open: the `MSIP_Labels` header of a `message/rfc822` text resource, and
   the label's compliance guardrail floor (only its PII floor applies). Also a Google Workspace (Drive labels) `LabelProvider`, and the screen for the four
   `/v1/sensitivity-labels` routes (#453).
 
@@ -357,28 +350,23 @@ settings screens (#453).
   code change; confirm with a fixture. (c) Done: `imported_cost_lines` and `cost_import_batches` are under row-level
   security (ADR-0234 amendment "the cost import tables").
 
-- **Enforce the effective policy at call time (ADR-0357 §4, lane E38 follow-up).** `effectivePolicyAt(db, level, id)`
-  (`apps/gateway/src/governance-policy.ts`) gives the effective org → business unit → project → use case policy, but no
-  call path reads it yet. Wire it into the governed decision core (ADR-0251), keyed by the call's attributed project or
-  use case:
-  - `allowedAgents`, `allowedConnectors` and `allowedMcpServers` deny outside the list;
-  - `deniedTools` denies;
-  - `maxCallsPerHour` is a rate limit;
+- **Enforce the effective policy at call time (ADR-0357 §4, lane E38 follow-up).** Slice 1 is built (ADR-0357 §4
+  amendment of 2026-12-01): the decision core applies `allowedAgents`, `allowedConnectors`, `allowedMcpServers` and
+  `deniedTools` to every governed call, keyed by the call's attributed project, read through
+  `regulait_governance_policy_chain` and fail closed (`apps/gateway/src/governance-policy-enforcement.ts`). Still open,
+  each flipped into `ENFORCED_AT_CALL_TIME` in that file when it lands:
+  - `maxCallsPerHour` as a per-user rate limit across every governed call (a hard window, like ADR-0251's);
   - `maxBudgetUsd` caps a project budget write;
-  - `auditRetentionDays` and `minApprovers` are floors on retention and on sign-off;
-  - `requireHumanSignoff` and `requirePlanGate` are workflow-assignment checks;
-  - `maxDataSensitivity` and `piiMode` feed the data-scope and PII paths.
+  - `auditRetentionDays` and `minApprovers` as floors on retention and on sign-off;
+  - `requireHumanSignoff` and `requirePlanGate` as workflow-assignment checks;
+  - `maxDataSensitivity` and `piiMode` into the data-scope and PII paths;
+  - the use-case level, once a governed call carries a use case;
+  - the MCP tool listing (`tools/list`) hiding a server or tool the policy refuses (the call is already refused);
+  - policy layers as a section of the governance-config document.
 
-  The decision core belongs to its own lane, so this lane did not change it. Also open: policy layers as a section of
-  the governance-config document.
-
-  When this lands, flip `POLICY_ENFORCEMENT` in the same file. Until then it tells every layer and effective-policy
-  response that stored rules are not applied at call time (review R2 B1 on #984). Two review notes from S4 on #984
-  belong to that slice:
-  - the layer tables are admin-only under FORCE RLS, so a non-admin call path needs a system reason or a definer
-    read, and must fail closed when the read returns nothing (an empty read is a looser policy);
-  - re-parenting outside this module (a use case's `project_id` changed through the use-case routes, or a unit deleted
-    directly) changes the effective policy without the move's loosening check; route it through `effectiveLoosening`.
+  One review note from S4 on #984 is still open: re-parenting outside the policy module (a use case's `project_id`
+  changed through the use-case routes, or a unit deleted directly) changes the effective policy without the move's
+  loosening check; route it through `effectiveLoosening`.
 
 - **E35 slice 2 follow-ups (ADR-0354 §7; slices 2a and 2b closed, lane N-GOV, 2026-12-01).** The side effects run
   on every dispatching surface and the write-time refusal is lifted. Left, disclosed in ADR-0354 "Slice 2b": the compat
@@ -434,7 +422,7 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
   read the effective tier (screened tier plus jurisdiction floor), and which floors should the seeded jurisdictions
   carry? The admin APIs for jurisdictions, obligations and a use case's jurisdictions come with slice 3.
 
-| **E23 slice 2** | **Human-task priority and due dates (ADR-0342 §8).** Built: priority and due source on the approval assignment, one setter for admins and stage timers, relaxations behind a step-up, the declared SLA transition table. | Remaining: lane E21 reworks its stage-timer slice to call `scheduleStageApprovals`; the queue's priority and due-date controls (#453, closes one KNOWN_UI_GAPS entry); slice 3 (value view joined to #848). |
+| **E23 slice 2** | **Human-task priority and due dates (ADR-0342 §8).** Built: priority and due source on the approval assignment, one setter for admins and stage timers, relaxations behind a step-up, the declared SLA transition table, and the Review workbench's priority column and Schedule dialog (priority, due and warn times; a loosening says so and asks for the step-up; the escalation policy is left as it is). | Remaining: lane E21 reworks its stage-timer slice to call `scheduleStageApprovals`; slice 3 (value view joined to #848). |
 
 - ~~**Managed-settings drift screen (ADR-0310 slice 2, lane E1).**~~ Built: `/admin/managed-settings-drift` (per-tool
   coverage, an honest headline that says "unknown" for unmeasured tools, the drift list with tool and device filters). The
@@ -622,7 +610,7 @@ suppression list; a dry-run of a pack over a past window; the incident and rule-
 are pruned on the §8.3 floor with traces, located and deleted by a data-subject erasure, and classified deployment-wide
 in ADR-0234.
 Review #862's 202 scan answer and review #901's prune error codes are DONE (lane N-RULES, ADR-0327 "As built").
-Still open: a scheduler entry that calls `runScan` on the same slot claim.
+The scheduled scan (`rule-step-scan-sweep`, ADR-0064 scheduler) is DONE too (ADR-0327 "As built").
 
 **E12 / ADR-0327 — rule-like AI step → deterministic rule, remaining slices.** (2) settings singleton (off by default,
 step-up, audited) plus a background detection job over captured `trace_spans` for builder and workflow AI steps, and

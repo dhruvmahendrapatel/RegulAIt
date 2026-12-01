@@ -64,6 +64,7 @@ import { NOT_RULE_SERVED_SPAN, ruleStepRuleDigest } from "./rule-step-serve.js";
 export { ruleStepRuleDigest };
 import { requireStepUp } from "./step-up.js";
 import { scheduleBackgroundWork } from "./background-work.js";
+import type { SchedulerJobDefinition } from "./scheduler.js";
 import { errSerializer } from "./err-serializer.js";
 import { SCAN_WINDOW_DAYS } from "./rule-step-retention.js";
 import type { ListSpec } from "./list-contract.js";
@@ -515,7 +516,13 @@ export async function applyShadowEvaluations(db: Db, evaluations: readonly Shado
  * write and the audit row (id `auditId`) together. A scan that throws writes a content-free failure row under the same
  * id instead, so the console never waits on a row that will not come; its slot stays claimed (the spacing still holds).
  */
-export async function runScan(db: Db, settings: RuleStepSettings, userId: string | null, auditId: string): Promise<void> {
+export async function runScan(
+  db: Db,
+  settings: RuleStepSettings,
+  userId: string | null,
+  auditId: string,
+  source: RuleStepScanSource = "admin",
+): Promise<{ stepsScanned: number; ruleLike: number }> {
   try {
     const results = await scan(db, settings);
     // slice 3b: measure every open shadow on the spans recorded since its last pass (counts only)
@@ -545,6 +552,7 @@ export async function runScan(db: Db, settings: RuleStepSettings, userId: string
         objectId: null,
         detail: {
           scope: "rule_steps",
+          source,
           outcome: "completed",
           stepsScanned: results.length,
           ruleLike: found,
@@ -554,9 +562,10 @@ export async function runScan(db: Db, settings: RuleStepSettings, userId: string
         effect: "allow",
         ruleId: RULE_STEP_AUDIT_RULE_IDS.scan,
         ruleChain: [],
-        reason: `rule-like step scan: ${results.length} steps scanned, ${found} rule-like`,
+        reason: `rule-like step scan${source === "scheduled" ? " (scheduled)" : ""}: ${results.length} steps scanned, ${found} rule-like`,
       });
     });
+    return { stepsScanned: results.length, ruleLike: found };
   } catch (err) {
     // content-free: a documented code and the SQLSTATE when there is one, never the message (it can quote span text)
     const sqlState = errSerializer(err).sqlState;
@@ -565,7 +574,7 @@ export async function runScan(db: Db, settings: RuleStepSettings, userId: string
       userId: userId ?? NO_IDENTITY,
       objectType: "org_settings",
       objectId: null,
-      detail: { scope: "rule_steps", outcome: "failed", error: RULE_STEP_SCAN_FAILED, ...(sqlState && /^[0-9A-Z]{5}$/.test(sqlState) ? { sqlState } : {}) },
+      detail: { scope: "rule_steps", source, outcome: "failed", error: RULE_STEP_SCAN_FAILED, ...(sqlState && /^[0-9A-Z]{5}$/.test(sqlState) ? { sqlState } : {}) },
       effect: "allow",
       ruleId: RULE_STEP_AUDIT_RULE_IDS.scan,
       ruleChain: [],
@@ -577,6 +586,59 @@ export async function runScan(db: Db, settings: RuleStepSettings, userId: string
 
 /** the one code a failed background scan records on its audit row */
 export const RULE_STEP_SCAN_FAILED = "rule_steps_scan_failed";
+
+/** who started a scan, recorded on its audit row: an administrator's POST or the ADR-0064 scheduler */
+export type RuleStepScanSource = "admin" | "scheduled";
+
+/**
+ * Claim the one scan slot atomically by the database clock (a compare-and-set on `last_scan_at`), so two concurrent
+ * scans, from any replica, by an administrator or by the scheduler, cannot both run. Refused while detection is off
+ * (the ADR-0180 default) or within `SCAN_SPACING_MINUTES` of the last scan.
+ */
+export async function claimScanSlot(db: Db): Promise<{ ok: true; settings: RuleStepSettings } | { ok: false; reason: "disabled" | "too_soon" }> {
+  const [claimed] = await db
+    .update(ruleStepSettings)
+    .set({ lastScanAt: sql`now()` })
+    .where(
+      and(
+        eq(ruleStepSettings.id, SETTINGS_ID),
+        eq(ruleStepSettings.enabled, true),
+        sql`(${ruleStepSettings.lastScanAt} IS NULL OR ${ruleStepSettings.lastScanAt} <= now() - make_interval(mins => ${SCAN_SPACING_MINUTES}))`,
+      ),
+    )
+    .returning();
+  if (claimed) return { ok: true, settings: pick(claimed) };
+  return { ok: false, reason: (await loadRuleStepSettings(db)).enabled ? "too_soon" : "disabled" };
+}
+
+/** the ADR-0064 scheduler job; the same string is listed in SCHEDULER_JOB_NAMES (scheduler-jobs.ts) */
+export const RULE_STEP_SCAN_JOB_NAME = "rule-step-scan-sweep";
+
+/**
+ * ADR-0327: the scheduled scan. It claims the same slot as the POST and runs the same bounded `runScan` (at most
+ * `SCAN_MAX_STEPS` steps, `SCAN_MAX_RUNS` runs each, a `SCAN_WINDOW_DAYS` window), writing the same audit row with
+ * `source: "scheduled"`. Off by default because detection is off by default: with no settings row, or detection
+ * turned off, a pass claims nothing, scans nothing and reports why.
+ */
+export function ruleStepJobDefinitions(): SchedulerJobDefinition[] {
+  return [
+    {
+      name: RULE_STEP_SCAN_JOB_NAME,
+      description:
+        "ADR-0327: scans captured trace spans for rule-like AI steps and measures open shadow periods, under the same " +
+        "slot, bounds and audit row as POST /v1/rule-steps/scan. Does nothing while rule-like step detection is off.",
+      adr: "ADR-0327",
+      defaultIntervalSeconds: 24 * 3600,
+      run: async (ctx) => {
+        const slot = await claimScanSlot(ctx.db);
+        if (!slot.ok) return { itemsProcessed: 0, detail: { skipped: slot.reason } };
+        const auditId = randomUUID();
+        const out = await runScan(ctx.db, slot.settings, ctx.actorUserId, auditId, "scheduled");
+        return { itemsProcessed: out.stepsScanned, detail: { auditId, ...out } };
+      },
+    },
+  ];
+}
 
 async function scan(db: Db, settings: RuleStepSettings): Promise<StepScan[]> {
   const since = sql`now() - make_interval(days => ${SCAN_WINDOW_DAYS})`;
@@ -709,29 +771,17 @@ export function registerRuleStepRoutes(app: FastifyInstance, db: Db): void {
 
   app.post("/v1/rule-steps/scan", async (req, reply) => {
     const userId = req.authCtx.userId ?? null;
-    // claim the scan slot atomically by the database clock, so two concurrent scans cannot both run
-    const [claimed] = await db
-      .update(ruleStepSettings)
-      .set({ lastScanAt: sql`now()` })
-      .where(
-        and(
-          eq(ruleStepSettings.id, SETTINGS_ID),
-          eq(ruleStepSettings.enabled, true),
-          sql`(${ruleStepSettings.lastScanAt} IS NULL OR ${ruleStepSettings.lastScanAt} <= now() - make_interval(mins => ${SCAN_SPACING_MINUTES}))`,
-        ),
-      )
-      .returning();
-    if (!claimed) {
-      const current = await loadRuleStepSettings(db);
-      if (!current.enabled) return reply.status(409).send({ error: "rule_steps_disabled", detail: "rule-like step detection is off" });
+    const slot = await claimScanSlot(db);
+    if (!slot.ok) {
+      if (slot.reason === "disabled") return reply.status(409).send({ error: "rule_steps_disabled", detail: "rule-like step detection is off" });
       return reply.status(429).send({ error: "rule_steps_scan_too_soon", detail: `scans are at least ${SCAN_SPACING_MINUTES} minutes apart` });
     }
     // Review #862: the scan answers 202 once its slot is claimed and runs after the response, so a proxy timeout can
     // never cut a completed scan's answer. The audit row it writes (outcome and per-step results) carries `auditId`,
     // which is what the console reads, together with the suggestions list.
     const auditId = randomUUID();
-    const settings = pick(claimed);
-    scheduleBackgroundWork(db, () => runScan(db, settings, userId, auditId), req.log);
+    const settings = slot.settings;
+    scheduleBackgroundWork(db, async () => { await runScan(db, settings, userId, auditId, "admin"); }, req.log);
     return reply.status(202).send({ status: "accepted", auditId, ruleId: RULE_STEP_AUDIT_RULE_IDS.scan });
   });
 
