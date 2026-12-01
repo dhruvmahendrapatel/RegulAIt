@@ -445,6 +445,12 @@
     "limit": "14.0 kB"
   },
   {
+    "name": "chunk: admin-ai-saas",
+    "path": "dist/assets/admin-ai-saas-????????.js",
+    "gzip": true,
+    "limit": "10.5 kB"
+  },
+  {
     "name": "chunk: admin-agent-risk",
     "path": "dist/assets/admin-agent-risk-????????.js",
     "gzip": true,

@@ -202,7 +202,10 @@ posture read instead of pretending.
   the browser extension's (lane E16, #867).
 - Each vendor API change can break a connector; a shape it does not recognise fails the run with a stated reason and
   writes nothing for that page.
-- The routes are API only; screens are tracked on #453.
+- The monitoring screens are built (lane E42, 2026-12-01): the policy and connector list at
+  `/admin/ai-saas-monitoring`, and one connector at `/admin/ai-saas-monitoring/:connectorId` with its guided setup
+  checklist, credential, runs and interactions. Vendor names on them come from the catalogue the gateway returns, never
+  from the page's own copy (owner decision F31). The remediation screen follows in slice 3.
 
 ## As built (slice 1)
 
@@ -238,8 +241,7 @@ posture read instead of pretending.
   with the Graph `.default` scope, returning to the deployment's public URL), the client secret, the two egress hosts,
   the two switches, and whether interactions arrive. Each step's state is read from what RegulAIt sees: the token's
   roles on the last run, the stored credential, the allow-list and the last finished run. Nothing is fetched from the
-  vendor for it, and a step RegulAIt cannot check is `unknown`, never `done`. The checklist screen is a KNOWN_UI_GAPS
-  entry for #453.
+  vendor for it, and a step RegulAIt cannot check is `unknown`, never `done`. The checklist is shown on the connector's page.
 - **Not built in slice 1:** the ADR-0220 trained detectors on monitored text; a federated (client-assertion) Entra
   credential (the secret path only, the same `azureCredential` supports both); ChatGPT Enterprise and Claude Enterprise
   (slice 2); remediation (slice 3).
