@@ -191,11 +191,15 @@ What exists and is reused (repo search, 2026-11-17):
     actions travel, never a label name or compliance profile. An extension built before this change refuses a `/2`
     policy and so blocks every site (fail closed) until it is updated.
 13. **Strict defaults (ADR-0180).** No valid policy, an unmapped label, an encrypted file, a file that cannot be read
-    (including one over 64 MiB, which is not read in the page) and a file whose bytes cannot be fetched all block. A file
+    (including one over 32 MiB, which is not read in the page, so the largest allowed file does not exhaust the tab) and a file whose bytes cannot be fetched all block. A file
     that carries no label is allowed, as on the dispatch path.
 14. **Honest limits.** A released file reaches the page through an untrusted, re-dispatched event; a page that insists
     on trusted events ignores it and the person attaches the file again. A file a page reads by script without one of
-    the three events is not checked. The compliance profile a label maps to has no browser effect (there is no PII or
+    the three events is not checked. A file input inside an open shadow root is held (the input is found on the event's
+    composed path, and the non-composed `change` is held by a listener on that root); one inside a closed shadow root
+    cannot be seen and is not checked. A released paste or drop keeps the text beside its files (`text/plain`,
+    `text/html`). A native form submit is held back while a picked file in that form is still being decided. The
+    compliance profile a label maps to has no browser effect (there is no PII or
     guardrail rung in the page).
 
 ## Owner questions (built with the secure default; recorded in the PR body)

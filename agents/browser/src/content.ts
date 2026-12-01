@@ -14,12 +14,14 @@
  * Honest limits (ADR-0334, ADR-0363): a prompt sent by script without a key press or button click and voice input are
  * not checked; a released file reaches the page through a re-dispatched (untrusted) event, which a page that insists on
  * trusted events ignores, so the person attaches it again; a file a page reads by script without one of the three
- * events is not checked.
+ * events is not checked; a file input inside a closed shadow root is not seen (an open one is, through the composed
+ * path and a listener on that root).
  */
 import { siteForHost } from "@regulait/shared/browser-governance/constants";
 import { blockPath } from "./manifest.js";
 import { decideSend, isSendKey, looksLikeSendButton } from "./composer.js";
 import { decideUpload, type UploadFile } from "./upload.js";
+import { realTarget, restoreTransfer, shadowRootsOn, snapshotTransfer } from "./attach.js";
 import type { ContentEvent, ContentRequest, VerdictReply } from "./messages.js";
 import tokensCss from "../../../apps/web/src/theme/tokens.css";
 import uiCss from "../static/ui.css";
@@ -181,46 +183,75 @@ function holdFiles(e: Event, files: File[], replay: () => void, refuse: () => vo
 }
 
 const isFileInput = (t: EventTarget | null): t is HTMLInputElement => t instanceof HTMLInputElement && t.type === "file";
+const isShadowRoot = (n: unknown): n is ShadowRoot => n instanceof ShadowRoot;
 
 /** a file picker: `input` and `change` are held together, once per selection */
 const heldInputs = new WeakMap<HTMLInputElement, FileList>();
-for (const type of ["input", "change"] as const) {
-  document.addEventListener(type, (e) => {
-    const input = e.target;
-    if (!isFileInput(input) || released.has(e) || !input.files || input.files.length === 0) return;
-    if (heldInputs.get(input) === input.files) {
-      stop(e); // the second of the pair, for a selection already being decided
+/** inputs whose selection is still being decided: a form holding one is not submitted until it is */
+const pendingInputs = new WeakSet<HTMLInputElement>();
+/** open shadow roots already listened on (the `change` event is not composed, so it never reaches `document`) */
+const watchedRoots = new WeakSet<ShadowRoot>();
+
+function onFileInputEvent(e: Event): void {
+  // the composed path, not `e.target`: from inside a shadow tree, `document` sees the event retargeted to the host
+  const input = realTarget(e);
+  if (!isFileInput(input) || released.has(e) || !input.files || input.files.length === 0) return;
+  for (const root of shadowRootsOn(e.composedPath(), isShadowRoot)) {
+    if (watchedRoots.has(root)) continue;
+    watchedRoots.add(root);
+    for (const t of ["input", "change"] as const) root.addEventListener(t, onFileInputEvent, true);
+  }
+  if (heldInputs.get(input) === input.files) {
+    stop(e); // the second of the pair, for a selection already being decided
+    return;
+  }
+  heldInputs.set(input, input.files);
+  pendingInputs.add(input);
+  holdFiles(
+    e,
+    [...input.files],
+    () => {
+      pendingInputs.delete(input);
+      for (const [t, composed] of [["input", true], ["change", false]] as const) {
+        const ev = new Event(t, { bubbles: true, composed });
+        released.add(ev);
+        input.dispatchEvent(ev);
+      }
+    },
+    () => {
+      pendingInputs.delete(input);
+      input.value = "";
+    },
+  );
+}
+for (const type of ["input", "change"] as const) document.addEventListener(type, onFileInputEvent, true);
+
+/** a native form submit while a picked file is still being decided would upload it unchecked: hold it back */
+document.addEventListener("submit", (e) => {
+  const form = realTarget(e);
+  if (!(form instanceof HTMLFormElement)) return;
+  for (const el of form.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
+    if (pendingInputs.has(el)) {
+      stop(e);
       return;
     }
-    heldInputs.set(input, input.files);
-    holdFiles(
-      e,
-      [...input.files],
-      () => {
-        for (const t of ["input", "change"]) {
-          const ev = new Event(t, { bubbles: true });
-          released.add(ev);
-          input.dispatchEvent(ev);
-        }
-      },
-      () => {
-        input.value = "";
-      },
-    );
-  }, true);
-}
+  }
+}, true);
 
 /** a drop or a paste carrying files */
 function holdTransfer(e: DragEvent | ClipboardEvent, data: DataTransfer | null, make: (dt: DataTransfer) => Event): void {
   if (!data || released.has(e)) return;
   const files = [...data.files];
   if (files.length === 0) return;
-  const target = e.target;
+  const target = realTarget(e);
+  // the text beside the files (a range copied from a spreadsheet, a slide) is readable only now, during the event
+  const items = snapshotTransfer(data);
   holdFiles(
     e,
     files,
     () => {
       const dt = new DataTransfer();
+      restoreTransfer(items, dt);
       for (const f of files) dt.items.add(f);
       const ev = make(dt);
       released.add(ev);
@@ -231,11 +262,11 @@ function holdTransfer(e: DragEvent | ClipboardEvent, data: DataTransfer | null, 
 }
 
 document.addEventListener("drop", (e) => {
-  holdTransfer(e, e.dataTransfer, (dt) => new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt, clientX: e.clientX, clientY: e.clientY }));
+  holdTransfer(e, e.dataTransfer, (dt) => new DragEvent("drop", { bubbles: true, cancelable: true, composed: true, dataTransfer: dt, clientX: e.clientX, clientY: e.clientY }));
 }, true);
 
 document.addEventListener("paste", (e) => {
-  holdTransfer(e, e.clipboardData, (dt) => new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt }));
+  holdTransfer(e, e.clipboardData, (dt) => new ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true, clipboardData: dt }));
 }, true);
 
 // ---- on load: the site verdict, a second layer behind the network rules -------------------------------------------

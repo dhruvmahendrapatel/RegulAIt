@@ -160,7 +160,7 @@ export const BROWSER_LABEL_PROVIDERS = ["microsoft_purview"] as const;
 export const BROWSER_LABEL_RULES_MAX = 500;
 export const BROWSER_LABEL_TENANTS_MAX = 50;
 /** a file larger than this is not read in the page: it is `unreadable`, decided by the policy's unreadable action */
-export const BROWSER_LABEL_FILE_MAX_BYTES = 64 * 1024 * 1024;
+export const BROWSER_LABEL_FILE_MAX_BYTES = 32 * 1024 * 1024;
 
 export const BROWSER_OS = ["mac", "win", "linux", "cros", "other"] as const;
 export const BROWSER_VERSION_RE = /^[0-9]{1,5}(?:\.[0-9]{1,5}){0,3}$/;
