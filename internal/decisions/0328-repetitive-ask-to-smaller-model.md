@@ -1,11 +1,11 @@
 # ADR-0328: Route a repetitive ask to a smaller model (detect, suggest, eval-gate, shadow, approve, revert)
 
-- **Status**: Accepted (owner direction 2026-11-15 via lane E12 brief; slice 1 built)
+- **Status**: Accepted (owner direction 2026-11-15 via lane E12 brief; slices 1, 2 and 3a built)
 - **Date**: 2026-11-21
 - **Index**: **Repetitive ask → smaller model (pillar 6): find clusters of near-duplicate prompts sent to one agent (SimHash plus TF-IDF cosine, computed locally, ids and fingerprints only), suggest a cheaper entitled agent from the existing right-sized routing, require the ADR-0044 eval harness to pass on a sample before any switch, then the ADR-0327 shadow/approve/revert pattern; savings through pillar 5. Off by default.**
 - **Backlog item**: owner direction 2026-11-15 (lane E12, item 2); PENDING fragment `2026-11-21-e12-repetitive-asks-pending.md`
 - **Built in**: lane E12, one PR per slice (slice 1: this ADR and the detector in `packages/optimizer-kernel/src/repetitive-asks.ts`)
-- **Migration**: none in slice 1; slice 2 adds `pending/repetitive_asks.sql` (settings, clusters, cluster span sample), numbered at merge
+- **Migration**: none in slice 1; slice 2 adds `repetitive_asks` (settings, clusters, cluster span sample); slice 3a adds `pending/repetitive_ask_evals.sql` (the cluster-to-eval-run join table), numbered at merge
 - **Related**: ADR-0327 (the same lifecycle for rule-like steps, reused), ADR-0044 (eval harness), ADR-0042 (trace
   capture posture), ADR-0067 (the one tokenizer), ADR-0119 (semantic cache, exact match only), ADR-0176 (open source
   first), ADR-0180 (secure by default), ADR-0200 (3NF, security checklist), ADR-0251 (one governed decision core),
@@ -122,3 +122,31 @@ Facts read from the code on `main` (05aa6293 and later):
     - `POST /v1/repetitive-asks/scan`;
     - `GET /v1/repetitive-asks/clusters` (ADR-0226 list contract);
     - `POST /v1/repetitive-asks/clusters/:id/dismiss`.
+- Slice 3a (built): the eval gate (`apps/gateway/src/repetitive-ask-eval.ts`, migration `repetitive_ask_evals`).
+  - **The run.** `POST /v1/repetitive-asks/clusters/:id/eval` takes the scorer (kind and config, with an optional judge
+    or judge panel), a pass-rate floor and an optional score floor.
+    - It is refused while detection is off, for a cluster that is not `suggested` or has no candidate, while the
+      cluster's last eval run is still running, and for a bootstrap identity. The ADR-0182 literacy gate applies.
+    - The dataset is the cluster's sampled spans through `addTracesToDataset`: postured previews only, withheld spans
+      skipped, audited there. Each case's input is the captured ask, and its reference answer is the answer of the
+      agent that served it. One dataset name per cluster (`repetitive-ask-<cluster id>`) and a new version per
+      attempt, so every run measured exactly the sample it was built from.
+    - A sample with fewer usable asks than the detector's size floor (10) is refused, before and after the copy.
+    - The candidate runs it through `runEvalSuite` as the requesting admin, so entitlement, budget and metering are
+      the ordinary ones. A user who may not invoke the candidate may not measure it either.
+  - **The floor is absolute.** The gate never uses "the first run is the baseline": a pass-rate floor is always set.
+    The strict default is 0.95 against the served agent's own answers. A lower floor, down to 0.8, is a
+    `settings_relax` step-up bound to the cluster and the value. These two numbers are builder defaults under ADR-0180,
+    not owner decisions; the master or owner may change them.
+  - **Link and audit.** The run is linked to the cluster in `repetitive_ask_cluster_evals` (a join table; the run
+    itself holds the candidate, its configuration hash, the floors and the result, so nothing is copied). The audit
+    row (`repetitive_ask_eval_gate`, `deny` on a failed gate) commits in the same transaction.
+  - **The gate** (`repetitiveAskEvalGate`, pure; `loadRepetitiveAskEvalGate` for slice 4) reads the newest linked run:
+    `none`, `running`, `failed` (a failed gate or an errored run), `stale` (the cluster's candidate changed, the
+    candidate's configuration hash changed, or the run finished more than the 30-day scan window ago) or `passed`.
+  - **Routes.** `GET` and `POST /v1/repetitive-asks/clusters/:id/eval`, admin-only and API-only (KNOWN_UI_GAPS for
+    UI-D).
+  - **Not built: the shadow period (slice 3b).** Measuring the candidate's agreement on new asks means dispatching
+    each live ask in the cluster a second time, to the candidate. That doubles the spend on those asks and sends a
+    user's live prompt to a model they did not choose (though one they are entitled to). Whether to do that, and who
+    pays, is an owner question; until it is answered the eval gate on captured asks is the only gate.

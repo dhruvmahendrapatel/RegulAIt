@@ -465,6 +465,13 @@ Detection is off by default, and turning it on or relaxing it needs a step-up.
 - **Lifecycle:** clusters can be dismissed, which is final.
 - **Scope:** read-only. Nothing changes routing yet.
 
+**2026-12-01 - E12: the repetitive-ask eval gate ([ADR-0328](../decisions/0328-repetitive-ask-to-smaller-model.md) slice 3a, builder lane E12).**
+- **Eval:** an admin turns a cluster's sampled asks into an eval dataset (the served agent's answers are the
+  reference) and runs it against the suggested cheaper agent, under a pass-rate floor (0.95 strict; lower is a step-up).
+- **Gate:** the newest linked run reads `passed`, `failed` or `stale` (candidate or its configuration changed, or the
+  run is older than 30 days). Slice 4's switch will require `passed`.
+- **Open:** the shadow period (slice 3b) waits on an owner question about dispatching live asks twice.
+
 Next: the eval gate and shadow period (slice 3), then the approval switch, serving and revert (slice 4).
 
 **2026-11-21 - MCP 2026-07-28 stateless protocol, slice 1 ([ADR-0311](../decisions/0311-mcp-2026-07-28-conformance.md) decision 4, accepted by the owner 2026-11-21; lane E1, branch `builder/e1-mcp-2026-07-28`).**

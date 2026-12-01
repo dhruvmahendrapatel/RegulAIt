@@ -18496,6 +18496,29 @@ export const repetitiveAskClusterSpans = pgTable(
   (t) => [primaryKey({ name: "repetitive_ask_cluster_spans_pk", columns: [t.clusterId, t.spanId] }), index("repetitive_ask_cluster_spans_span_idx").on(t.spanId)],
 );
 
+/**
+ * ADR-0328 slice 3a (migration `repetitive_ask_evals`): the eval runs measured for a cluster (a join table). The gate
+ * reads the newest; the run itself (`eval_runs`) holds the candidate, its configuration hash, the floors and the result.
+ */
+export const repetitiveAskClusterEvals = pgTable(
+  "repetitive_ask_cluster_evals",
+  {
+    clusterId: uuid("cluster_id")
+      .notNull()
+      .references(() => repetitiveAskClusters.id, { onDelete: "cascade" }),
+    evalRunId: uuid("eval_run_id")
+      .notNull()
+      .references(() => evalRuns.id, { onDelete: "cascade" }),
+    requestedBy: uuid("requested_by").references(() => users.id, { onDelete: "set null" }),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "repetitive_ask_cluster_evals_pk", columns: [t.clusterId, t.evalRunId] }),
+    uniqueIndex("repetitive_ask_cluster_evals_run_uq").on(t.evalRunId),
+    index("repetitive_ask_cluster_evals_cluster_at_idx").on(t.clusterId, t.requestedAt),
+  ],
+);
+
 // ---------------------------------------------------------------------------
 // Lane L7 (P14 + P16 lineage; ADR-0216 / ADR-0217 amendments, migration model_artifact_lineage)
 // ---------------------------------------------------------------------------

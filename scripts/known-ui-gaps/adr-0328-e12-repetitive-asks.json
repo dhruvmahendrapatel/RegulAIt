@@ -7,6 +7,8 @@
     "PUT /v1/repetitive-asks/settings": "turns repetitive-ask detection on or off or changes its thresholds (enabling or relaxing one is a settings_relax step-up, audited)",
     "POST /v1/repetitive-asks/scan": "scans recent model spans for clusters of near-duplicate prompts and stores them with a suggested cheaper agent (read-only, no prompt text kept, spaced 10 minutes, audited)",
     "GET /v1/repetitive-asks/clusters": "lists repetitive-ask clusters with their evidence, the suggested cheaper agent and the projected monthly saving, under the ADR-0226 list contract",
-    "POST /v1/repetitive-asks/clusters/:id/dismiss": "dismisses a repetitive-ask cluster (audited)"
+    "POST /v1/repetitive-asks/clusters/:id/dismiss": "dismisses a repetitive-ask cluster (audited)",
+    "GET /v1/repetitive-asks/clusters/:id/eval": "reads a repetitive-ask cluster's eval gate (none, running, failed, stale or passed) and its recent eval runs",
+    "POST /v1/repetitive-asks/clusters/:id/eval": "builds an eval dataset from a cluster's sampled asks and runs it against the suggested cheaper agent with a pass-rate floor (a lower floor is a settings_relax step-up, audited)"
   }
 }

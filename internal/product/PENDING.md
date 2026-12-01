@@ -185,9 +185,11 @@ step-up. Templates gain a `skippable` checkbox on check stages in the pipeline b
   for one agent through `findRepetitiveAsks`. It stores clusters as span ids, fingerprints and counts only, never text.
   Each cluster gets a suggested cheaper entitled agent from `routeModel` and a projected monthly saving. A read-only
   admin route, with a route census entry and a KNOWN_UI_GAPS entry for UI-D.
-- (3) The eval gate: a sample of the cluster becomes an eval dataset, and `runEvalSuite` must pass for the candidate.
-  Then a shadow period.
-- (4) The switch: a step-up request decided by a named administrator in the approvals queue. Serving narrows
+- (3a) The eval gate: built (ADR-0328 as built, slice 3a).
+- (3b) The shadow period. Owner question (posted on the slice 3a PR): may a live ask in a cluster be dispatched a
+  second time to the candidate, doubling that ask's spend and sending it to a model the user did not choose?
+- (4) The switch (refused unless `loadRepetitiveAskEvalGate` reads `passed`): a step-up request decided by a named
+  administrator in the approvals queue. Serving narrows
   `routeModel`'s candidates to the approved agent for asks in the cluster, recorded as a `model_routing` cost event.
   One-action revert.
 
