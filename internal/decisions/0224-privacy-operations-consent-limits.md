@@ -299,3 +299,28 @@ Tests: `zz-adr0224-objection-enforcement.test.ts`. They cover:
 - the candidate extractor, with no cap.
 
 Still open: per-call declared purpose.
+
+## Open question, 2026-12-01: a declared purpose on each call (lane E47)
+
+This is the last E47 follow-up, and it needs an owner decision before it is built. Today purpose limitation works at
+project and use-case granularity: a call is allowed when an active record for its project allows the personal-data
+categories it carries. A call cannot say *why* it processes personal data. A record's `purpose` is free text (up to
+2,000 characters), so there is nothing a call could be checked against.
+
+Options:
+- **A. A fixed purpose vocabulary.** Records and calls use the same closed list (for example `support`, `billing`,
+  `fraud_prevention`, `analytics`, `model_training`), stored as a join table on records. A call sends `purpose` (a
+  header or body field), and the limit passes only when a record for the project lists both the category and the
+  purpose. With the limit on, a call carrying personal data and no purpose is refused (secure by default). This needs a
+  migration, a schema change on every governed call path and an admin UI for the list. The cost is that each
+  organisation has to pick from our list, or edit it.
+- **B. An org-defined vocabulary.** The same as A, but each organisation defines its own purpose list. It is more
+  flexible and adds one more admin table.
+- **C. Purpose by binding, not by declaration.** A call never names a purpose. The purpose comes from what the call is
+  bound to (its use case, workflow template or agent). That needs no client change, but it is coarser: one agent
+  serving two purposes cannot be told apart.
+- **D. Keep project and use-case granularity.** Record that per-call purpose is out of scope, and close the follow-up.
+
+Recommendation: **C now, A later if customers ask for it.** The use-case link already carries the purpose and already
+exists on every governed call (ADR-0080 B6b), so C adds no new client contract. A can be built on top of it once there
+is a real vocabulary to standardise.
