@@ -130,10 +130,10 @@ than the agent grant, and whether to auto-link people by a verified email.
 - **E34 follow-ups (ADR-0353):** (a) built: the import and review screens for OpenAPI tool sources ("API tools", `/admin/openapi-tools`, closes the five KNOWN_UI_GAPS entries); (b) fetching a spec from a URL through the guarded fetch (today the document is sent in the request body); (c) per-user credentials for the target API through the ADR-0238 token exchange (today one static ADR-0204 header); (d) multipart and binary request bodies (skipped at import with a reason); (e) owner questions: whether a drifted operation should keep serving its last-approved definition (built: withheld), and whether `openapi` should stay off by default (built: off, like SSE and stdio).
 - **MCP 2026-07-28 (ADR-0353 part 3): a new lane to move the MCP proxy to SDK v2 (`@modelcontextprotocol/server` and `/client` 2.x) and speak both protocol eras.** Gaps scored F×S 15, 15 and 16: a 2026-07-28-only client cannot use the gateway, a 2026-07-28-only upstream is unreachable, and the new era's `inputRequests` and `subscriptions/listen` must be refused and audited before it is enabled. The four binding conditions are in ADR-0353 part 3. Not fixable on SDK 1.32.2 (protocol 2025-11-25 is its newest). DELETE 405 is #997 (`triage-low`).
 
-- **ADR-0352 slice 3 follow-ups (lane E33).** (a) Admin screen for `streamOutputInspection` (design builder, #453).
-  (b) A windowed path for streamed thinking (today a request that streams thinking keeps the buffer). (c) Cancel the
-  provider call on a window block to stop billing the rest of the answer (needs an abort signal on the adapter
-  contract). (d) In-flight redaction instead of stop, once ADR-0137's span contract exists.
+- **ADR-0352 slice 3 follow-ups (lane E33).** (a) Built: the admin screen for `streamOutputInspection` (Organisation,
+  Data & audit tab, card 2a-i; incremental is a `settings_relax` step-up).
+  (b) A windowed path for streamed thinking (today a request that streams thinking keeps the buffer). (c) Built (N-STREAM,
+  #1343): a window block aborts the provider call. (d) In-flight redaction instead of stop, once ADR-0137's span contract exists.
 
 - **ADR-0352 slice 2 follow-ups (lane E33).** (a) Admin screen for the meaning-based tier's three org settings and the
   `text_embedding` embedder registration (design builder, #453; API complete). (b) Decide whether the OpenAI/Anthropic
