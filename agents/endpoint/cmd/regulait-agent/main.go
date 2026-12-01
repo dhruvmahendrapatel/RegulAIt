@@ -188,7 +188,7 @@ func hook(args []string) int {
 	}
 	fs := flag.NewFlagSet("hook "+args[0], flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	file := fs.String("policy", "", "the signed enforcement policy (regulait.endpoint-enforcement/2)")
+	file := fs.String("policy", "", "the signed enforcement policy (regulait.endpoint-enforcement/3)")
 	if err := fs.Parse(args[1:]); err != nil || *file == "" {
 		fmt.Fprintln(os.Stderr, "RegulAIt: the enforcement hook is registered without a policy file, so it blocks.")
 		return enforce.ExitBlock

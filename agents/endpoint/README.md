@@ -112,7 +112,7 @@ Policies are signed by the control plane's device-policy signer, the same one th
 ADR-0330 §8 also records the recommended configuration per agent: Copilot CLI in `audit` mode with GitHub's MCP
 registry allow-list, and Codex as audit-grade, paired with its `requirements.toml` server allow-list.
 
-**Command rules (ADR-0350).** Schema 2 policies carry a required `commands` section: shell commands (argv globs,
+**Command rules (ADR-0350).** Schema 2 and later policies carry a required `commands` section: shell commands (argv globs,
 parsed as bash), file reads and writes (path globs, with defaults for outside the workspace) and package installs
 (ecosystem and name), each allow, ask or deny, the strictest winning. An ask shows the agent's own permission prompt;
 where the agent has no ask for that action it is a deny. `regulait-agent hook-capabilities` prints, per agent, which
@@ -125,6 +125,12 @@ needs the built-in tools:
 - Claude Code: matcher `Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit|mcp__.*`.
 - Cursor: the same command under `beforeShellExecution` and `beforeReadFile`, each with `"failClosed": true`.
 - Copilot CLI and Codex: the `preToolUse` / `PreToolUse` hook already sees every tool.
+
+**Sensitivity labels (ADR-0363 amendment 15-18).** Schema 3 policies carry a required `labels` section. Before a read
+is allowed, the hook reads the Microsoft Purview label in the file's own metadata (Office, PDF; an encrypted file
+counts as protected) on the device and denies the read (rule `label.sensitivity`) for a label the policy refuses,
+and, by default, for an unmapped label, an encrypted file, a file it cannot read or one over 32 MiB. Unlabelled files
+pass. Writes, and files a shell command reads as arguments, are not label-checked.
 
 **Credential reuse (ADR-0350 §11).** `regulait-agent credential-reuse-key` prints a tenant key; deploy the same
 `"credentialReuseKey"` in every device's config to have each reported key carry a keyed fingerprint, so the control

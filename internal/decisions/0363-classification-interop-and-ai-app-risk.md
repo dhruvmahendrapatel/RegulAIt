@@ -143,7 +143,8 @@ What exists and is reused (repo search, 2026-11-17):
 - **Strict-default impact:** after this merges, any labelled, encrypted or unreadable attachment is refused until an
   admin maps labels. That is the ADR-0180 posture; text-only calls are unaffected and cost nothing.
 - Labels on MCP results are read (amendment of 2026-11-29 below), and on files attached in the managed browser
-  extension (amendment of 2026-12-01 below). Endpoint hooks are not read yet (follow-up, PENDING fragment).
+  extension and on files a coding agent reads through the endpoint hook (amendments of 2026-12-01 below). The endpoint
+  check takes effect once the gateway issues signed endpoint-enforcement policies (ADR-0298; follow-up in PENDING).
 - Without lane E43 (text extraction) a label is read from metadata only. Its content is scanned only where it is text
   today.
 - Four new admin routes are API-only. They are known UI gaps on #453.
@@ -202,6 +203,36 @@ What exists and is reused (repo search, 2026-11-17):
     compliance profile a label maps to has no browser effect (there is no PII or
     guardrail rung in the page).
 
+## Amendment (2026-12-01, E44 follow-up): labels on files a coding agent reads (endpoint hook)
+
+15. **Read on the device, in Go.** The endpoint agent's enforcement hook (ADR-0298, ADR-0330, ADR-0350) reads the
+    label of every file a coding agent reads (a `Read`-style tool, a `beforeReadFile` hook, a shell input redirection
+    the command parser already reports as a read) before the read is allowed, because what the agent reads goes to a
+    model. The agent is Go, so `agents/endpoint/internal/labels` is the Go counterpart of the shared reader and
+    decision: OLE compound file → protected; OOXML `docMetadata/LabelInfo.xml`, then `docProps/custom.xml`
+    `MSIP_Label_*` properties, each part capped at 1 MiB; PDF literal `MSIP_Label_` scan, with an object stream →
+    unreadable; GUIDs normalised to lower case; the same strictest-action decision with trusted tenants and the three
+    fallbacks. It uses the standard library only (`archive/zip`, `encoding/xml` with DOCTYPE and directives refused and
+    a depth cap of 32). Open source first (ADR-0176): no Go MIP reader exists; Microsoft's MIP SDK is C++/.NET under a
+    licence outside ADR-0176; Graph `extractContentLabel` needs a network call, which an air-gapped device cannot make.
+16. **The policy travels signed.** The enforcement policy becomes `regulait.endpoint-enforcement/3` with a required
+    `labels` section of the same shape as the browser's (trusted tenant ids, label rules `allow`/`block`, the three
+    fallbacks; `redact` is refused, since a file a coding agent reads cannot be redacted). A schema 2 policy is
+    refused, so an agent built before this change denies under the existing fail-closed rule until it is updated.
+17. **Strict defaults (ADR-0180) and how it composes.** A refused label, an unmapped label, an encrypted file, a file
+    that cannot be read and a file over 32 MiB deny the read with rule `label.sensitivity`. A missing file, a file this
+    user may not open (the hook runs as the agent's user, so the agent cannot read it either), a directory, a named pipe
+    or device (never opened, so the hook cannot hang) and an unlabelled file carry no label; the file rules decide them. The label
+    only tightens: a read the file rules already deny is never opened, and device exceptions do not relax it (they are
+    the subject's entitlements; the label policy is the org's). In `audit` mode the would-deny is recorded and the read
+    goes, as for every other rule. The decision record carries the rule id and the reason (which fallback or label id
+    decided), never the file's content.
+18. **Honest limits.** Writes are not label-checked (the content comes from the model, not from a labelled file). A
+    file a shell command reads as an argument (`cat file`, `grep x file`) is not a read action the parser reports, so
+    it is checked by the command rules alone, not by its label. The gateway does not issue endpoint-enforcement
+    policies yet and the compiled keyring is empty until SD4 (ADR-0298), so the check runs only under a policy signed
+    with a pinned device-policy key; until the gateway issues them, it is built and tested but not live.
+
 ## Owner questions (built with the secure default; recorded in the PR body)
 
 1. Unmapped labels **block** by default. Would the owner rather default an unmapped label by its Purview rank (for
@@ -219,6 +250,9 @@ What exists and is reused (repo search, 2026-11-17):
   section of `browserPolicySchema` and the `label_blocked` event in `packages/shared/src/browser-governance/`,
   `browserLabelPolicy` in `apps/gateway/src/browser-governance.ts`, migration `browser_events_label_blocked`. Tests:
   `agents/browser/test/upload.test.ts`, cases in `browser-governance.test.ts` and `zz-adr0334-browser-governance.test.ts`.
+- Endpoint reads (amendment 15-18): `agents/endpoint/internal/labels` (reader, decision, `ReadFile`), `withLabel` in
+  `agents/endpoint/internal/enforce/command.go`, the `labels` section and schema `/3` in `enforce.go`. Tests:
+  `internal/labels/*_test.go` (including a named pipe that must not be opened) and `internal/enforce/labels_test.go`.
 - MCP results (amendment 6-10): `apps/gateway/src/mcp-labels.ts`, wired in `mcp-proxy.ts` (`tools/call`) and
   `mcp-protocol.ts` (protocol methods, relayed notifications). Test: `zz-adr0363-mcp-result-labels.test.ts`.
 - Slice 2: `packages/shared/src/custom-classifiers.ts` (+ test), `CLASSIFIER_VERSION_MACHINE` in
