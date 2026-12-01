@@ -67,6 +67,7 @@
       "dist/assets/palette-????????.js",
       "dist/assets/preload-helper-????????.js",
       "dist/assets/react-????????.js",
+      "dist/assets/useInfiniteQuery-????????.js",
       "dist/assets/views.module-????????.js"
     ],
     "gzip": true,
@@ -487,6 +488,12 @@
     "limit": "93.8 kB"
   },
   {
+    "name": "chunk: admin-openapi-tools",
+    "path": "dist/assets/admin-openapi-tools-????????.js",
+    "gzip": true,
+    "limit": "7.6 kB"
+  },
+  {
     "name": "chunk: admin-overview",
     "path": "dist/assets/admin-overview-????????.js",
     "gzip": true,
@@ -749,6 +756,12 @@
     "path": "dist/assets/useCaseLifecycle-????????.js",
     "gzip": true,
     "limit": "4.0 kB"
+  },
+  {
+    "name": "chunk: useInfiniteQuery",
+    "path": "dist/assets/useInfiniteQuery-????????.js",
+    "gzip": true,
+    "limit": "2.5 kB"
   },
   {
     "name": "chunk: useMutation",
