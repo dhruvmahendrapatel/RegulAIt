@@ -42,8 +42,9 @@ of the old predicate as its oracle. What remains of P8: data scope (slice 3) sti
 Resource rate limits are still matched by the `resource.ts` predicate, and they move into the same Cedar request if a
 third rule type joins.
 
-**E47 follow-ups — ADR-0224 records of processing (2026-11-21).** All governed paths are now limited. Still open:
-per-call declared purpose, per-subject objection enforcement at call time, and an erasure step-up kind. Owner
+**E47 follow-ups — ADR-0224 records of processing (2026-11-21; erasure step-up 2026-12-01).** All governed paths are
+now limited, and completing an erasure needs its own `data_erasure` step-up. Still open: per-call declared purpose and
+per-subject objection enforcement at call time. Owner
 question unchanged: should `privacy_ops_enabled` stay default-off (owner rule 2026-10-30) or move to on under ADR-0180?
 
 - **P2 context graph follow-ups after slice 2 (ADR-0365, lane E46):** the scheduled sync and the work-item-to-run edges are built. Still open:
@@ -237,9 +238,8 @@ The gateway has matched model, connector and A2A approval rules on Cedar since s
 with P8a: refuse when no evaluator is given, and keep a transcription as the differential oracle. Resource rate
 limits are still hand-written, and they move into the same request if a third rule type joins.
 
-**E47 follow-ups — ADR-0224 records of processing (2026-11-20).** A2A calls and training-corpus ingest
-(`regulait-llm.ts`) are not yet limited by records of processing; per-call declared purpose, per-subject objection
-enforcement and an erasure step-up kind remain open. Owner question: should `privacy_ops_enabled` stay default-off
+**E47 follow-ups — ADR-0224 records of processing (2026-11-20).** Superseded by the 2026-11-21 entry above: A2A calls
+and training-corpus ingest are limited, and the erasure step-up kind is built. Owner question: should `privacy_ops_enabled` stay default-off
 (owner rule 2026-10-30) or move to on under ADR-0180?
 
 - **P2 context graph follow-ups (ADR-0365, lane E46):** a scheduled sync (incremental hourly, full daily); a git source (repositories and pull requests, with per-repository scope rows); identity and connector sources; edges from work items to RegulAIt runs (`pm_links`); a live title read-through via the PM adapters; the admin bindings screen and the member graph view (#453); provenance and retention by the compliance cascade.

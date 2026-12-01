@@ -65,6 +65,10 @@ export const STEP_UP_ACTION_KINDS = [
   // server from endpoints. A grant of any other kind never authorises a removal, and an endpoint_remediation grant
   // authorises nothing else
   "endpoint_remediation",
+  // ADR-0224 (pending migration data_erasure_step_up): completing a data-subject erasure, which rewrites stored
+  // conversations and shared context. Not a settings relaxation: its own kind, so the dialog says what it is and a
+  // grant of any other kind never authorises an erasure
+  "data_erasure",
 ] as const;
 export type StepUpActionKind = (typeof STEP_UP_ACTION_KINDS)[number];
 
@@ -395,9 +399,9 @@ export const BATCH4_SETTING_COPY: Readonly<Record<Batch4SettingKey, { label: str
   stepUpActions: {
     label: "Actions that need a step-up",
     strict:
-      "All ten: deciding an approval, relaxing a setting, overriding an evidence hold, break-glass, managing passkeys, " +
-      "changing an owner, managing agent identities, revealing a person's name, managing signing keys and removing an " +
-      "MCP server from endpoints.",
+      "All eleven: deciding an approval, relaxing a setting, overriding an evidence hold, break-glass, managing passkeys, " +
+      "changing an owner, managing agent identities, revealing a person's name, managing signing keys, removing an " +
+      "MCP server from endpoints and erasing a person's data.",
     relaxed: "Each action removed from the list can be done with the session alone.",
   },
   toolApprovalSensitiveQuorum: {
