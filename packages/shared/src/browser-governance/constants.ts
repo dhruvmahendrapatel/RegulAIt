@@ -22,7 +22,7 @@ export const BROWSER_ENROLMENT_TOKEN_RE = /^rgbe_[0-9a-f]{64}$/;
 export const BROWSER_ENROLMENT_TOKEN_MAX_DAYS = 30;
 export const BROWSER_ENROLMENT_TOKEN_MAX_DEVICES = 100_000;
 
-export const BROWSER_POLICY_SCHEMA = "regulait.browser-policy/1";
+export const BROWSER_POLICY_SCHEMA = "regulait.browser-policy/2";
 /**
  * The signed-policy envelope's key id shape: the endpoint agent's (agents/endpoint/internal/enforce `keyIDShape`), so
  * one gateway signer and one envelope serve both on-device enforcement points.
@@ -144,6 +144,24 @@ export const BROWSER_DLP_RULE_IDS = [
 ] as const;
 export type BrowserDlpRuleId = (typeof BROWSER_DLP_RULE_IDS)[number];
 
+// ---------------------------------------------------------------------------
+// ADR-0363 (E44): customer sensitivity labels on files a person attaches on a governed site
+// ---------------------------------------------------------------------------
+
+/**
+ * what a labelled file attached in the browser gets. The gateway's `redact` cannot apply to a file the page uploads
+ * itself, so the gateway sends it as `block` (the stricter of the two).
+ */
+export const BROWSER_LABEL_ACTIONS = ["allow", "block"] as const;
+export type BrowserLabelAction = (typeof BROWSER_LABEL_ACTIONS)[number];
+/** the label providers the extension reads (ADR-0363 `LABEL_PROVIDERS`) */
+export const BROWSER_LABEL_PROVIDERS = ["microsoft_purview"] as const;
+/** bounds on the policy's label section (a tenant's label catalogue is tens of labels, rarely hundreds) */
+export const BROWSER_LABEL_RULES_MAX = 500;
+export const BROWSER_LABEL_TENANTS_MAX = 50;
+/** a file larger than this is not read in the page: it is `unreadable`, decided by the policy's unreadable action */
+export const BROWSER_LABEL_FILE_MAX_BYTES = 32 * 1024 * 1024;
+
 export const BROWSER_OS = ["mac", "win", "linux", "cros", "other"] as const;
 export const BROWSER_VERSION_RE = /^[0-9]{1,5}(?:\.[0-9]{1,5}){0,3}$/;
 
@@ -193,7 +211,7 @@ export function siteVerdict(policy: BrowserPolicyView | null, siteId: BrowserSit
 // Events (policy breaches) and prompt capture
 // ---------------------------------------------------------------------------
 
-export const BROWSER_EVENT_KINDS = ["site_blocked", "account_blocked", "dlp_blocked"] as const;
+export const BROWSER_EVENT_KINDS = ["site_blocked", "account_blocked", "dlp_blocked", "label_blocked"] as const;
 export type BrowserEventKind = (typeof BROWSER_EVENT_KINDS)[number];
 /** `would_block` is an audit-mode policy's record of a block it did not apply */
 export const BROWSER_EVENT_OUTCOMES = ["blocked", "would_block"] as const;
@@ -204,6 +222,8 @@ export const BROWSER_EVENT_CODES = [
   "account_not_allowed",
   "account_signed_out",
   "dlp_match",
+  /** ADR-0363 (E44): a file whose sensitivity label (or unreadable or encrypted content) the label policy refuses */
+  "sensitivity_label",
 ] as const;
 export type BrowserEventCode = (typeof BROWSER_EVENT_CODES)[number];
 

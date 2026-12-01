@@ -11,6 +11,7 @@ const reply = (over: Partial<VerdictReply> = {}): VerdictReply => ({
   verdict: { effect: "allow" },
   dlpRuleIds: [...BROWSER_DLP_RULE_IDS],
   promptCapture: false,
+  labels: null,
   ...over,
 });
 

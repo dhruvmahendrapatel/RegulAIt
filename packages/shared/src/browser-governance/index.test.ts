@@ -38,6 +38,7 @@ const policy = (over: Partial<BrowserPolicy> = {}): BrowserPolicy => ({
   ],
   dlp: { ruleIds: [...BROWSER_DLP_RULE_IDS] },
   promptCapture: { enabled: false },
+  labels: { trustedTenantIds: [], rules: [], unmappedAction: "block", protectedAction: "block", unreadableAction: "block" },
   ...over,
 });
 
@@ -85,6 +86,11 @@ describe("ADR-0334 browser governance contract", () => {
     expect(browserPolicySchema.safeParse(policy({ sites: [policy().sites[2]!, policy().sites[2]!] })).success).toBe(false);
     expect(browserPolicySchema.safeParse(policy({ notAfter: now + 2 * 86400 })).success).toBe(false);
     expect(browserPolicySchema.safeParse({ ...policy(), dlp: { ruleIds: ["dlp.secret.nope"] } }).success).toBe(false);
+    // ADR-0363 (E44): the label section is required, bounded and carries ids and allow/block only
+    const { labels: _drop, ...noLabels } = policy();
+    expect(browserPolicySchema.safeParse(noLabels).success).toBe(false);
+    expect(browserPolicySchema.safeParse(policy({ labels: { ...policy().labels, unmappedAction: "redact" } as never })).success).toBe(false);
+    expect(browserPolicySchema.safeParse(policy({ labels: { ...policy().labels, rules: [{ provider: "microsoft_purview", labelId: "not-a-guid", action: "allow" }] } })).success).toBe(false);
   });
 
   it("a registration key carries public members only, and managed config needs https and a well-formed token", () => {

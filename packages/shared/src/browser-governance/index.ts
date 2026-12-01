@@ -21,6 +21,10 @@
  */
 import { z } from "zod";
 import {
+  BROWSER_LABEL_ACTIONS,
+  BROWSER_LABEL_PROVIDERS,
+  BROWSER_LABEL_RULES_MAX,
+  BROWSER_LABEL_TENANTS_MAX,
   BROWSER_DENY_REASONS,
   BROWSER_DLP_RULE_IDS,
   BROWSER_EVENT_CODES,
@@ -53,7 +57,7 @@ const B64STD_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 /**
  * The signed policy as delivered: the endpoint agent's envelope (ADR-0298, agents/endpoint/internal/enforce
  * `Envelope`), unchanged: the policy JSON bytes in standard base64, and an Ed25519 signature over exactly those bytes
- * under `keyId`. The browser policy is one more payload schema in it (`schema: regulait.browser-policy/1`).
+ * under `keyId`. The browser policy is one more payload schema in it (`schema: regulait.browser-policy/2`; /2 adds the ADR-0363 `labels` section).
  */
 export const devicePolicyEnvelopeSchema = z
   .object({
@@ -136,6 +140,27 @@ export const browserPolicySiteSchema = z
   .refine((s) => (s.decision === "deny") === (s.denyReason !== null), { message: "a deny carries its reason, an allow none" });
 export type BrowserPolicySite = z.infer<typeof browserPolicySiteSchema>;
 
+const guid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+const labelAction = z.enum(BROWSER_LABEL_ACTIONS);
+
+/**
+ * ADR-0363 (E44): the label policy the extension applies to an attached file, the gateway's `LabelPolicy` in browser
+ * form: only labels the gateway would map, with `redact` sent as `block`. An unmapped label, an encrypted file and a
+ * file that cannot be read take the three fallbacks (each `block` unless an admin relaxed it with a step-up).
+ */
+export const browserLabelPolicySchema = z
+  .object({
+    trustedTenantIds: z.array(guid).max(BROWSER_LABEL_TENANTS_MAX),
+    rules: z
+      .array(z.object({ provider: z.enum(BROWSER_LABEL_PROVIDERS), labelId: guid, action: labelAction }).strict())
+      .max(BROWSER_LABEL_RULES_MAX),
+    unmappedAction: labelAction,
+    protectedAction: labelAction,
+    unreadableAction: labelAction,
+  })
+  .strict();
+export type BrowserLabelPolicy = z.infer<typeof browserLabelPolicySchema>;
+
 export const browserPolicySchema = z
   .object({
     schema: z.literal(BROWSER_POLICY_SCHEMA),
@@ -150,6 +175,8 @@ export const browserPolicySchema = z
     sites: z.array(browserPolicySiteSchema).max(BROWSER_SITE_CATALOGUE_IDS.length),
     dlp: z.object({ ruleIds: z.array(z.enum(BROWSER_DLP_RULE_IDS)).max(BROWSER_DLP_RULE_IDS.length) }).strict(),
     promptCapture: z.object({ enabled: z.boolean() }).strict(),
+    /** ADR-0363 (E44): the org's sensitivity-label policy for files attached on governed sites; strict by default */
+    labels: browserLabelPolicySchema,
   })
   .strict()
   .refine((p) => p.notAfter > p.issuedAt && p.notAfter - p.issuedAt <= 24 * 3600, { message: "a policy lives at most a day" })
@@ -176,6 +203,10 @@ export const browserEventSchema = z
   .strict()
   .refine((e) => (e.kind === "dlp_blocked") === (e.code === "dlp_match") && (e.kind === "dlp_blocked") === (e.ruleIds.length > 0), {
     message: "a dlp event names its rules and code; no other event does",
+  })
+  // ADR-0363 (E44): a refused attachment carries its one code, and only it does
+  .refine((e) => (e.kind === "label_blocked") === (e.code === "sensitivity_label"), {
+    message: "a label event carries the sensitivity_label code; no other event does",
   });
 export type BrowserEvent = z.infer<typeof browserEventSchema>;
 
