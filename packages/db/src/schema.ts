@@ -1346,6 +1346,11 @@ export const mcpTools = pgTable(
     description: text("description"),
     /** ADR-0143: null until a manifest sync; redacted calls fail closed without it. */
     inputSchema: jsonb("input_schema").$type<Record<string, unknown>>(),
+    /** ADR-0311 (pending migration `mcp_tool_definition`): the whole tool definition as the server served it at the
+     * latest manifest sync that stored it (outputSchema, title, annotations, _meta). ADR-0200 normalisation exception:
+     * a verbatim external payload, read back only to serve a stdio server's stored manifest; `kind`, `description` and
+     * `input_schema` beside it stay the columns the kernel and the PII path read. NULL until the next sync. */
+    definition: jsonb("definition").$type<Record<string, unknown>>(),
     /** O10 (migration 0045): optional PER-TOOL price override. Resolution is
      * tool-first, server-flat-price fallback (ADR-0019 recorded the flat
      * price as "an additive column when a customer needs it" — this is it).

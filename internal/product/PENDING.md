@@ -282,9 +282,6 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
   `/mcp/:serverId`, adds `server/discover`, `resultType`, `ttlMs`/`cacheScope` and the renumbered errors, speaks
   2026-07-28 to upstreams with a fallback to 2025-11-25, and decides the governance of MCP Apps `ui://` resources. It
   needs an owner or master decision on scope and timing; nothing in the spec is removed before 2027-07-28.
-- **`outputSchema` on stdio stored manifests (ADR-0311).** A stdio server with a stored manifest has its `tools/list`
-  rebuilt with only `readOnlyHint`, so `outputSchema` and the other annotations are lost. Keep the whole tool
-  definition from the manifest.
 
 - **E45 Robots (ADR-0364), open owner questions with the secure default built:** (1) should free-form browser control also require a project with a budget? Default yes. (2) Maximum robot run wall-clock: default 5 minutes, admins may lower it without step-up; raising it is a stepped-up relaxation. Slices S2 to S4 follow when rule 15 lifts. S5 (the desktop engine and the workflow "Robot step") comes later. Review follow-ups recorded in the ADR for S2 and S3: the composite secret foreign keys, the evidence digests in the audit chain, and the trace canary test.
 
