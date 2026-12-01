@@ -8,6 +8,10 @@
  *   POST /v1/openapi-tool-sources/:sourceId/reimport                      re-import: the per-operation transitions
  *   POST /v1/openapi-tool-sources/:sourceId/operations/:operationId/:event   approve | reject | revoke
  *
+ * The document is sent in the body (`spec` or `endpoints`) or named by URL (`specUrl`, follow-up (b)): the URL is
+ * fetched once through the egress guard, only while the org setting `openapiSpecUrlFetchEnabled` is on
+ * (openapi-spec-fetch.ts).
+ *
  * Every state change goes through `nextOperationState` (the declared table in @regulait/shared) and writes one audit
  * row in the transaction that makes it. Approve is a compare-and-set on the digest the admin reviewed, needs a
  * `settings_relax` step-up bound to it (it widens what can be called), and approves the ADR-0246 pin of that tool at
@@ -52,6 +56,7 @@ import { resolveRegistrationOwner } from "./ownership.js";
 import { isUniqueViolation } from "./pg-errors.js";
 import { requireStepUp } from "./step-up.js";
 import { generateOpenApiOperations, OpenApiImportError, type GeneratedSource } from "./openapi-tools.js";
+import { fetchOpenApiSpec } from "./openapi-spec-fetch.js";
 import { whereFrom } from "./state-transition.js";
 
 const NIL_USER = "00000000-0000-0000-0000-000000000000";
@@ -226,8 +231,7 @@ export function registerOpenApiToolRoutes(app: FastifyInstance, db: Db): void {
       label: `${label} base URL`,
     });
     if (egress) return reply.status(400).send(egress);
-    const generated = await generateOr422(reply, body, body.name);
-    if (!generated) return reply;
+    // the private-range relaxation is stepped up BEFORE anything is fetched under it (a specUrl on the LAN)
     let rangesStepUp: string | null = null;
     if (body.allowPrivateRanges === true) {
       const su = await requireStepUp(db, req, reply, {
@@ -237,6 +241,16 @@ export function registerOpenApiToolRoutes(app: FastifyInstance, db: Db): void {
       if (!su.ok) return reply;
       rangesStepUp = su.method;
     }
+    let fetched: { specUrl: string; bytes: number } | null = null;
+    let input: { spec?: string | undefined; endpoints?: typeof body.endpoints } = body;
+    if (body.specUrl !== undefined) {
+      const f = await fetchOpenApiSpec(db, { url: body.specUrl, allowPrivateRanges: body.allowPrivateRanges, actor, phase: "registration", label });
+      if (!f.ok) return reply.status(f.status).send(f.body);
+      fetched = f.fetched;
+      input = { spec: f.spec };
+    }
+    const generated = await generateOr422(reply, input, body.name);
+    if (!generated) return reply;
     const out = await db.transaction(async (rawTx) => {
       const tx = rawTx as unknown as Tx;
       const [server] = await tx
@@ -290,6 +304,7 @@ export function registerOpenApiToolRoutes(app: FastifyInstance, db: Db): void {
           specDigest: generated.specDigest,
           staged: ops.length,
           skipped: generated.skipped,
+          ...(fetched ? { specUrl: fetched.specUrl, fetchedBytes: fetched.bytes } : {}),
           allowPrivateRanges: body.allowPrivateRanges ?? null,
           ...(rangesStepUp ? { relaxed: { allowPrivateRanges: true }, stepUp: rangesStepUp } : {}),
         },
@@ -297,7 +312,9 @@ export function registerOpenApiToolRoutes(app: FastifyInstance, db: Db): void {
         ruleId: OPENAPI_RULE_IDS.imported,
         ruleChain: [],
         reason:
-          `${label} registered as an OpenAPI tool source for ${body.baseUrl}: ${ops.length} operation(s) staged for ` +
+          `${label} registered as an OpenAPI tool source for ${body.baseUrl}` +
+          (fetched ? ` (document fetched from ${fetched.specUrl}, ${fetched.bytes} bytes)` : "") +
+          `: ${ops.length} operation(s) staged for ` +
           `approval, ${generated.skipped.length} skipped. Nothing is served until an admin approves an operation.`,
       });
       for (const op of ops) {
@@ -365,14 +382,29 @@ export function registerOpenApiToolRoutes(app: FastifyInstance, db: Db): void {
     const parsed = reimportOpenApiToolSourceSchema.safeParse(req.body);
     if (!parsed.success) return invalid(reply, parsed.error);
     const [source] = await db
-      .select({ id: openapiToolSources.id, serverId: openapiToolSources.mcpServerId, name: mcpServers.name })
+      .select({ id: openapiToolSources.id, serverId: openapiToolSources.mcpServerId, name: mcpServers.name, allowPrivateRanges: mcpServers.allowPrivateRanges })
       .from(openapiToolSources)
       .innerJoin(mcpServers, eq(mcpServers.id, openapiToolSources.mcpServerId))
       .where(eq(openapiToolSources.id, sourceId));
     if (!source) return reply.status(404).send({ error: "unknown_openapi_tool_source" });
-    const generated = await generateOr422(reply, parsed.data, source.name);
-    if (!generated) return reply;
     const actor = req.authCtx.userId ?? null;
+    let fetched: { specUrl: string; bytes: number } | null = null;
+    let input: { spec?: string | undefined; endpoints?: typeof parsed.data.endpoints } = parsed.data;
+    if (parsed.data.specUrl !== undefined) {
+      const f = await fetchOpenApiSpec(db, {
+        url: parsed.data.specUrl,
+        allowPrivateRanges: source.allowPrivateRanges,
+        actor,
+        serverId: source.serverId,
+        phase: "update",
+        label: `MCP server '${source.name}'`,
+      });
+      if (!f.ok) return reply.status(f.status).send(f.body);
+      fetched = f.fetched;
+      input = { spec: f.spec };
+    }
+    const generated = await generateOr422(reply, input, source.name);
+    if (!generated) return reply;
     const out = await db.transaction(async (rawTx) => {
       const tx = rawTx as unknown as Tx;
       // one re-import or decision at a time per source
@@ -417,7 +449,16 @@ export function registerOpenApiToolRoutes(app: FastifyInstance, db: Db): void {
         serverId: source.serverId,
         objectType: "mcp_server",
         objectId: source.serverId,
-        detail: { receiptClass: "configuration", phase: "openapi-reimport", sourceId, specDigest: generated.specDigest, transitions: transitions.length, unchanged: plan.unchanged.length, skipped: generated.skipped },
+        detail: {
+          receiptClass: "configuration",
+          phase: "openapi-reimport",
+          sourceId,
+          specDigest: generated.specDigest,
+          transitions: transitions.length,
+          unchanged: plan.unchanged.length,
+          skipped: generated.skipped,
+          ...(fetched ? { specUrl: fetched.specUrl, fetchedBytes: fetched.bytes } : {}),
+        },
         effect: "allow",
         ruleId: OPENAPI_RULE_IDS.reimported,
         ruleChain: [],

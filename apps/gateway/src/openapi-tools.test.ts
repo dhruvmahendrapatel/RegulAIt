@@ -65,6 +65,7 @@ let userId: string;
 let adminKey: { authorization: string };
 let api: http.Server;
 let apiBase: string;
+let specBase: string;
 const restores: Array<() => Promise<void>> = [];
 const received: Array<{ method: string; url: string; headers: http.IncomingHttpHeaders; body: string }> = [];
 
@@ -160,6 +161,24 @@ beforeAll(async () => {
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       received.push({ method: req.method ?? "", url: req.url ?? "", headers: req.headers, body });
+      // follow-up (b): documents the gateway fetches by URL
+      if (req.url?.startsWith("/specs/")) {
+        const which = req.url.slice("/specs/".length).split("?")[0];
+        if (which === "orders.json") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(spec());
+        } else if (which === "redirect") {
+          res.writeHead(302, { location: "/specs/orders.json" });
+          res.end();
+        } else if (which === "big") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end("x".repeat(2 * 1024 * 1024 + 1));
+        } else {
+          res.writeHead(404, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "not found", secret: "upstream-text-never-repeated" }));
+        }
+        return;
+      }
       if (req.url?.startsWith("/v2/orders/missing")) {
         res.writeHead(404, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "not found" }));
@@ -171,6 +190,7 @@ beforeAll(async () => {
   });
   await new Promise<void>((r) => api.listen(0, "127.0.0.1", () => r()));
   apiBase = `http://127.0.0.1:${(api.address() as { port: number }).port}/v2`;
+  specBase = `http://127.0.0.1:${(api.address() as { port: number }).port}/specs`;
 }, 120_000);
 
 afterAll(async () => {
@@ -385,6 +405,96 @@ describe("ADR-0353 part 1: governed MCP tools from OpenAPI", () => {
       const r = await importSource(`oa-${RUN}-blocked`);
       expect(r.statusCode, r.body).toBe(400);
       expect(r.json().error).toBe("egress_blocked");
+    } finally {
+      await db.update(orgSettings).set({ mcpPrivateRangesDefault: true }).where(eq(orgSettings.id, ORG_SETTINGS_ID));
+    }
+  });
+});
+
+describe("ADR-0353 follow-up (b): the document named by URL, fetched through the egress guard", () => {
+  let sourceId: string;
+  const setFetch = (on: boolean) => db.update(orgSettings).set({ openapiSpecUrlFetchEnabled: on }).where(eq(orgSettings.id, ORG_SETTINGS_ID));
+  const fetchesOf = (which: string) => received.filter((r) => r.url.startsWith(`/specs/${which}`)).length;
+  const urlImport = (name: string, specUrl: string) =>
+    app.inject({ method: "POST", url: "/v1/openapi-tool-sources", headers: boot, payload: { name, baseUrl: apiBase, specUrl } });
+  const stored = async (name: string) => (await db.select({ id: mcpServers.id }).from(mcpServers).where(eq(mcpServers.name, name)))[0];
+
+  beforeAll(async () => {
+    const [o] = await db.select({ on: orgSettings.openapiSpecUrlFetchEnabled }).from(orgSettings).where(eq(orgSettings.id, ORG_SETTINGS_ID));
+    restores.push(async () => void (await setFetch(o?.on ?? false)));
+    await setTransports(["streamable_http", "openapi"]);
+  });
+
+  it("is off by default: refused and audited before anything is fetched, and nothing is stored", async () => {
+    await setFetch(false);
+    const before = fetchesOf("orders.json");
+    const r = await urlImport(`oa-${RUN}-url-off`, `${specBase}/orders.json`);
+    expect(r.statusCode, r.body).toBe(409);
+    expect(r.json().error).toBe("openapi_spec_url_disabled");
+    expect(fetchesOf("orders.json")).toBe(before);
+    expect(await stored(`oa-${RUN}-url-off`)).toBeUndefined();
+    expect((await lastAudit("openapi-spec-url-disabled"))?.effect).toBe("deny");
+  });
+
+  it("takes exactly one input, and a URL with no credentials in it", async () => {
+    await setFetch(true);
+    const both = await app.inject({ method: "POST", url: "/v1/openapi-tool-sources", headers: boot, payload: { name: `oa-${RUN}-url-both`, baseUrl: apiBase, spec: spec(), specUrl: `${specBase}/orders.json` } });
+    expect(both.statusCode, both.body).toBe(400);
+    const creds = await urlImport(`oa-${RUN}-url-creds`, `http://user:pw@127.0.0.1:1/specs/orders.json`);
+    expect(creds.statusCode, creds.body).toBe(400);
+  });
+
+  it("when on, fetches the document once and imports it through the same generator; the audit keeps no query", async () => {
+    await setFetch(true);
+    const before = fetchesOf("orders.json");
+    const r = await urlImport(`oa-${RUN}-url`, `${specBase}/orders.json?token=oa-query-secret-${RUN}`);
+    expect(r.statusCode, r.body).toBe(201);
+    sourceId = r.json().id;
+    expect((r.json().operations as OpView[]).map((o) => o.toolName).sort()).toEqual(["createOrder", "getOrder"]);
+    expect(fetchesOf("orders.json")).toBe(before + 1);
+    const row = await lastAudit("openapi-tool-source-imported");
+    expect(row?.serverId).toBe(r.json().serverId);
+    expect(row?.detail).toMatchObject({ specUrl: `${specBase}/orders.json` });
+    expect(JSON.stringify(row)).not.toContain("oa-query-secret");
+  });
+
+  it("refuses a redirect, a document over 2 MiB and an HTTP error, audited, repeating nothing of the upstream", async () => {
+    await setFetch(true);
+    const cases = [
+      ["redirect", /redirect/],
+      ["big", /larger than/],
+      ["missing", /HTTP 404/],
+    ] as const;
+    for (const [which, cause] of cases) {
+      const name = `oa-${RUN}-url-${which}`;
+      const r = await urlImport(name, `${specBase}/${which}`);
+      expect(r.statusCode, r.body).toBe(502);
+      expect(r.json().error).toBe("openapi_spec_fetch_failed");
+      expect(r.json().detail).toMatch(cause);
+      expect(r.body).not.toContain("upstream-text-never-repeated");
+      expect(await stored(name)).toBeUndefined();
+      const row = await lastAudit("openapi-spec-fetch-failed");
+      expect(row?.effect).toBe("deny");
+      expect(row?.reason).toMatch(cause);
+    }
+    // the redirect target was never requested by the gateway on its own
+    expect(received.filter((x) => x.url.startsWith("/specs/redirect")).length).toBe(1);
+  });
+
+  it("re-imports from a URL under the server's own private-range posture", async () => {
+    await setFetch(true);
+    const again = await app.inject({ method: "POST", url: `/v1/openapi-tool-sources/${sourceId}/reimport`, headers: boot, payload: { specUrl: `${specBase}/orders.json` } });
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.json().transitions).toEqual([]);
+    expect((await lastAudit("openapi-tool-source-reimported"))?.detail).toMatchObject({ specUrl: `${specBase}/orders.json` });
+    // the server inherits the org's private-range default; with it strict, the loopback document is refused
+    await db.update(orgSettings).set({ mcpPrivateRangesDefault: false }).where(eq(orgSettings.id, ORG_SETTINGS_ID));
+    try {
+      const before = fetchesOf("orders.json");
+      const blocked = await app.inject({ method: "POST", url: `/v1/openapi-tool-sources/${sourceId}/reimport`, headers: boot, payload: { specUrl: `${specBase}/orders.json` } });
+      expect(blocked.statusCode, blocked.body).toBe(400);
+      expect(blocked.json().error).toBe("egress_blocked");
+      expect(fetchesOf("orders.json")).toBe(before);
     } finally {
       await db.update(orgSettings).set({ mcpPrivateRangesDefault: true }).where(eq(orgSettings.id, ORG_SETTINGS_ID));
     }
