@@ -475,6 +475,12 @@
     "limit": "29.0 kB"
   },
   {
+    "name": "chunk: admin-endpoint",
+    "path": "dist/assets/admin-endpoint-????????.js",
+    "gzip": true,
+    "limit": "5.8 kB"
+  },
+  {
     "name": "chunk: admin-identity-access",
     "path": "dist/assets/admin-identity-access-????????.js",
     "gzip": true,
