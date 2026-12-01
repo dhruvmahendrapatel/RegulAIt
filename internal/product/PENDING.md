@@ -151,11 +151,9 @@ once its state-machine helper merges.
 a work-item field on the intake form, the 409 shown with a link to the open instance, and the policy on the
 Organisation page's workflow gates tab (`orgPageRelaxed.ts` lists it once the page edits it).
 
-**E30-4 (lane E30 slice 4, decision in PR #925; UI for #453): workflow schedules have no screen yet.** The API is built
-(`/v1/workflows/schedules`: create, list, read with recent fire times, edit, pause, resume, backfill, run-due), and the
-`workflow-schedules` scheduler job starts due schedules as their creators. For the design builder: a schedules list on
-the workflow templates area, a create/edit form (cron, time zone, overlap, catch-up, jitter; a relaxed overlap policy
-asks for the step-up), pause and resume with a note, and the fire-time history with each outcome.
+**E30-4 (lane E30 slice 4): the schedules screen is built** at `/admin/workflow-schedules` (linked from Workflow templates):
+the list, a create/edit form (cron, time zone, overlap with its step-up, catch-up, jitter), pause and resume with a note,
+and the fire-time history with each outcome and a backfill for the run-as admin.
 
 **E30-6 (lane E30 incident console, ADR-0349 addition): the console screen is built** at `/admin/workflow-incidents`
 (linked from Workflow templates): the incidents list with the three actions, each asking for a note, and skip asking for

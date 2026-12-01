@@ -446,6 +446,12 @@
     "limit": "4.5 kB"
   },
   {
+    "name": "chunk: WorkflowSchedulesPage",
+    "path": "dist/assets/WorkflowSchedulesPage-????????.js",
+    "gzip": true,
+    "limit": "7.5 kB"
+  },
+  {
     "name": "chunk: account",
     "path": "dist/assets/account-????????.js",
     "gzip": true,
