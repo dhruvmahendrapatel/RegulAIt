@@ -173,15 +173,31 @@ describe("endpoint catalogue seed covers every managed vendor (ADR-0310 slice 2,
   });
 
   it("fails when a vendor's rows are removed (NEGATIVE)", () => {
-    const withoutCodexAndCopilot = seededPaths.filter((v) => !v.endsWith(".codex/config.toml") && !v.includes("Code/User/"));
+    const withoutCodexAndCopilot = seededPaths.filter((v) => !v.endsWith(".codex/config.toml") && !v.includes("/User/"));
     const cov = new Map(managedVendorCoverage(withoutCodexAndCopilot).map((c) => [c.vendor, c.status]));
     expect(cov.get("openai-codex")).toBe("not_collected");
     expect(cov.get("github-copilot")).toBe("not_collected");
   });
 
-  it("covers the VS Code user files on every OS prefix", () => {
-    for (const prefix of ["Library/Application Support/Code/User", "AppData/Roaming/Code/User", ".config/Code/User"]) {
+  it("covers the VS Code, Insiders and VSCodium user files on every OS prefix", () => {
+    for (const prefix of [
+      "Library/Application Support/Code/User",
+      "AppData/Roaming/Code/User",
+      ".config/Code/User",
+      "Library/Application Support/Code - Insiders/User",
+      "AppData/Roaming/Code - Insiders/User",
+      ".config/Code - Insiders/User",
+      "Library/Application Support/VSCodium/User",
+      "AppData/Roaming/VSCodium/User",
+      ".config/VSCodium/User",
+    ]) {
       for (const f of ["mcp.json", "settings.json"]) expect(seededPaths).toContain(`${prefix}/${f}`);
     }
+  });
+
+  it("matches an Insiders or VSCodium config path to the copilot vendor, and not a lookalike folder", () => {
+    expect(managedVendorOfConfigPath("Library/Application Support/Code - Insiders/User/mcp.json")).toBe("github-copilot");
+    expect(managedVendorOfConfigPath(".config/VSCodium/User/settings.json")).toBe("github-copilot");
+    expect(managedVendorOfConfigPath(".config/NotVSCodium/User/settings.json")).toBeNull();
   });
 });

@@ -446,7 +446,7 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
   endpoint seed (`OWN_ROWS` in `endpoint-signatures.ts`) now has `assistant_config` `config_path` rows for VS Code user
   `mcp.json` and `settings.json` on each OS prefix, `.codex/config.toml` and Claude Code's `.claude/settings.json`.
   `.mcp.json` and `.vscode/mcp.json` are repo-scoped (`MANAGED_VENDOR_REPO_SCOPED_PATHS`): no endpoint row, and those
-  vendors report `partial`. Left: VS Code Insiders (`Code - Insiders`) and VSCodium user folders; `managed-settings.test.ts` fails when any managed vendor's path lacks a row.
+  vendors report `partial`. VS Code Insiders (`Code - Insiders`) and VSCodium user folders are covered on every OS prefix (lane N-CATALOG 2). Left: other VS Code forks (Cursor and Windsurf keep their own MCP files); `managed-settings.test.ts` fails when any managed vendor's path lacks a row.
   The osquery pack and manifest were regenerated. Paths follow the VS Code MCP and Codex MCP documentation.
 
 - **SoD for remote (A2A) agents, follow-ups** (lane N-SOD, ADR-0219 amendment of 2026-11-29). The `a2a_agent`

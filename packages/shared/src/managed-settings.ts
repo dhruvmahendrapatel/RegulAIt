@@ -196,7 +196,16 @@ export function parseCodexRequirements(toml: string): Record<string, unknown> {
  */
 export const MANAGED_VENDOR_CONFIG_PATHS: Readonly<Record<ManagedSettingsVendor, readonly string[]>> = {
   "claude-code": [".claude.json", ".mcp.json", ".claude/settings.json"],
-  "github-copilot": ["Code/User/mcp.json", "Code/User/settings.json", ".vscode/mcp.json"],
+  "github-copilot": [
+    "Code/User/mcp.json",
+    "Code/User/settings.json",
+    // VS Code Insiders and VSCodium keep their user data in their own folders (`Code - Insiders`, `VSCodium`)
+    "Code - Insiders/User/mcp.json",
+    "Code - Insiders/User/settings.json",
+    "VSCodium/User/mcp.json",
+    "VSCodium/User/settings.json",
+    ".vscode/mcp.json",
+  ],
   "openai-codex": [".codex/config.toml"],
   cursor: [".cursor/mcp.json"],
 };
