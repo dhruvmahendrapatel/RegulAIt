@@ -299,3 +299,62 @@ Tests: `zz-adr0224-objection-enforcement.test.ts`. They cover:
 - the candidate extractor, with no cap.
 
 Still open: per-call declared purpose.
+
+## Addendum, 2026-12-01: purpose by binding (lane E47, slice 5; owner decision D-2026-12-01-03)
+
+The question below was put to the owner on #1411. The master relayed the answer as D-2026-12-01-03: **option C,
+purpose by binding**. A fixed purpose list (option A) may follow if customers ask for it. Built in the same PR:
+
+1. **Where the purpose comes from.** A governed call already carries its project, and a model call also carries its
+   agent. Under the strict binding (`org_settings.privacy_purpose_binding = 'use_case'`, the default):
+   - a record of processing linked to the project itself permits every call in the project;
+   - a record linked to a use case permits a call only while that use case is `approved`, and, for a model call, only
+     when the use case names the call's agent among its `intended_agent_ids` (or names none);
+   - connector, MCP, A2A and training-corpus calls have no RegulAIt agent, so for them an approved use case on the
+     project is the binding.
+   A call carrying personal data that no record permits under these rules is refused 409 `processing_not_permitted`
+   and audited (`purposeBinding` in the row). The refusal sentence says why a use-case record did not count.
+2. **The relaxation.** `privacy_purpose_binding = 'project'` restores the earlier rule: any record on the project, or on
+   any use case linked to it, permits, whatever the use case's status or agents. Switching to it goes through the
+   audited `PUT /v1/org/settings` with a `settings_relax` step-up (`notEqual("use_case")` in
+   `org-setting-strictness.ts`). It is on the Organization page's Privacy card. Pending migration
+   `privacy_purpose_binding` adds the column with the strict value for the existing row (ADR-0180, no grandfathering).
+3. **What it does not do.** A call cannot name a purpose of its own, and one agent serving two purposes in one project
+   is not told apart. Workflow templates are not yet a binding, because no record links to one. Both are the option A
+   follow-up.
+4. **Open source first (ADR-0176).** This is RegulAIt policy semantics over our own records and use cases. No library
+   applies, and none was added.
+
+Tests: `zz-adr0224-purpose-binding.test.ts`. They cover:
+- an unapproved use case's record refusing, with the explanatory sentence and the audited binding;
+- an approved use case with no agents permitting;
+- a use case naming only other agents refusing;
+- a use case naming this agent permitting;
+- a project record permitting;
+- the relaxation restoring the earlier rule and being audited;
+- an unknown value refused.
+
+## Open question, 2026-12-01: a declared purpose on each call (lane E47; answered above)
+
+This is the last E47 follow-up, and it needs an owner decision before it is built. Today purpose limitation works at
+project and use-case granularity: a call is allowed when an active record for its project allows the personal-data
+categories it carries. A call cannot say *why* it processes personal data. A record's `purpose` is free text (up to
+2,000 characters), so there is nothing a call could be checked against.
+
+Options:
+- **A. A fixed purpose vocabulary.** Records and calls use the same closed list (for example `support`, `billing`,
+  `fraud_prevention`, `analytics`, `model_training`), stored as a join table on records. A call sends `purpose` (a
+  header or body field), and the limit passes only when a record for the project lists both the category and the
+  purpose. With the limit on, a call carrying personal data and no purpose is refused (secure by default). This needs a
+  migration, a schema change on every governed call path and an admin UI for the list. The cost is that each
+  organisation has to pick from our list, or edit it.
+- **B. An org-defined vocabulary.** The same as A, but each organisation defines its own purpose list. It is more
+  flexible and adds one more admin table.
+- **C. Purpose by binding, not by declaration.** A call never names a purpose. The purpose comes from what the call is
+  bound to (its use case, workflow template or agent). That needs no client change, but it is coarser: one agent
+  serving two purposes cannot be told apart.
+- **D. Keep project and use-case granularity.** Record that per-call purpose is out of scope, and close the follow-up.
+
+Recommendation: **C now, A later if customers ask for it.** The use-case link already carries the purpose and already
+exists on every governed call (ADR-0080 B6b), so C adds no new client contract. A can be built on top of it once there
+is a real vocabulary to standardise.

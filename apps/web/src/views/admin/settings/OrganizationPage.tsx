@@ -652,7 +652,7 @@ function Loaded(props: { settings: Record<string, unknown> }) {
           <OrgSettingsCard title="2a-i · Streaming under a block policy" keys={["streamOutputInspection"]} testId="org-stream-inspection" />
 
           {/* ADR-0224 addendum: the processing limit and the data-subject request due date */}
-          <OrgSettingsCard title="2b · Privacy" keys={["privacyOpsEnabled", "dsrSlaDays"]} testId="org-privacy" />
+          <OrgSettingsCard title="2b · Privacy" keys={["privacyOpsEnabled", "privacyPurposeBinding", "dsrSlaDays"]} testId="org-privacy" />
 
           <Card title="5f · Credentials in names and descriptions">
             <SectionShell

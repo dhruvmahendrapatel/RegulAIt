@@ -5826,6 +5826,10 @@ export const orgSettings = pgTable(
      * category an active record of processing permits for the dispatch's project, or the dispatch is refused 409
      * `processing_not_permitted` (privacy-ops.ts). Turning it off again is an audited relaxation with a step-up. */
     privacyOpsEnabled: boolean("privacy_ops_enabled").notNull().default(PRIVACY_OPS_ENABLED_DEFAULT),
+    /** ADR-0224 addendum 2026-12-01 (D-2026-12-01-03): where a call's purpose comes from. `use_case` (strict) = a
+     * record linked to a use case permits only while it is approved and, for a model call, names the agent;
+     * `project` = any record on the project permits (an audited relaxation with a step-up). */
+    privacyPurposeBinding: text("privacy_purpose_binding", { enum: ["use_case", "project"] }).notNull().default("use_case"),
     /** days from a data-subject request's receipt to its due date; 30 is the strict default, shorter is stricter */
     dsrSlaDays: integer("dsr_sla_days").notNull().default(30),
     /** ADR-0090 amendment (lane L11, owner 2026-11-15): how many hours before a certification campaign's due time its
@@ -5941,6 +5945,7 @@ export const orgSettings = pgTable(
     check("org_settings_literacy_gate_mode_check", sql`${t.literacyGateMode} IN ('off', 'warn', 'enforce')`),
     check("org_settings_literacy_validity_check", sql`${t.literacyDefaultValidityDays} BETWEEN 30 AND 730`),
     check("org_settings_dsr_sla_days_check", sql`${t.dsrSlaDays} BETWEEN 1 AND 90`),
+    check("org_settings_privacy_purpose_binding_check", sql`${t.privacyPurposeBinding} IN ('use_case', 'project')`),
     check("org_settings_certification_reminder_hours_check", sql`${t.certificationReminderHours} BETWEEN 1 AND 336`),
     check(
       "org_settings_alert_sla_hours_check",
