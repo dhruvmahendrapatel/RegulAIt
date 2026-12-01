@@ -193,3 +193,33 @@ export function backfillRange(from: string, to: string, now: Date): { body: { fr
 }
 
 export const catchupText = (seconds: number) => (seconds === 0 ? "No catch-up" : `Catch up within ${Math.round(seconds / 60)} min`);
+
+/** where the change-type suggestions come from: the assignment rules (a cheap read the templates page also uses) */
+export const CHANGE_TYPES_PATH = "/v1/workflows/assignment-rules";
+
+/** the distinct change types any assignment rule routes, sorted */
+export function changeTypesOf(raw: unknown): string[] {
+  const rules = (raw as { rules?: Array<{ changeType?: string | null }> } | null | undefined)?.rules;
+  if (!Array.isArray(rules)) return [];
+  return [...new Set(rules.map((r) => r.changeType).filter((t): t is string => typeof t === "string" && t.length > 0))].sort();
+}
+
+export interface SweepResult {
+  due: number;
+  fired: number;
+  skippedMissed: number;
+  buffered: number;
+}
+
+/** what the "Run due schedules now" sweep did, in a sentence (never a fixed string) */
+export function sweepText(raw: unknown): string {
+  const r = (raw ?? {}) as Partial<SweepResult>;
+  if (typeof r.due !== "number" || typeof r.fired !== "number") return "Due schedules checked";
+  if (r.due === 0 && r.fired === 0) return "No schedule was due";
+  const parts = [`${r.fired} started`];
+  if (r.skippedMissed) parts.push(`${r.skippedMissed} skipped as missed`);
+  if (r.buffered) parts.push(`${r.buffered} waiting`);
+  return `${r.due} due: ${parts.join(", ")}`;
+}
+
+export const RECENT_RUNS_NOTE = "Showing the latest 50 fire times.";

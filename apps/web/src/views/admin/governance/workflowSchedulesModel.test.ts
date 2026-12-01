@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   OUTCOME_LABEL,
   backfillRange,
+  CHANGE_TYPES_PATH,
   catchupText,
+  changeTypesOf,
   emptyForm,
   formOf,
   formProblems,
@@ -11,6 +13,7 @@ import {
   normaliseSchedulePage,
   outcomeTone,
   scheduleBody,
+  sweepText,
   type Schedule,
 } from "./workflowSchedulesModel";
 
@@ -77,5 +80,17 @@ describe("workflow schedules model", () => {
   it("reads a page and an empty body", () => {
     expect(normaliseSchedulePage({ schedules: [{ id: "a" }], next: "n" }).next).toBe("n");
     expect(normaliseSchedulePage(undefined)).toEqual({ schedules: [], next: null });
+  });
+
+  it("reads change types from the assignment rules, not the instance list (which refuses unknown query keys)", () => {
+    expect(CHANGE_TYPES_PATH).toBe("/v1/workflows/assignment-rules");
+    expect(changeTypesOf({ rules: [{ changeType: "feature" }, { changeType: null }, { changeType: "bugfix" }, { changeType: "feature" }, {}] })).toEqual(["bugfix", "feature"]);
+    expect(changeTypesOf(undefined)).toEqual([]);
+  });
+
+  it("says what the sweep did", () => {
+    expect(sweepText({ due: 0, fired: 0, skippedMissed: 0, buffered: 0 })).toBe("No schedule was due");
+    expect(sweepText({ due: 3, fired: 2, skippedMissed: 1, buffered: 0 })).toBe("3 due: 2 started, 1 skipped as missed");
+    expect(sweepText("x")).toBe("Due schedules checked");
   });
 });

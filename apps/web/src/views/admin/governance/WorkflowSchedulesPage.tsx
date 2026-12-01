@@ -15,7 +15,7 @@ import type { Project } from "../../../api/types";
 import { fmtAt, humanize, plural } from "../../../api/format";
 import { PageHeader } from "../../../shell/AppShell";
 import { withStepUp, api as stepUpApi } from "../../../stepup/stepUp";
-import { Badge, Button, Card, EmptyState, Field, IdChip, Input, Modal, RowActions, Select, Table, Textarea, type Column } from "../../../ui/kit";
+import { Badge, Button, Card, ConfirmModal, EmptyState, Field, IdChip, Input, Modal, RowActions, Select, Table, Textarea, type Column } from "../../../ui/kit";
 import { RefusalNotice } from "../../../ui/RefusalNotice";
 import { SubpageTrail } from "../../../ui/ListPreview";
 import { QueryGate, useAction } from "../adminKit";
@@ -24,6 +24,10 @@ import {
   OVERLAP_HELP,
   OVERLAP_LABEL,
   OVERLAP_POLICIES,
+  CHANGE_TYPES_PATH,
+  RECENT_RUNS_NOTE,
+  changeTypesOf,
+  sweepText,
   TRIGGER_LABEL,
   backfillRange,
   catchupText,
@@ -103,7 +107,7 @@ export default function WorkflowSchedulesPage() {
           <>
             <Button
               aria-busy={sweep.busy || undefined}
-              onClick={() => void sweep.run(() => api.post("/v1/workflows/schedules/run-due", {}), "Due schedules checked")}
+              onClick={() => void sweep.run(async () => sweepText(await api.post<unknown>("/v1/workflows/schedules/run-due", {})))}
             >
               {sweep.busy ? "Checking…" : "Run due schedules now"}
             </Button>
@@ -157,7 +161,7 @@ function ScheduleFormModal(props: { schedule: Schedule | null; templates: Workfl
   const [touched, setTouched] = useState(false);
   const act = useAction();
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.get<{ projects: Project[] }>("/v1/projects") });
-  const types = useQuery({ queryKey: ["workflows", "change-types"], queryFn: () => api.get<{ changeTypes?: string[] }>("/v1/workflows/instances?limit=1") });
+  const types = useQuery({ queryKey: ["admin", "workflow-change-types"], queryFn: async () => changeTypesOf(await api.get<unknown>(CHANGE_TYPES_PATH)) });
   const problems = formProblems(form, editing);
   const set = <K extends keyof ScheduleForm>(k: K, val: ScheduleForm[K]) => setForm((f) => ({ ...f, [k]: val }));
   const err = (k: keyof ScheduleForm) => (touched ? problems[k] ?? null : null);
@@ -209,7 +213,7 @@ function ScheduleFormModal(props: { schedule: Schedule | null; templates: Workfl
         <div className={v.row}>
           <Field label="Change type" error={err("changeType")}>
             <Input list="wf-sched-types" value={form.changeType} onChange={(e) => set("changeType", e.target.value)} />
-            <datalist id="wf-sched-types">{(types.data?.changeTypes ?? []).map((t) => <option key={t} value={t}>{humanize(t)}</option>)}</datalist>
+            <datalist id="wf-sched-types">{(types.data ?? []).map((t) => <option key={t} value={t}>{humanize(t)}</option>)}</datalist>
           </Field>
           <Field label="Environment" error={err("environment")}><Input value={form.environment} onChange={(e) => set("environment", e.target.value)} /></Field>
           <Field label="Target system (optional)"><Input value={form.targetSystem} onChange={(e) => set("targetSystem", e.target.value)} /></Field>
@@ -298,12 +302,17 @@ function HistoryModal(props: { schedule: Schedule; onClose: () => void; onChange
   const [to, setTo] = useState("");
   const [note, setNote] = useState("");
   const [touched, setTouched] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const act = useAction();
   const range = backfillRange(from, to, new Date());
   const problem = touched ? range.problem ?? (note.trim() ? null : "Say why. The note is kept in the audit trail.") : null;
 
-  const backfill = async () => {
+  const askBackfill = () => {
     setTouched(true);
+    if (range.body && note.trim()) setConfirming(true);
+  };
+  const backfill = async () => {
+    setConfirming(false);
     if (!range.body || !note.trim()) return;
     const ok = await act.run(
       () => api.post(`/v1/workflows/schedules/${schedule.id}/backfill`, { ...range.body, note: note.trim() }),
@@ -319,6 +328,7 @@ function HistoryModal(props: { schedule: Schedule; onClose: () => void; onChange
   return (
     <Modal open wide busy={act.busy} title={`History of ${schedule.name}`} onClose={props.onClose} actions={<Button onClick={props.onClose}>Close</Button>}>
       <p className={v.faint}>{OVERLAP_LABEL[schedule.overlapPolicy]} · {catchupText(schedule.catchupWindowSeconds)} · up to {schedule.jitterSeconds}s of jitter</p>
+      <p className={v.faint}>{RECENT_RUNS_NOTE}</p>
       <QueryGate query={detail}>
         <Table
           columns={[
@@ -346,11 +356,22 @@ function HistoryModal(props: { schedule: Schedule; onClose: () => void; onChange
           </div>
           <Field label="Note" error={problem}><Textarea rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
           <div>
-            <Button aria-busy={act.busy || undefined} onClick={() => !act.busy && void backfill()}>{act.busy ? "Starting…" : "Backfill range"}</Button>
+            <Button aria-busy={act.busy || undefined} onClick={() => !act.busy && askBackfill()}>{act.busy ? "Starting…" : "Backfill range"}</Button>
           </div>
           {act.guidance ? <RefusalNotice guidance={act.guidance} /> : act.error && <div className={v.errLine} role="alert">{act.error}</div>}
         </div>
       </details>
+      <ConfirmModal
+        open={confirming}
+        danger
+        focusCancel
+        title={`Start workflows for this range of ${schedule.name}?`}
+        body="This starts one workflow for each fire time in the range (at most 100), as the schedule's run-as admin. Started workflows can be aborted one by one, but not all at once. This is audited."
+        confirmLabel="Start workflows"
+        cancelLabel="Do not start"
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => void backfill()}
+      />
     </Modal>
   );
 }
