@@ -500,6 +500,12 @@
     "limit": "5.8 kB"
   },
   {
+    "name": "chunk: admin-endpoint-fleet",
+    "path": "dist/assets/admin-endpoint-fleet-????????.js",
+    "gzip": true,
+    "limit": "8.1 kB"
+  },
+  {
     "name": "chunk: admin-identity-access",
     "path": "dist/assets/admin-identity-access-????????.js",
     "gzip": true,

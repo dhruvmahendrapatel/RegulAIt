@@ -145,6 +145,7 @@ const BY_ROUTE: Record<string, keyof typeof G> = {
   "/admin/agent-risk": "gauge", // ADR-0339
   "/admin/endpoint-decisions": "shield", // ADR-0310
   "/admin/managed-settings-drift": "sliders", // ADR-0310
+  "/admin/endpoint-fleet": "robot", // ADR-0360
   "/admin/rules": "sliders",
   "/admin/abac-policies": "tag",
   "/admin/guardrails": "rails",
