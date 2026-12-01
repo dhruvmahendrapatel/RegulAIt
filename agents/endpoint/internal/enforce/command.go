@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
+
+	"github.com/dhruvmahendrapatel/regulait/agents/endpoint/internal/labels"
 )
 
 // Verdicts a command rule can carry, from least to most strict.
@@ -265,6 +267,9 @@ type HookEnv struct {
 	ProjectDir string
 	// Resolve maps a cleaned absolute path to its real location (symlinks resolved), or returns it unchanged.
 	Resolve func(string) string
+	// ReadLabel reads the sensitivity label of the file a read names (ADR-0363 amendment, E44). Nil reads the file
+	// itself (labels.ReadFile); tests supply a fake.
+	ReadLabel func(path string) labels.Read
 
 	roots []string // the call's workspace roots, set by decideCommand
 }
@@ -446,17 +451,42 @@ func decideAction(p *Policy, a action, env HookEnv) outcome {
 		})
 		if o.rule != "" {
 			o.reason = "RegulAIt: " + a.kind + " of " + a.path + " matches your organisation's file rule " + o.rule + "."
-			return o
+		} else if insideAny(a.path, env.roots) {
+			o = outcome{verdict: RuleAllow, rule: "default.workspace", reason: "inside the workspace"}
+		} else {
+			v, id := r.Files.OutsideRead, "default.outside-read"
+			if write {
+				v, id = r.Files.OutsideWrite, "default.outside-write"
+			}
+			o = outcome{verdict: v, rule: id, reason: "RegulAIt: " + a.kind + " of " + a.path + " is outside the workspace."}
 		}
-		if insideAny(a.path, env.roots) {
-			return outcome{verdict: RuleAllow, rule: "default.workspace", reason: "inside the workspace"}
+		if !write {
+			o = withLabel(p, a.path, env, o)
 		}
-		v, id := r.Files.OutsideRead, "default.outside-read"
-		if write {
-			v, id = r.Files.OutsideWrite, "default.outside-write"
-		}
-		return outcome{verdict: v, rule: id, reason: "RegulAIt: " + a.kind + " of " + a.path + " is outside the workspace."}
+		return o
 	}
+}
+
+// labelRuleID names the sensitivity-label decision in the decision record (ADR-0363 amendment, E44).
+const labelRuleID = "label.sensitivity"
+
+// withLabel tightens a read's outcome by the sensitivity label of the file it reads (ADR-0363 amendment, E44): a file
+// the coding agent reads goes to a model, so a label the policy refuses (or an unmapped label, an encrypted file or one
+// that cannot be read, under the strict fallbacks) denies the read. It only tightens; device exceptions never relax it
+// (they come from the subject's gateway entitlements, and the label policy is the org's, not the subject's). A file
+// already denied is not read.
+func withLabel(p *Policy, path string, env HookEnv, o outcome) outcome {
+	if o.verdict == RuleDeny {
+		return o
+	}
+	read := env.ReadLabel
+	if read == nil {
+		read = func(path string) labels.Read { return labels.ReadFile(path, labels.MaxFileBytes) }
+	}
+	if d := labels.Decide(read(path), p.Labels); d.Action != labels.ActionAllow {
+		return outcome{verdict: RuleDeny, rule: labelRuleID, reason: "RegulAIt: " + path + " carries a sensitivity label (or cannot be checked for one) that your organisation does not allow a coding agent to read (" + d.Reason + ")."}
+	}
+	return o
 }
 
 // withActions applies the one-policy action rules (ADR-0350 §9) to an exec outcome. An action rule always tightens.

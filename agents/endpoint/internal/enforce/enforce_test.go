@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dhruvmahendrapatel/regulait/agents/endpoint/internal/labels"
 )
 
 var now = time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
@@ -28,6 +30,7 @@ func basePolicy() Policy {
 		IssuedAt: now.Add(-time.Hour), NotAfter: now.Add(72 * time.Hour),
 		MCP:      MCPRules{AllowServers: []string{"regulait", "docs"}, DenyServers: []string{"docs"}, AllowSources: []string{"managed", "user"}},
 		Commands: testCommands(),
+		Labels:   labels.Strict,
 	}
 }
 
@@ -90,20 +93,23 @@ func TestLoadPolicyRefuses(t *testing.T) {
 		keys Keyring
 		env  []byte
 	}{
-		"the compiled keyring is empty":  {CompiledKeyring, env},
-		"wrong key":                      {keys, sign(t, otherPriv, "regulait-policy-test", payload)},
-		"unpinned key id":                {keys, sign(t, otherPriv, "regulait-policy-other", payload)},
-		"tampered payload":               {keys, tampered},
-		"unknown envelope member":        {keys, bytes.Replace(env, []byte(`{`), []byte(`{"x":1,`), 1)},
-		"not JSON":                       {keys, []byte("nope")},
-		"expired":                        {keys, mutate(func(p *Policy) { p.NotAfter = now.Add(-time.Second) })},
-		"from the future":                {keys, mutate(func(p *Policy) { p.IssuedAt = now.Add(time.Hour); p.NotAfter = now.Add(2 * time.Hour) })},
-		"unknown mode":                   {keys, mutate(func(p *Policy) { p.Mode = "off" })},
-		"schema 1 (no commands section)": {keys, mutate(func(p *Policy) { p.Schema = "regulait.endpoint-enforcement/1" })},
-		"unknown schema":                 {keys, mutate(func(p *Policy) { p.Schema = "regulait.endpoint-enforcement/3" })},
-		"bad server name":                {keys, mutate(func(p *Policy) { p.MCP.AllowServers = []string{"a b"} })},
-		"empty source":                   {keys, mutate(func(p *Policy) { p.MCP.AllowSources = []string{""} })},
-		"too large":                      {keys, bytes.Repeat([]byte(" "), maxPolicyBytes+1)},
+		"the compiled keyring is empty":      {CompiledKeyring, env},
+		"wrong key":                          {keys, sign(t, otherPriv, "regulait-policy-test", payload)},
+		"unpinned key id":                    {keys, sign(t, otherPriv, "regulait-policy-other", payload)},
+		"tampered payload":                   {keys, tampered},
+		"unknown envelope member":            {keys, bytes.Replace(env, []byte(`{`), []byte(`{"x":1,`), 1)},
+		"not JSON":                           {keys, []byte("nope")},
+		"expired":                            {keys, mutate(func(p *Policy) { p.NotAfter = now.Add(-time.Second) })},
+		"from the future":                    {keys, mutate(func(p *Policy) { p.IssuedAt = now.Add(time.Hour); p.NotAfter = now.Add(2 * time.Hour) })},
+		"unknown mode":                       {keys, mutate(func(p *Policy) { p.Mode = "off" })},
+		"schema 1 (no commands section)":     {keys, mutate(func(p *Policy) { p.Schema = "regulait.endpoint-enforcement/1" })},
+		"schema 2 (no labels section)":       {keys, mutate(func(p *Policy) { p.Schema = "regulait.endpoint-enforcement/2" })},
+		"unknown schema":                     {keys, mutate(func(p *Policy) { p.Schema = "regulait.endpoint-enforcement/4" })},
+		"no labels section":                  {keys, mutate(func(p *Policy) { p.Labels = labels.Policy{} })},
+		"a label action outside allow/block": {keys, mutate(func(p *Policy) { p.Labels.UnmappedAction = "redact" })},
+		"bad server name":                    {keys, mutate(func(p *Policy) { p.MCP.AllowServers = []string{"a b"} })},
+		"empty source":                       {keys, mutate(func(p *Policy) { p.MCP.AllowSources = []string{""} })},
+		"too large":                          {keys, bytes.Repeat([]byte(" "), maxPolicyBytes+1)},
 	}
 	for name, c := range cases {
 		// testKey is deterministic, so every signed() case is signed by the key in keys

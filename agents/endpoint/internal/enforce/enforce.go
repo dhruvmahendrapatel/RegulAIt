@@ -22,11 +22,15 @@ import (
 	"io"
 	"regexp"
 	"time"
+
+	"github.com/dhruvmahendrapatel/regulait/agents/endpoint/internal/labels"
 )
 
 // PolicySchema is the only policy schema this build reads.
 // Schema 2 (ADR-0350) adds the required commands section; nothing ever issued schema 1, so it is not read.
-const PolicySchema = "regulait.endpoint-enforcement/2"
+// Schema 3 (ADR-0363 amendment, E44) adds the required labels section; nothing ever issued schema 2 (the signer is
+// still pending), so it is not read either.
+const PolicySchema = "regulait.endpoint-enforcement/3"
 
 // Modes. "audit" decides but never blocks; "enforce" blocks. There is no "off": an org that wants it off does not
 // register the hook.
@@ -72,6 +76,9 @@ type Policy struct {
 	AgentModes map[string]string `json:"agentModes,omitempty"`
 	// Commands decides built-in shell, file and package actions (ADR-0350). Required.
 	Commands CommandRules `json:"commands"`
+	// Labels decides a file a coding agent reads by the sensitivity label the file carries (ADR-0363 amendment, E44).
+	// Required: a policy without it is refused, so the strict default never depends on an omitted field.
+	Labels labels.Policy `json:"labels"`
 	// Device is the pseudonymous device the policy was issued for. It is required when Exceptions is not empty,
 	// and an exception applies only on that device.
 	Device     string      `json:"device,omitempty"`
@@ -214,6 +221,9 @@ func (p *Policy) validate(now time.Time) error {
 	}
 	if len(p.Device) > 128 {
 		return refuse("device")
+	}
+	if !labels.Valid(p.Labels) {
+		return refuse("labels section")
 	}
 	return p.Commands.validate(p)
 }

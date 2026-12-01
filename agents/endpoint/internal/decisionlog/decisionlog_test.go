@@ -8,6 +8,7 @@ import (
 
 	"github.com/dhruvmahendrapatel/regulait/agents/endpoint/internal/contract"
 	"github.com/dhruvmahendrapatel/regulait/agents/endpoint/internal/enforce"
+	"github.com/dhruvmahendrapatel/regulait/agents/endpoint/internal/labels"
 )
 
 var testNow = time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
@@ -16,7 +17,8 @@ var testNow = time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 func testPolicy(mode string) *enforce.Policy {
 	return &enforce.Policy{
 		Schema: enforce.PolicySchema, Subject: "u-1", Mode: mode, IssuedAt: testNow.Add(-time.Hour), NotAfter: testNow.Add(time.Hour),
-		MCP: enforce.MCPRules{AllowServers: []string{"regulait"}, AllowSources: []string{"managed", enforce.SourceCodexUnattested, enforce.SourceCursorUnattested}},
+		MCP:    enforce.MCPRules{AllowServers: []string{"regulait"}, AllowSources: []string{"managed", enforce.SourceCodexUnattested, enforce.SourceCursorUnattested}},
+		Labels: labels.Strict,
 		Commands: enforce.CommandRules{
 			Default: enforce.RuleAllow, Unresolved: enforce.RuleAsk,
 			Exec: []enforce.ExecRule{
