@@ -356,7 +356,7 @@ retired with step-up); a day-of-week baseline if findings show weekday seasonali
 hand-written median/MAD (`packages/shared/src/forecasting.ts`) onto `simple-statistics`; the findings, baseline and
 settings screens (#453).
 
-- **E39 adoption analytics follow-ups (ADR-0358).** (a) The screen for the six `/v1/adoption/*` routes (#453). (b) Once
+- **E39 adoption analytics follow-ups (ADR-0358).** (a) Done: the Adoption analytics screen (`/admin/adoption`) covers the six `/v1/adoption/*` routes. (b) Once
   ADR-0322's seat connectors (Copilot seats, Cursor members) land, their pulled lines feed `/v1/adoption/seats` with no
   code change; confirm with a fixture. (c) Done: `imported_cost_lines` and `cost_import_batches` are under row-level
   security (ADR-0234 amendment "the cost import tables").
