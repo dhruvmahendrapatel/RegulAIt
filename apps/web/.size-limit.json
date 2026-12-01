@@ -494,6 +494,12 @@
     "limit": "44.2 kB"
   },
   {
+    "name": "chunk: admin-cmdb",
+    "path": "dist/assets/admin-cmdb-????????.js",
+    "gzip": true,
+    "limit": "7.9 kB"
+  },
+  {
     "name": "chunk: admin-compliance-infra",
     "path": "dist/assets/admin-compliance-infra-????????.js",
     "gzip": true,

@@ -151,6 +151,7 @@ const EnginesArea = screen(() => import("./screens/admin-integrations"), "Engine
 const CostDashboardPage = screen(() => import("./screens/admin-cost-optimization"), "CostDashboardPage");
 const CostConsolidationArea = screen(() => import("./screens/admin-cost-optimization"), "CostConsolidationArea");
 const AdoptionPage = screen(() => import("./screens/admin-adoption"), "AdoptionPage");
+const CmdbPage = screen(() => import("./screens/admin-cmdb"), "CmdbPage");
 const SpendMonitorPage = screen(() => import("./screens/admin-cost-optimization"), "SpendMonitorPage");
 const BillingPage = screen(() => import("./screens/admin-cost-optimization"), "BillingPage");
 const OptimizationPage = screen(() => import("./screens/admin-cost-optimization"), "OptimizationPage");
@@ -416,6 +417,8 @@ function ApplicationRoutes() {
                 <Route path="cost-consolidation/*" element={<CostConsolidationArea />} />
                 {/* ADR-0358 (E39) */}
                 <Route path="adoption" element={<AdoptionPage />} />
+                {/* ADR-0358 (E39) */}
+                <Route path="cmdb" element={<CmdbPage />} />
                 <Route path="spend-monitor" element={<SpendMonitorPage />} />
                 <Route path="billing" element={<BillingPage />} />
                 <Route path="optimization" element={<OptimizationPage />} />
