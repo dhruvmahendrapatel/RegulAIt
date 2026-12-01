@@ -202,7 +202,7 @@ function ConnectorCard({ connector, posture }: { connector: ConnectorView; postu
         error={act.error}
         intro={<p>It stops reading. What it already recorded stays.</p>}
         onCancel={close}
-        onConfirm={(reason) => done(act.run(() => stepUpApi.put(`/v1/ai-saas-monitoring/connectors/${connector.id}/enabled`, { enabled: false, reason }), "Connector turned off"))}
+        onConfirm={(reason) => done(act.run(() => withStepUp((h) => stepUpApi.put(`/v1/ai-saas-monitoring/connectors/${connector.id}/enabled`, { enabled: false, reason }, h)), "Connector turned off"))}
       />
       <ReasonModal
         open={dialog === "revoke"}
