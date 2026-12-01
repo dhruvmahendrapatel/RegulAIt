@@ -1,4 +1,4 @@
-/** ADR-0358: the adoption screen renders its sections, the strict defaults and the people-off notice (react-dom/server, no DOM). */
+/** ADR-0358: the adoption screen shell renders its five sections, the window filter and the tab fallback (react-dom/server, no data). Data paths, the people notice and the step-up save are in e2e/adoption.mock.spec.ts. */
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";

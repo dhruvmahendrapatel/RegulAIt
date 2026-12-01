@@ -2,12 +2,13 @@
  * Adoption analytics (ADR-0358, lane E39; #453): who uses which AI tools, over time. Metered usage and imported vendor
  * lines are two different sources and are labelled apart, never added. Small cohorts are suppressed by the gateway; the
  * screen says "fewer than k", never 0. The per-person ranking is off by default (a privacy setting), and turning it on
- * is a step-up and a reason, handled by the shared step-up dialog.
+ * is a step-up and a reason; the page sends the save through `withStepUp`, which asks the admin to confirm and resends it once.
  */
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../../../api/client";
+import { api as stepUpApi, withStepUp } from "../../../stepup/stepUp";
 import { PageHeader } from "../../../shell/AppShell";
 import { Badge, Button, Card, EmptyState, Field, Input, Select, Switch, Table, Tabs, tabIds, type Column } from "../../../ui/kit";
 import { OutcomePanel, QueryGate, useApiAction } from "../adminKit";
@@ -251,11 +252,11 @@ function SeatsPanel({ scope }: { scope: Scope }) {
 }
 
 function PeoplePanel({ scope, onOpenPolicy }: { scope: Scope; onOpenPolicy: () => void }) {
-  const win = useMemo(() => windowQuery(scope.days, new Date()), [scope.days]);
-  const q = usePagedAdoption<PeoplePage>(["people"], "people", { ...win, toolKind: scope.toolKind || undefined });
-  const off = q.error instanceof ApiError && q.error.payload.error === "per_person_ranking_disabled";
-  const rows: PeopleRow[] = q.data?.pages.flatMap((p) => p.items) ?? [];
-  if (off) {
+  // the policy read is not audited; the named list is, so it is read only after an explicit "Show people"
+  const policy = useQuery({ queryKey: POLICY_KEY, queryFn: () => api.get<AdoptionPolicyView>("/v1/adoption/policy") });
+  const [armed, setArmed] = useState<string | null>(null);
+  const scopeKey = `${scope.days}|${scope.toolKind}`;
+  if (policy.data && !policy.data.perPersonRanking) {
     return (
       <Card title="Per-person ranking is off">
         <EmptyState
@@ -267,10 +268,44 @@ function PeoplePanel({ scope, onOpenPolicy }: { scope: Scope; onOpenPolicy: () =
     );
   }
   return (
-    <Card title="People" info={<p>Named, per-person use. Each time this list is read, who read it, the window and the number of people shown are written to the audit log.</p>}>
+    <QueryGate query={policy}>
+      {armed === scopeKey ? (
+        <PeopleList scope={scope} onOpenPolicy={onOpenPolicy} />
+      ) : (
+        <Card title="People" info={<p>Named, per-person use. Each time this list is read, who read it, the window and the number of people shown are written to the audit log.</p>}>
+          <div className={v.stack}>
+            <Badge tone="warn">Reading this list is audited</Badge>
+            <p>Showing named people writes an audit entry for this window. Choose the window and tool kind first.</p>
+            <div>
+              <Button variant="primary" onClick={() => setArmed(scopeKey)}>
+                Show people
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
+    </QueryGate>
+  );
+}
+
+function PeopleList({ scope, onOpenPolicy }: { scope: Scope; onOpenPolicy: () => void }) {
+  const win = useMemo(() => windowQuery(scope.days, new Date()), [scope.days]);
+  const q = usePagedAdoption<PeoplePage>(["people"], "people", { ...win, toolKind: scope.toolKind || undefined });
+  // the policy can be switched off between the policy read and this one: the gateway then refuses
+  const off = q.error instanceof ApiError && q.error.payload.error === "per_person_ranking_disabled";
+  const rows: PeopleRow[] = q.data?.pages.flatMap((p) => p.items) ?? [];
+  if (off) {
+    return (
+      <Card title="Per-person ranking is off">
+        <EmptyState title="Named adoption figures are not available" body="Ranking individuals was turned off." action={<Button onClick={onOpenPolicy}>Open the privacy policy</Button>} />
+      </Card>
+    );
+  }
+  return (
+    <Card title="People" info={<p>Named, per-person use. This read was written to the audit log.</p>}>
       <QueryGate loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()}>
         <div className={v.stack}>
-          <Badge tone="warn">Reading this list is audited</Badge>
+          <Badge tone="warn">This read is audited</Badge>
           <Table<PeopleRow>
             columns={[
               { key: "rank", header: "#", align: "right", render: (r) => r.rank },
@@ -321,7 +356,7 @@ function PolicyForm({ policy, act, onSaved }: { policy: AdoptionPolicyView; act:
     const built = policyBody(draft, policy);
     if (!built.ok) return setErr(built.error);
     setErr(null);
-    const ok = await act.run(() => api.put("/v1/adoption/policy", built.body), "Adoption privacy policy saved.");
+    const ok = await act.run(() => withStepUp((h) => stepUpApi.put("/v1/adoption/policy", built.body, h)), "Adoption privacy policy saved.");
     if (ok) onSaved();
   };
   return (

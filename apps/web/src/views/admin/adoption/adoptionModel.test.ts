@@ -10,6 +10,9 @@ describe("adoption model (ADR-0358)", () => {
     const w = windowQuery(30, new Date("2026-12-01T00:00:00Z"));
     expect(w).toEqual({ from: "2026-11-01T00:00:00.000Z", to: "2026-12-01T00:00:00.000Z" });
   });
+  it("windows are floored to the minute, so a revisit hits the cache", () => {
+    expect(windowQuery(7, new Date("2026-12-01T10:15:42.900Z"))).toEqual(windowQuery(7, new Date("2026-12-01T10:15:01.000Z")));
+  });
   it("a day bucket is allowed up to 92 days only", () => {
     expect(dayBucketAllowed(90)).toBe(true);
     expect(dayBucketAllowed(365)).toBe(false);

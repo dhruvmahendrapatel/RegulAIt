@@ -112,8 +112,10 @@ export interface AdoptionPolicyView {
   updatedAt: string | null;
 }
 
-/** the window the pickers send: the last `days` days ending now */
-export function windowQuery(days: number, now: Date): AdoptionWindow {
+/** the window the pickers send: the last `days` days ending now (to the minute) */
+export function windowQuery(days: number, at: Date): AdoptionWindow {
+  // floored to the minute so a tab revisited within the minute reuses its cached read
+  const now = new Date(Math.floor(at.getTime() / 60_000) * 60_000);
   return { from: new Date(now.getTime() - days * 86_400_000).toISOString(), to: now.toISOString() };
 }
 
