@@ -413,8 +413,9 @@ Cursor pre-write paths, Copilot CLI `toolArgs` and file-tool fields, Codex ask a
 
 - **Agent memory quarantine and admin controls (ADR-0347 slice 2, lane E28).** Built in the slice-2 PR: quarantine
   as the finding, admin list/read/release/purge and stored-memory list/expire/purge (step-up, incident hold), the
-  `agent-memory-expiry-sweep`, and the proof test registered as a behaviour control. Remaining: the admin screens
-  (#453, `KNOWN_UI_GAPS`), and owner question 2 (redact PII in place instead of quarantining it).
+  `agent-memory-expiry-sweep`, and the proof test registered as a behaviour control. The admin screen (Agent memory,
+  `/admin/agent-memory`) is built and its `KNOWN_UI_GAPS` entries are closed. Remaining: owner question 2 (redact PII
+  in place instead of quarantining it).
 
 **E27 / ADR-0346 — fairness evaluation, remaining slice and follow-ups.** (3) the evaluation, schedule and gate-settings
 APIs are built (slice 3a, ADR-0346 "As built"); still open: breach approvals through the one Approvals Queue

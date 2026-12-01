@@ -102,6 +102,7 @@ const PosturePage = screen(() => import("./screens/admin-overview"), "PosturePag
 const RedTeamPage = screen(() => import("./screens/admin-quality-security"), "RedTeamPage");
 const OpenApiToolSourcesPage = screen(() => import("./screens/admin-openapi-tools"), "OpenApiToolSourcesPage");
 const OpenApiToolSourcePage = screen(() => import("./screens/admin-openapi-tools"), "OpenApiToolSourcePage");
+const AgentMemoryPage = screen(() => import("./screens/admin-agent-memory"), "AgentMemoryPage"); // ADR-0347 slice 2
 const AdmissionReviewPage = screen(() => import("./screens/admin-integrations"), "AdmissionReviewPage");
 const ReportsPage = screen(() => import("./screens/admin-overview"), "ReportsPage");
 const PromptVersionsPage = screen(() => import("./screens/admin-policies-gates"), "PromptVersionsPage");
@@ -313,6 +314,8 @@ function ApplicationRoutes() {
                 <Route path="sensitivity-labels" element={<SensitivityLabelsPage />} />
                 {/* ADR-0193 (I4) P0/P1 */}
                 <Route path="content-trust" element={<ContentTrustPage />} />
+                {/* ADR-0347 slice 2: quarantined memory writes and stored agent memory */}
+                <Route path="agent-memory" element={<AgentMemoryPage />} />
                 {/* ADR-0173 §3 */}
                 <Route path="model-policy" element={<ModelPolicyPage />} />
                 <Route path="evals" element={<EvalsPage />} />
