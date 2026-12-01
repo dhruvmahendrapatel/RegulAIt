@@ -50,6 +50,7 @@ import {
   desc,
   eq,
   fairnessDatasetInputColumns,
+  fairnessBreachReviews,
   fairnessDatasets,
   fairnessRuns,
   projects,
@@ -84,6 +85,7 @@ import { loadOrgSettings, orgDefaultPiiMode, orgPiiInternationalCategories } fro
 import { projectPiiMode } from "./projects.js";
 import { checkModelInputPii, encodeModelInputRows, parseModelInputCsv, signFairnessRunEvidenceTx, strictestPiiMode } from "./fairness-evaluation.js";
 import { CHANGED_CONCURRENTLY, requireRelaxStepUp } from "./step-up.js";
+import { recordFairnessBreachTx } from "./fairness-breach.js";
 import { SharedRateLimitStore } from "./rate-limit-store.js";
 import { settingTransitions } from "./setting-transitions.js";
 import type { SchedulerJobDefinition } from "./scheduler.js";
@@ -298,15 +300,21 @@ export async function fairnessHold(
       createdAt: fairnessRuns.createdAt,
       runVersion: fairnessRuns.cardModelVersion,
       cardVersion: modelCards.pinnedModelVersion,
+      // ADR-0346 decision 8: an acceptance in force, on the database clock (M-075)
+      accepted: sql<boolean>`(${fairnessBreachReviews.status} = 'accepted' AND ${fairnessBreachReviews.acceptedUntil} > now())`,
     })
     .from(fairnessRuns)
     .innerJoin(modelCards, eq(modelCards.id, fairnessRuns.cardId))
+    .leftJoin(fairnessBreachReviews, eq(fairnessBreachReviews.runId, fairnessRuns.id))
     .where(eq(fairnessRuns.cardId, cardId))
     .orderBy(desc(fairnessRuns.createdAt), desc(fairnessRuns.id))
     .limit(1);
   if (!latest) return null;
   const stale = (latest.runVersion ?? null) !== (latest.cardVersion ?? null);
   if (!stale && !fairnessOutcomeBlocks(latest.outcome as FairnessOutcome)) return null;
+  // ADR-0346 decision 8: while a breach acceptance is in force the run no longer holds the card (its evidence still
+  // shows the breach). Never for a stale run or an inconclusive one: there is nothing accepted about those.
+  if (!stale && latest.outcome === "fail" && latest.accepted === true) return null;
   return {
     runId: latest.id,
     outcome: latest.outcome as FairnessOutcome,
@@ -807,6 +815,8 @@ export function registerFairnessRoutes(app: FastifyInstance, db: Db, opts: { dat
       });
       // ADR-0346 decision 7: every run is signed evidence on its card (never stored unsigned: no key, no evidence row)
       await signFairnessRunEvidenceTx(tx, r!);
+      // ADR-0346 decision 8: a signed breach opens its Approvals Queue item; any later run supersedes earlier items
+      await recordFairnessBreachTx(tx, r!, req.authCtx.userId ?? null);
       return r!;
     });
     return reply.status(201).send({ run: runView(run), note: PREDICTIONS_NOTE });

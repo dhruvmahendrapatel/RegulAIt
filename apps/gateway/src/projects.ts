@@ -466,6 +466,18 @@ export async function projectMrmRequiredBy(db: Db, projectId: string | null | un
   return effectiveCompliancePolicy(await profilesForTags(db, tags)).mrmRequiredBy;
 }
 
+/**
+ * ADR-0346 decision 9: the classification tags on a project whose compliance profile (its ACTIVE version, through the
+ * one `profilesForTags` funnel) requires the fairness promotion gate. OR-composed like `mrmRequiredBy`: NULL and false
+ * never relax anything. Empty for no project, an unclassified one, or profiles with no such requirement.
+ */
+export async function projectFairnessGateRequiredBy(db: Db, projectId: string | null | undefined): Promise<string[]> {
+  if (!projectId) return [];
+  const tags = await projectClassifications(db, projectId);
+  if (tags.length === 0) return [];
+  return (await profilesForTags(db, tags)).filter((p) => p.fairnessGateRequired === true).map((p) => p.tag).sort();
+}
+
 /** ADR-0347: the shortest agent memory lifetime any classification on the project sets (null = none sets one) */
 export async function projectMemoryTtlHours(db: Db, projectId: string): Promise<number | null> {
   const tags = await projectClassifications(db, projectId);

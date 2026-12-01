@@ -126,6 +126,8 @@ export const APPROVAL_OBJECT_TYPES = [
   "ai_saas_remediation",
   // ADR-0340 slice 3: moving one running workflow instance to another template version (stageId = migration:<id>)
   "workflow_migration",
+  // ADR-0346 slice 3b: accepting a fairness run's breach for a bounded time (stageId = __fairness_breach__:<run id>)
+  "fairness_breach",
 ] as const;
 export type ApprovalObjectType = (typeof APPROVAL_OBJECT_TYPES)[number];
 
@@ -161,6 +163,7 @@ export const APPROVAL_OBJECT_TYPE_LABELS: Record<ApprovalObjectType, string> = {
   agent_containment: "rogue-agent containment",
   ai_saas_remediation: "AI SaaS conversation deletion",
   workflow_migration: "workflow instance migration",
+  fairness_breach: "fairness breach acceptance",
 };
 
 /**

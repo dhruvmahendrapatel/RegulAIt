@@ -1742,6 +1742,8 @@ export const auditLog = pgTable(
         "model_card",
         // ADR-0222 (P13(a)): an uploaded fairness evaluation dataset (its runs audit as the model card they measure)
         "fairness_dataset",
+        // ADR-0346 slice 3b: a fairness breach acceptance in the approvals queue (the decide path audits by kind)
+        "fairness_breach",
         // ADR-0046: an admin creating or deleting an approval ROUTING RULE.
         // Authoring one changes whose queue every matching approval lands in
         // from that moment on, so it is a governed act in its own right. The
