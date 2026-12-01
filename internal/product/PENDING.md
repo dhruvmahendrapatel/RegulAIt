@@ -31,9 +31,8 @@ Also open from B3:
 B2, B0 and B6 stay owner-blocked (P20 open questions 1, 2, 4 and 5 in ADR-0231).
 
 **E43 follow-ups (ADR-0362 §Cost, 2026-11-24).**
-1. Give the `contentextract` runner a short idle interval or a long-poll lease. Today an idle runner polls every 5 s,
-   and that wait dominates an inspected dispatch's latency. Extraction itself takes about 40–130 ms for text formats
-   and about 350 ms per scanned page.
+1. Done (2026-12-01): the `contentextract` runner polls every 500 ms when idle (was 5 s), with a bounded
+   `REGULAIT_RUNNER_IDLE_MS` override (ADR-0362 §Cost, "Follow-up built").
 2. Once the image is admissible, time it end to end under gVisor.
 
 **P8a and P8b — DONE (ADR-0239 "As built: P8a and P8b", 2026-11-21, lane E48).** The hand-written MCP and resource
