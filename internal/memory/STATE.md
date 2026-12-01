@@ -116,6 +116,15 @@ roadmap: ../product/ROADMAP.md
 ## Where we are (read this paragraph first)
 <!-- fold:state-recap newest-first -->
 
+**2026-11-30 - MCP stored tool definitions ([ADR-0311](../decisions/0311-mcp-2026-07-28-conformance.md); lane N-MCP).**
+A stdio server's stored manifest now keeps `outputSchema`, `title` and every annotation:
+- the manifest sync writes the whole served definition to `mcp_tools.definition` (pending migration
+  `mcp_tool_definition`), only for tools admission and definition pinning let through;
+- the stored manifest serves it whole, while the row's name, description, input schema and stored kind
+  (`readOnlyHint`) still win; a row synced before the column serves its columns until its next sync.
+- admission now reads every field of a tool definition (`mcp-admission/4`: `title`, `outputSchema`, annotations,
+  `_meta` and any unknown key), so a directive hidden outside the description holds the server under `enforce`.
+
 **2026-11-14 - Lane L2, P20 slice B3: agent gateway connections, the ARD import and pending cards ([ADR-0231 amendment](../decisions/0231-sap-joule-agents-over-a2a.md), migration `pending/a2a_gateway_connections`, numbered at merge).**
 An admin connects an SAP Agent Gateway. The connection is off by default under `sapAgentGatewayEnabled`, and setting it up is a
 step-up. The admin imports its ARD catalogue: the import lists candidates and registers nothing on its own. The admin registers
