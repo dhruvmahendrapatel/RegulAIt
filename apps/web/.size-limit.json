@@ -67,6 +67,7 @@
       "dist/assets/palette-????????.js",
       "dist/assets/preload-helper-????????.js",
       "dist/assets/react-????????.js",
+      "dist/assets/useInfiniteQuery-????????.js",
       "dist/assets/views.module-????????.js"
     ],
     "gzip": true,
@@ -445,12 +446,6 @@
     "limit": "14.0 kB"
   },
   {
-    "name": "chunk: admin-ai-saas",
-    "path": "dist/assets/admin-ai-saas-????????.js",
-    "gzip": true,
-    "limit": "10.5 kB"
-  },
-  {
     "name": "chunk: admin-agent-risk",
     "path": "dist/assets/admin-agent-risk-????????.js",
     "gzip": true,
@@ -461,6 +456,12 @@
     "path": "dist/assets/admin-ai-governance-????????.js",
     "gzip": true,
     "limit": "125.5 kB"
+  },
+  {
+    "name": "chunk: admin-ai-saas",
+    "path": "dist/assets/admin-ai-saas-????????.js",
+    "gzip": true,
+    "limit": "10.5 kB"
   },
   {
     "name": "chunk: admin-approvals-audit",
@@ -755,6 +756,12 @@
     "path": "dist/assets/useCaseLifecycle-????????.js",
     "gzip": true,
     "limit": "4.0 kB"
+  },
+  {
+    "name": "chunk: useInfiniteQuery",
+    "path": "dist/assets/useInfiniteQuery-????????.js",
+    "gzip": true,
+    "limit": "2.5 kB"
   },
   {
     "name": "chunk: useMutation",
