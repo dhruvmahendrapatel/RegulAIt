@@ -150,6 +150,7 @@ const BY_ROUTE: Record<string, keyof typeof G> = {
   "/admin/guardrails": "rails",
   "/admin/sensitivity-labels": "tag", // ADR-0363
   "/admin/content-trust": "shield", // ADR-0193 (I4)
+  "/admin/agent-memory": "history", // ADR-0347 slice 2
   "/admin/model-policy": "modelGrid",
   "/admin/prompt-versions": "history",
   "/admin/simulation": "flask",

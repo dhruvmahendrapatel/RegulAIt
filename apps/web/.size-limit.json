@@ -458,6 +458,12 @@
     "limit": "7.0 kB"
   },
   {
+    "name": "chunk: admin-agent-memory",
+    "path": "dist/assets/admin-agent-memory-????????.js",
+    "gzip": true,
+    "limit": "6.7 kB"
+  },
+  {
     "name": "chunk: admin-agent-risk",
     "path": "dist/assets/admin-agent-risk-????????.js",
     "gzip": true,

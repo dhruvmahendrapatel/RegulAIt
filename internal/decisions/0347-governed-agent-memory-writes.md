@@ -162,3 +162,12 @@ recall is already pinned by the P25 baselines, and the ADR-0140 PII detector. No
     main, but its proofs are runtime engines, so the test is registered as a `behaviour` control on
     `memory_context_exploit`.
   - **Owner question 2 still open:** PII is quarantined, and an admin may release it. Redact-in-place remains open.
+- **Admin screen** (lane E28, slice-2 UI PR): Agent memory at `/admin/agent-memory`, in Policies & gates beside Content
+  trust, closes every slice-2 `KNOWN_UI_GAPS` entry (the gap file is deleted).
+  - The Quarantine tab lists held writes (held by default) without their text.
+  - Opening one reads its text, which the gateway audits, and offers Release and Purge. Each is confirmed first, then
+    goes through the step-up.
+  - The Stored memory tab lists shared context or builder memory with provenance and expiry, and offers Expire now
+    (no step-up) and Delete (step-up). A refusal, such as the incident hold, is shown inline.
+  - Model `agentMemoryModel.ts` mirrors the shared vocabularies, and its test fails on drift. The mock spec is
+    `adr0347-agent-memory.mock.spec.ts`, with axe in light and dark. The screen is its own lazy chunk.
