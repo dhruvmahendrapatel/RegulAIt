@@ -2563,6 +2563,13 @@
       "when": 1785381000000,
       "tag": "0446_users_scim_name_title",
       "breakpoints": true
+    },
+    {
+      "idx": 447,
+      "version": "7",
+      "when": 1785382000000,
+      "tag": "0447_mcp_tool_definition",
+      "breakpoints": true
     }
   ]
 }
