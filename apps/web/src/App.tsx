@@ -130,6 +130,7 @@ const ReadSetupPage = screen(() => import("./views/admin/governance/ReadSetupPag
 const EntitlementLinksPage = screen(() => import("./views/admin/governance/EntitlementLinksPage"), "default");
 const EntitlementFindingsPage = screen(() => import("./views/admin/governance/EntitlementFindingsPage"), "default");
 const ProcessAnalyticsPage = screen(() => import("./views/admin/governance/ProcessAnalyticsPage"), "default");
+const WorkflowIncidentsPage = screen(() => import("./views/admin/governance/WorkflowIncidentsPage"), "default");
 // P3 (#453 c6527514889): each long operations/cost area is one lazy chunk whose module owns its nested <Routes> — the
 // overview at the index, each full list on its own page — so the sub-pages add nothing to the entry bundle.
 const McpServersArea = screen(() => import("./screens/admin-integrations"), "McpServersArea");
@@ -372,6 +373,7 @@ function ApplicationRoutes() {
                 <Route path="workflow-templates/sub-processes" element={<SubProcessesPage />} />
                 <Route path="workflow-templates/:templateId/builder" element={<PipelineBuilderPage />} />
                 <Route path="process-analytics" element={<ProcessAnalyticsPage />} />
+                <Route path="workflow-incidents" element={<WorkflowIncidentsPage />} />
                 <Route path="agents/*" element={<AgentsArea />} />
                 <Route path="model-credentials" element={<ModelCredentialsPage />} />
                 <Route path="custom-providers" element={<CustomProvidersPage />} />
