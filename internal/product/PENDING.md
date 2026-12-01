@@ -108,8 +108,8 @@ tenants before GA (built from vendor documentation; contract tests pin it), incl
 delivery timestamp, so freshness need not rest on the event's own `createdAt` (review of #979). (d was done on 2026-11-23: the
 isolation lifecycle is `EDR_ISOLATION_MACHINE`, an ADR-0348 `defineMachine` registered in `STATE_MACHINES`.)
 
-- **E39 CMDB sync follow-ups (ADR-0358).** (a) The CMDB connector screen for the nine `/v1/cmdb/*` routes (#453); remove
-  the affordance-census exemption for the credential DELETE when it lands. (b) Apply a CMDB-reported owner to a RegulAIt
+- **E39 CMDB sync follow-ups (ADR-0358).** (a) Done: the CMDB connectors screen (`/admin/cmdb`) covers the nine `/v1/cmdb/*` routes, and the
+  affordance-census exemption for the credential DELETE is removed. (b) Apply a CMDB-reported owner to a RegulAIt
   agent as an explicit, audited admin act per item (today it is recorded only). (c) OAuth client-credentials auth for
   ServiceNow. (d) A live test against a ServiceNow developer instance (owner-gated, lane E11). (e) A second adapter
   (NetBox, Apache-2.0) if a customer asks.

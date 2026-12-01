@@ -179,6 +179,7 @@ const BY_ROUTE: Record<string, keyof typeof G> = {
   "/admin/admission": "shield",
   "/admin/git-connections": "branch",
   "/admin/pm-connections": "kanban",
+  "/admin/cmdb": "cloud",
   "/admin/deploy-targets": "cloud",
   "/admin/cost": "dollar",
   "/admin/cost-consolidation": "merge",

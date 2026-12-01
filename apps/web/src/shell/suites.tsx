@@ -303,6 +303,8 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       { label: "Admission review", to: "/admin/admission" },
       { label: "Git connections", to: "/admin/git-connections" },
       { label: "PM connections", to: "/admin/pm-connections" },
+      // ADR-0358 (E39) — export the AI asset inventory to a ServiceNow CMDB, next to the other outbound connections
+      { label: "CMDB connectors", to: "/admin/cmdb" },
       { label: "Deploy targets", to: "/admin/deploy-targets" },
       // ADR-0173 batch 2b — signed outbound notifications: what leaves this
       // deployment and to where, under the same egress guard as the endpoints
