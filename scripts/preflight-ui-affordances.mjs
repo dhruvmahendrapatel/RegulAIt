@@ -116,6 +116,7 @@ export const NO_REMOVE_BY_DESIGN = new Map([
   ["/v1/runs", "a run is an execution record the audit trail and cost ledger point at"],
   ["/v1/pipeline-runs", "ADR-0232 (lane E49): a pipeline run is the evidence record of one governed run of one template version; the database refuses its deletion, and its workflow instance is aborted through the engine"],
   ["/v1/evals/runs", "an evaluation run is a result record that model-risk sign-offs cite"],
+  ["/v1/repetitive-asks/clusters/:x/eval", "ADR-0328 slice 3a: an eval-gate run is the evidence a switch request will cite; a newer run supersedes it as the gate, and it goes with its cluster (FK cascade)"],
   ["/v1/model-artifacts/:x/lineage", "a model file's derivation is provenance evidence, recorded once and never edited or removed; it goes with the file when the file is deleted, and its audit row keeps the record (lane L7, P14)"],
   ["/v1/engine-runner/runs/:x/task/frames", "frames are the runner's output stream for one run, append-only"],
   ["/v1/governance/alerts/:x/remediation", "a remediation plan is part of the alert's record; the alert closes, the plan stays"],

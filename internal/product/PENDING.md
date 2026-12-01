@@ -178,9 +178,13 @@ the step-up. **Still open:** the `skippable` checkbox on check stages in the pip
   for one agent through `findRepetitiveAsks`. It stores clusters as span ids, fingerprints and counts only, never text.
   Each cluster gets a suggested cheaper entitled agent from `routeModel` and a projected monthly saving. A read-only
   admin route, with a route census entry and a KNOWN_UI_GAPS entry for UI-D.
-- (3) The eval gate: a sample of the cluster becomes an eval dataset, and `runEvalSuite` must pass for the candidate.
-  Then a shadow period.
-- (4) The switch: a step-up request decided by a named administrator in the approvals queue. Serving narrows
+- (3a) The eval gate: built (ADR-0328 as built, slice 3a).
+- (3b) The shadow period, answered by the owner (D-2026-12-01-01, ADR-0328): a sampled live shadow, off by default,
+  turned on per cluster with a step-up, at a capped sample rate and under a cost cap, charged to the original call's
+  project. Built after the slice 3a PR merges.
+- (4) The switch (refused unless `loadRepetitiveAskEvalGate` reads `passed` and, where a shadow ran, its result
+  passed): a step-up request decided by a named
+  administrator in the approvals queue. Serving narrows
   `routeModel`'s candidates to the approved agent for asks in the cluster, recorded as a `model_routing` cost event.
   One-action revert.
 
