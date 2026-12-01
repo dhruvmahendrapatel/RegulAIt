@@ -145,6 +145,7 @@ const McpDefinitionPinsPage = screen(() => import("./views/admin/integrations/Mc
 const McpPinningPage = screen(() => import("./views/admin/integrations/McpPinning"), "McpPinningPage");
 const GitConnectionsPage = screen(() => import("./screens/admin-integrations"), "GitConnectionsPage");
 const PmConnectionsPage = screen(() => import("./screens/admin-integrations"), "PmConnectionsPage");
+const PmTriggersPage = screen(() => import("./screens/admin-integrations"), "PmTriggersPage");
 const DeployTargetsPage = screen(() => import("./screens/admin-integrations"), "DeployTargetsPage");
 const EnginesArea = screen(() => import("./screens/admin-integrations"), "EnginesArea");
 const CostDashboardPage = screen(() => import("./screens/admin-cost-optimization"), "CostDashboardPage");
@@ -406,6 +407,8 @@ function ApplicationRoutes() {
                 <Route path="admission" element={<AdmissionReviewPage />} />
                 <Route path="git-connections" element={<GitConnectionsPage />} />
                 <Route path="pm-connections" element={<PmConnectionsPage />} />
+                {/* ADR-0356 (lane N-PM) */}
+                <Route path="pm-connections/:name/triggers" element={<PmTriggersPage />} />
                 <Route path="deploy-targets" element={<DeployTargetsPage />} />
                 {/* ADR-0187 (X26) */}
                 <Route path="engines/*" element={<EnginesArea />} />
