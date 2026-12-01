@@ -24,6 +24,7 @@ const dbSrc = path.resolve(here, "../../../packages/db/src");
 /** every gateway module that writes a `receiptClass: "decision"` audit row (B2's list) */
 const DECISION_WRITERS = [
   "a2a.ts", // ADR-0219/ADR-0251: remote agent calls (insert(auditLog) on the chained handle)
+  "agent-response-effects.ts", // ADR-0354 slice 2: a session end that could not be applied after a block_session/disable refusal (insert(auditLog) on the chained handle)
   "agent-setup-assist.ts", // ADR-0205: the setup assistant's refused model draft (insert(auditLog) on the chained handle)
   "agents-connectors.ts", // agent dispatch: lifecycle, PII, egress and fallback refusals
   "app.ts", // advisory evaluate callouts and builder approval resumes

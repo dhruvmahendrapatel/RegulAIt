@@ -74,6 +74,7 @@ import {
   type DispatchGuardrails,
 } from "./guardrails.js";
 import { approvalTargetForServer, auditPolicyChangedRefusal, decisionPolicyStillCurrent, governedEvaluate, type RetiredApproval } from "./governed-evaluate.js";
+import { applyAgentResponseEffectsInTx, type AgentResponseEffects } from "./agent-response-effects.js";
 import { decodeMcpBlobs, prepareMcpPiiAction, redactMcpResult, scannableMcpText } from "./mcp-pii.js";
 import { MCP_LABEL_WITHHELD_MARKER, mcpResultLabelGate } from "./mcp-labels.js";
 import { abacPrincipalFromRequest, type AbacPrincipalContext } from "./abac-principal.js";
@@ -1286,6 +1287,8 @@ async function executeGovernedToolCallInner(
     const decisionAuditId = randomUUID();
     let stdioPlacement: GovernedStdioPlacement | null = null;
     const stdioClosure = serverRow.transport === "stdio" ? checkStdioClosure(serverRow.stdioCommandDigest, serverRow.stdioCommand, serverRow.stdioArgs) : null;
+    // ADR-0354 §7: a `disable` halts the acting agent in this transaction; a `block_session` ends its run after commit
+    let responseEffects: AgentResponseEffects | null = null;
     const recorded = await db.transaction(async (tx) => {
       if (!(await decisionPolicyStillCurrent(tx as unknown as Db, { policyEpoch, killSwitch }, { serverId, toolName }))) return false;
       // ADR-0251 P-01b HARD WINDOW: an allowed call counts its rate windows again under the per-user rate lock, held to
@@ -1294,6 +1297,13 @@ async function executeGovernedToolCallInner(
         const rechecked = await rateRecheck(tx as unknown as Db);
         if (rechecked.effect !== "allow") decision = rechecked;
       }
+      responseEffects = await applyAgentResponseEffectsInTx(tx as unknown as Db, {
+        response: decision.response,
+        userId,
+        actor: delegatedActor,
+        decisionAuditId,
+        surface: "mcp_tool",
+      });
       if (decision.effect === "allow" && stdioClosure?.ok) {
         stdioPlacement = await placeGovernedStdio(tx as unknown as Db, decisionAuditId, {
           ...(await stdioPlacementContext(tx as unknown as Db, { userId, projectId, delegationGrantId: args.delegationGrantId ?? null, principal: args.principal ?? null })),
@@ -1342,6 +1352,8 @@ async function executeGovernedToolCallInner(
         killSwitch,
         // ADR-0354: every decision row records the response the agent was given (allow, advise, correct, ...)
         agentResponse: agentResponseAuditFacts(decision),
+        // ADR-0354 §7: what the response's side effects did (the halt) and will do (the session end, after commit)
+        ...(responseEffects ? { responseEffects: (responseEffects as AgentResponseEffects).facts } : {}),
         receiptClass: "decision",
         // ADR-0190 I4: the placement this decision made (its row is keyed to this audit row)
         ...(stdioPlacement
@@ -1374,6 +1386,7 @@ async function executeGovernedToolCallInner(
       });
       return { kind: "denied", decision: refusal };
     }
+    await (responseEffects as AgentResponseEffects | null)?.afterCommit?.(db);
 
     // ADR-0190 I4: the executor's stdio window must find the session as soon as its report is accepted
     const linked = stdioPlacement as GovernedStdioPlacement | null;

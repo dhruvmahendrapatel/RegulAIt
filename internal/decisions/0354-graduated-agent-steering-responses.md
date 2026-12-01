@@ -1,7 +1,8 @@
 # ADR-0354: Graduated, agent-steering responses: advise, correct, block session, disable
 
 - **Status**: Proposed (lane E35, slice 1 built: the vocabulary, Cedar policy modes, advise and correct on the MCP
-  path; block session and disable are declared and refused at write time until slice 2 wires their side effects)
+  path; slice 2a: block session and disable wired on the MCP paths, still refused at write time until slice 2b wires
+  the model, connector and A2A paths)
 - **Date**: 2026-11-17
 - **Index**: Graduated, agent-steering responses (advise, correct, block session, disable) on one vocabulary
 - **Builds on**: [ADR-0040](0040-abac-policy-as-code.md) (Cedar ABAC), [ADR-0251](0251-one-governed-decision-core.md)
@@ -155,3 +156,40 @@ routes, `requireStepUp(settings_relax)`, `scanAdmissionUnits` and `SKILL_SKIPPED
 ## Owner questions open
 
 None blocking. Slice 2 builds block_session and disable on the secure defaults in section 7.
+
+## As built
+
+### Slice 2a: the side effects on the MCP paths (2026-11-30, lane N-GOV)
+
+Slice 2 is split in two PRs so that no stored policy can promise a side effect a surface does not apply. 2a wires the
+effects on the MCP tool path and the MCP protocol path. The write-time refusal (`422 response_not_yet_enforced`) stays
+until 2b wires the model, connector and A2A paths (`governedEvaluateResource`, `governedModelGate`) and lifts it.
+
+- **One helper, `applyAgentResponseEffectsInTx`** (`apps/gateway/src/agent-response-effects.ts`), called in the
+  transaction that writes the decision row (`mcp-proxy.ts`, `mcp-protocol.ts`). It does nothing for any response other
+  than `block_session` and `disable` (no read, no write).
+- **disable** halts the acting agent: the LEAF of the stored actor chain (`GovernedActor.chain.actors`, last), mapped
+  through `workload_identities` to a registry agent (ADR-0124's `haltAgentInTx`) or a builder agent (ADR-0366's
+  `haltBuilderAgentInTx`). The halt commits with the decision row or not at all. It can set a halt, never lift one, so
+  it is narrowing by construction and applies under every dial (lane E19's `killSwitchNarrowingOnly` never refuses a
+  narrowing change). Its audit row is the halt's own (`execution-agent-halted`, `via: "abac-response"`, naming the
+  decision row and the policy). A call with no delegated agent (a person's own call) halts nothing; another identity
+  kind (engine runner, endpoint agent, and so on) has no halt here and is recorded as `agent_kind_not_haltable`.
+- **block_session** (and `disable`, whose table row also ends the session) ends the orchestration run the call belongs
+  to, read only from STORED state: the call's delegation grant's `run_id`, else its root grant's, and only a grant of
+  the call's own sponsor. Never from caller-supplied context (`contextId`, `detail.runId`), so a call can never end
+  another person's run. The abort runs AFTER the decision row commits, in its own transaction, through the ordinary run
+  funnel (`endRunForAgentResponse` → `applyRunEvent`: `run-event:abort`, pending approvals superseded, parent workflow
+  notified, trace closed), so the decision transaction never holds a run lock. A run that is already terminal or not
+  the sponsor's is left alone. A failure to end the run is audited (`response-block-session-failed`); the call is
+  already refused either way. A call with no session is a plain deny recorded with `endSession: true, sessionRunId:
+  null, sessionEnded: false`.
+- **Audit.** Every decision row carries `detail.agentResponse` (the MCP protocol path now writes it too) and, for these
+  two responses, `detail.responseEffects` (`endSession`, `sessionRunId`, `quarantineAgent`, `quarantined` or
+  `quarantineSkipped`).
+- **Tests.** `zz-adr0354-slice2-response-effects.test.ts`: the halt (idempotent, audited, the leaf only, rolled back
+  with its transaction); the run end after commit, falling back to the root grant, idempotent, never another sponsor's
+  run, an already-ended run left alone; a person's own call; and end to end, a delegated MCP tool call answered
+  `disable` is refused with its decision row recording the effects, the worker agent halted and its run aborted.
+- **Remaining (2b).** The model, connector and A2A paths, advise and correct guidance on their refusal bodies, then
+  lifting `response_not_yet_enforced`.

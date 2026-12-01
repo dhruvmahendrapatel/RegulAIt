@@ -63,6 +63,7 @@ import {
   estimateNodeCost,
   initialRunState,
   readyNodes,
+  RunStateError,
   transitionRun,
   validateGraph,
   workerTurnCap,
@@ -1952,6 +1953,35 @@ async function applyRunEvent(
   // a `completed` run's trace duration is the run's elapsed time.
   await closeRunTrace(db, applied.run);
   return applied;
+}
+
+/**
+ * ADR-0354 §7 (block_session): end a delegated worker's run because a governed call it made was answered
+ * `block_session` or `disable`. The run must belong to `initiatingUserId` (the call's sponsor). A run that is already
+ * terminal, or unknown, is left alone (`"not_running"`). Otherwise the ordinary abort event is applied through the one
+ * funnel (`applyRunEvent`: kernel transition, event history, `run-event:abort` audit row, pending approvals superseded,
+ * the parent workflow notified, the trace closed). Runs in its own transactions, after the decision has committed.
+ */
+export async function endRunForAgentResponse(
+  db: Db,
+  runId: string,
+  initiatingUserId: string,
+): Promise<"ended" | "not_running"> {
+  const [run] = await db
+    .select({ status: orchestrationRuns.status, initiatingUserId: orchestrationRuns.initiatingUserId })
+    .from(orchestrationRuns)
+    .where(eq(orchestrationRuns.id, runId));
+  if (!run || run.initiatingUserId !== initiatingUserId || run.status === "completed" || run.status === "aborted") {
+    return "not_running";
+  }
+  try {
+    await applyRunEvent(db, runId, { kind: "abort" }, initiatingUserId);
+  } catch (err) {
+    // a concurrent terminal transition between the read and the lock: the run has ended either way
+    if (err instanceof RunStateError) return "not_running";
+    throw err;
+  }
+  return "ended";
 }
 
 /** Close the run's trace + root `run` span on a terminal transition. Silent and
