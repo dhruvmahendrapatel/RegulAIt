@@ -416,10 +416,10 @@ Cursor pre-write paths, Copilot CLI `toolArgs` and file-tool fields, Codex ask a
   the already-guarded machines (STATE_MACHINES.md §2) onto declared tables as their files are next touched. UI: screens
   move to the `lifecycle` field (STATE_MACHINES.md §6, #453).
 
-- **Agent memory quarantine and admin controls (ADR-0347 slice 2, lane E28).** Turn the slice-1 refusal into
-  quarantine with a finding; admin list, expire-now and purge (step-up, evidence hold); the expiry sweep beside the
-  ADR-0185 I3 sweeps; the false-instruction proof test, registered in lane E26's risk/control/test registry once it is
-  on main. UI tracked on #453.
+- **Agent memory quarantine and admin controls (ADR-0347 slice 2, lane E28).** Built in the slice-2 PR: quarantine
+  as the finding, admin list/read/release/purge and stored-memory list/expire/purge (step-up, incident hold), the
+  `agent-memory-expiry-sweep`, and the proof test registered as a behaviour control. Remaining: the admin screens
+  (#453, `KNOWN_UI_GAPS`), and owner question 2 (redact PII in place instead of quarantining it).
 
 **E27 / ADR-0346 — fairness evaluation, remaining slice and follow-ups.** (3) evaluation and schedule APIs (a definition
 looser than the strict defaults behind a `settings_relax` step-up), breach approvals through the one Approvals Queue

@@ -1192,6 +1192,7 @@ export function registerBuilderRoutes(app: FastifyInstance, db: Db, opts: Builde
       userId: viewer.userId,
       objectType: "builder_agent",
       objectId: agent.id,
+      quarantine: { store: "builder_agent_memory", builderAgentId: agent.id, content: body.content },
     });
     if (!memoryGate.ok) return reply.status(memoryGate.status).send(memoryGate.body);
     const row = await withAgentEvidenceHold(db, req, reply, agent.id, "memory (add)", async (db) => {

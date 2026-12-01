@@ -575,6 +575,14 @@ export const ROUTE_STABILITY: Readonly<Record<string, Stability>> = {
   "GET /v1/inventory/agents": "internal",
   "GET /v1/inventory/agents/export.xlsx": "internal",
   "GET /v1/inventory/memory-stores": "internal",
+  // ADR-0347 slice 2 (lane E28): agent memory quarantine and admin controls
+  "GET /v1/agent-memory/quarantine": "internal",
+  "GET /v1/agent-memory/quarantine/:quarantineId": "internal",
+  "POST /v1/agent-memory/quarantine/:quarantineId/release": "internal",
+  "POST /v1/agent-memory/quarantine/:quarantineId/purge": "internal",
+  "GET /v1/agent-memory/items": "internal",
+  "POST /v1/agent-memory/items/:store/:itemId/expire": "internal",
+  "POST /v1/agent-memory/items/:store/:itemId/purge": "internal",
   // ADR-0186 (batch 4, §4.9) — internal: published to the SPA and Codex, not
   // frozen into the public contract while the slices land.
   "POST /v1/auth/passkeys/registration-options": "internal",
@@ -2414,6 +2422,14 @@ export const ROUTE_TAGS: Readonly<Record<string, string>> = {
   "GET /v1/inventory/agents": "inventory",
   "GET /v1/inventory/agents/export.xlsx": "inventory",
   "GET /v1/inventory/memory-stores": "inventory",
+  // ADR-0347 slice 2 (lane E28): agent memory quarantine and admin controls
+  "GET /v1/agent-memory/quarantine": "inventory",
+  "GET /v1/agent-memory/quarantine/:quarantineId": "inventory",
+  "POST /v1/agent-memory/quarantine/:quarantineId/release": "inventory",
+  "POST /v1/agent-memory/quarantine/:quarantineId/purge": "inventory",
+  "GET /v1/agent-memory/items": "inventory",
+  "POST /v1/agent-memory/items/:store/:itemId/expire": "inventory",
+  "POST /v1/agent-memory/items/:store/:itemId/purge": "inventory",
   // ADR-0186 (batch 4)
   "POST /v1/auth/passkeys/registration-options": "auth",
   "POST /v1/auth/passkeys": "auth",

@@ -41,7 +41,7 @@ import {
 } from "./csv-export.js";
 import { afterCursorDesc, atTextSql } from "./pagination.js";
 import { databaseNow } from "./db-clock.js";
-import { expiresAtSql, governMemoryWrite, resolveRunProvenance } from "./memory-governance.js";
+import { contextReleaseWriters, expiresAtSql, governMemoryWrite, resolveRunProvenance } from "./memory-governance.js";
 import { memoryTrustFloor } from "./memory-write-gate.js";
 import { recordContextRevision } from "./lineage.js";
 import {
@@ -2074,6 +2074,8 @@ export function registerProjectRoutes(app: FastifyInstance, db: Db) {
       producedByNodeId?: string | undefined;
       /** ADR-0347: a shorter lifetime than the policy's, in hours */
       expiresInHours?: number | undefined;
+      /** ADR-0347 slice 2: an admin's release of this quarantined write (the scan is not re-run; all else is) */
+      releasingQuarantineId?: string | undefined;
     },
   ) {
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
@@ -2124,6 +2126,19 @@ export function registerProjectRoutes(app: FastifyInstance, db: Db) {
       userId,
       objectType: "project",
       objectId: projectId,
+      quarantine: {
+        store: "project_context",
+        projectId,
+        key: args.key,
+        content: args.content,
+        baseRevision: args.baseRevision,
+        teamId,
+        sourceArtifactId: args.sourceArtifactId ?? null,
+        runId: provenance.runId,
+        nodeId: provenance.nodeId,
+        agentId: provenance.agentId,
+      },
+      releasingQuarantineId: args.releasingQuarantineId,
     });
     if (!memoryGate.ok) return reply.status(memoryGate.status).send(memoryGate.body);
 
@@ -2214,6 +2229,7 @@ export function registerProjectRoutes(app: FastifyInstance, db: Db) {
             ttlHours: memoryGate.ttlHours,
             expiresAt: item!.expiresAt,
             ...(memoryGate.hits.length ? { memoryScanHits: memoryGate.hits } : {}),
+            ...(args.releasingQuarantineId ? { releasedFromQuarantineId: args.releasingQuarantineId } : {}),
           },
           effect: conflicting ? "require_approval" : "allow",
           ruleId: conflicting ? "project-context-conflict" : "project-context-contributed",
@@ -2269,6 +2285,15 @@ export function registerProjectRoutes(app: FastifyInstance, db: Db) {
     const { projectId } = projectIdParam.parse(req.params);
     const body = contributeContextSchema.parse(req.body);
     return writeContextRevision(req, reply, projectId, body);
+  });
+
+  // ADR-0347 slice 2: an admin's release of a quarantined context write finishes it through this same path, as its
+  // original writer, so every check but the scan runs again (memory-quarantine.ts)
+  contextReleaseWriters.set(app, async (writer, projectId, args) => {
+    let out: { status: number; body: unknown } = { status: 500, body: null };
+    const capture = { status: (status: number) => ({ send: (body: unknown) => (out = { status, body }) }) };
+    await writeContextRevision({ authCtx: writer }, capture, projectId, args);
+    return out;
   });
 
   // §9.4 promote-to-shared: copy a team-local workflow artifact into the

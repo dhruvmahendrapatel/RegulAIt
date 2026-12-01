@@ -49,9 +49,11 @@
  * a module cycle (M-070).
  */
 import {
+  agentMemoryQuarantine,
   aiIncidentLinks,
   aiIncidents,
   and,
+  approvals,
   asc,
   auditLog,
   builderAgentMemory,
@@ -71,10 +73,15 @@ import {
 import type { SchedulerJobDefinition } from "./scheduler.js";
 import { loadOrgSettings } from "./org-settings.js";
 import { lockEvidenceHoldsShared } from "./agent-evidence-hold.js";
+import { AGENT_MEMORY_EXPIRED_GRACE_HOURS, AGENT_MEMORY_QUARANTINE_MACHINE } from "@regulait/shared";
+import { whereFrom } from "./state-transition.js";
+import { supersedeOlderRevisionsSql } from "./memory-governance.js";
 
 export const MEMORY_RETENTION_JOB_NAMES = {
   semanticCachePurge: "semantic-cache-purge-sweep",
   conversationRetention: "conversation-retention-sweep",
+  /** ADR-0347 slice 2: expired agent memory and undecided quarantine */
+  agentMemoryExpiry: "agent-memory-expiry-sweep",
 } as const;
 
 /** stable rule ids — the strings an operator greps the audit log for */
@@ -83,6 +90,8 @@ export const MEMORY_RETENTION_RULE_IDS = {
   conversationPurged: "conversation-retention-purged",
   /** a person's DELETE of a conversation an incident holds (409) */
   conversationDeleteHeld: "conversation-delete-refused-incident-hold",
+  agentMemoryPurged: "agent-memory-expired-purged",
+  agentMemoryQuarantineExpired: "agent-memory-quarantine-expired",
 } as const;
 
 const NIL = "00000000-0000-0000-0000-000000000000";
@@ -95,6 +104,9 @@ export const PURGE_MAX_BATCHES = 20;
 /** `audit_log.object_type` values this module writes (schema.ts enum, type-only) */
 const OBJECT_CONVERSATION = "conversation" as const;
 const OBJECT_SEMANTIC_CACHE = "semantic_cache" as const;
+const OBJECT_AGENT_MEMORY = "agent_memory" as const;
+/** projects.ts' conflict stage prefix (`CONTEXT_CONFLICT_PREFIX`), restated: importing projects.ts here closes a cycle */
+const CONTEXT_CONFLICT_STAGE_PREFIX = "__context_conflict__:";
 
 // ---------------------------------------------------------------------------
 // the hold predicates
@@ -124,6 +136,22 @@ export function conversationHeldSql(): Promise<SQL> {
 /** the hold for the semantic-cache row in scope */
 export function semanticCacheHeldSql(): Promise<SQL> {
   return heldByOpenIncident(sql`${semanticCache.agentId}`);
+}
+
+/** the hold for an agent-memory row: an open incident covers the agent it belongs to, or the agent that wrote it */
+function agentMemoryHeldSql(agentIdText: SQL): Promise<SQL> {
+  return heldByOpenIncident(agentIdText);
+}
+
+/**
+ * Is this agent's memory evidence an incident not yet closed holds? The same hold the sweep applies, for an admin's
+ * purge (memory-quarantine.ts): call it inside the purge's transaction after `lockEvidenceHoldsShared`.
+ */
+export async function agentMemoryIsHeld(tx: Db, agentId: string): Promise<boolean> {
+  const held = await agentMemoryHeldSql(sql`${agentId}::uuid`);
+  const res = await tx.execute(sql`SELECT ${held} AS held`);
+  const rows = (res as unknown as { rows?: Array<{ held: boolean }> }).rows ?? (res as unknown as Array<{ held: boolean }>);
+  return rows[0]?.held === true;
 }
 
 /** the instant before which a conversation's last activity means it has expired */
@@ -409,6 +437,161 @@ export async function runConversationRetentionSweep(
   return { purged, retentionDays, held: heldRows.length, heldIds: heldRows.map((r) => r.id), more };
 }
 
+export interface AgentMemoryExpiryResult {
+  builderMemoryPurged: number;
+  contextPurged: number;
+  /** older context revisions expired because their accepted head was deleted (never resurrected) */
+  contextSuperseded: number;
+  quarantineExpired: number;
+  /** past their time but kept because an incident not yet closed holds them (up to one batch each) */
+  held: number;
+  more: boolean;
+}
+
+/**
+ * `agent-memory-expiry-sweep` (ADR-0347 slice 2): readers stop at `expires_at`; this deletes the row once it has also
+ * been visible in history for AGENT_MEMORY_EXPIRED_GRACE_HOURS, and closes a quarantined write nobody decided by its
+ * `held_until` (its text cleared, status `expired`). Database clock throughout. Held: a row whose agent (the builder
+ * agent it belongs to, or the agent that wrote it) an incident not yet closed covers, whatever the D4 hold toggle says
+ * (as the other sweeps). A
+ * context revision a pending conflict approval names is kept for its arbiter. Deleting an accepted context revision
+ * expires that key's older revisions in the same statement, so an older revision is never supplied in its place.
+ */
+export async function runAgentMemoryExpirySweep(
+  db: Db,
+  actorUserId: string | null = null,
+  opts: Omit<SweepOptions, "onBatchSelected"> = {},
+): Promise<AgentMemoryExpiryResult> {
+  const batch = opts.batch ?? PURGE_BATCH;
+  const maxBatches = opts.maxBatches ?? PURGE_MAX_BATCHES;
+  const cutoff = sql`now() - make_interval(hours => ${AGENT_MEMORY_EXPIRED_GRACE_HOURS})`;
+  const bamHeld = await agentMemoryHeldSql(sql`${builderAgentMemory.agentId}`);
+  const pciHeld = await agentMemoryHeldSql(sql`${projectContextItems.producedByAgentId}`);
+  const qHeld = await agentMemoryHeldSql(sql`coalesce(${agentMemoryQuarantine.builderAgentId}, ${agentMemoryQuarantine.producedByAgentId})`);
+  const pendingConflict = sql`EXISTS (SELECT 1 FROM ${approvals} WHERE ${approvals.stageId} = ${CONTEXT_CONFLICT_STAGE_PREFIX} || ${projectContextItems.id}::text
+    AND ${approvals.status} = 'pending')`;
+  const out: AgentMemoryExpiryResult = { builderMemoryPurged: 0, contextPurged: 0, contextSuperseded: 0, quarantineExpired: 0, held: 0, more: false };
+
+  for (let i = 0; i < maxBatches; i++) {
+    const n = await db.transaction(async (rawTx) => {
+      const tx = rawTx as unknown as Db;
+      await lockEvidenceHoldsShared(tx);
+      const due = tx
+        .select({ id: builderAgentMemory.id })
+        .from(builderAgentMemory)
+        .where(and(sql`${builderAgentMemory.expiresAt} < ${cutoff}`, sql`NOT ${bamHeld}`))
+        .orderBy(asc(builderAgentMemory.expiresAt))
+        .limit(batch);
+      const rows = await tx.delete(builderAgentMemory).where(inArray(builderAgentMemory.id, due)).returning({ agentId: builderAgentMemory.agentId });
+      if (rows.length > 0) {
+        await tx.insert(auditLog).values({
+          userId: actorUserId ?? NIL,
+          objectType: OBJECT_AGENT_MEMORY,
+          objectId: null,
+          detail: { subsystem: "memory-retention", job: MEMORY_RETENTION_JOB_NAMES.agentMemoryExpiry, store: "builder_agent_memory", purged: rows.length, agents: new Set(rows.map((r) => r.agentId)).size, graceHours: AGENT_MEMORY_EXPIRED_GRACE_HOURS },
+          effect: "allow",
+          ruleId: MEMORY_RETENTION_RULE_IDS.agentMemoryPurged,
+          ruleChain: [],
+          reason: `builder agent memory: ${rows.length} item(s) deleted ${AGENT_MEMORY_EXPIRED_GRACE_HOURS} h after they expired`,
+        });
+      }
+      return rows.length;
+    });
+    out.builderMemoryPurged += n;
+    if (n < batch) break;
+    if (i === maxBatches - 1) out.more = true;
+  }
+
+  for (let i = 0; i < maxBatches; i++) {
+    const r = await db.transaction(async (rawTx) => {
+      const tx = rawTx as unknown as Db;
+      await lockEvidenceHoldsShared(tx);
+      const res = await tx.execute(sql`
+        WITH gone AS (
+          DELETE FROM ${projectContextItems} WHERE ${projectContextItems.id} IN (
+            SELECT ${projectContextItems.id} FROM ${projectContextItems}
+             WHERE ${projectContextItems.expiresAt} < ${cutoff} AND NOT ${pciHeld} AND NOT ${pendingConflict}
+             ORDER BY ${projectContextItems.expiresAt} LIMIT ${batch})
+            AND NOT ${pciHeld}
+          RETURNING "id", "project_id", "key", "revision", "accepted"
+        ), older AS (${supersedeOlderRevisionsSql("gone")})
+        SELECT (SELECT count(*) FROM gone)::int AS purged, (SELECT count(DISTINCT "project_id") FROM gone)::int AS projects,
+               (SELECT count(*) FROM older)::int AS superseded`);
+      type Counts = { purged: number; projects: number; superseded: number };
+      const rows = (res as unknown as { rows?: Counts[] }).rows ?? (res as unknown as Counts[]);
+      const row = rows[0] ?? { purged: 0, projects: 0, superseded: 0 };
+      if (row.purged > 0) {
+        await tx.insert(auditLog).values({
+          userId: actorUserId ?? NIL,
+          objectType: OBJECT_AGENT_MEMORY,
+          objectId: null,
+          detail: { subsystem: "memory-retention", job: MEMORY_RETENTION_JOB_NAMES.agentMemoryExpiry, store: "project_context", ...row, graceHours: AGENT_MEMORY_EXPIRED_GRACE_HOURS },
+          effect: "allow",
+          ruleId: MEMORY_RETENTION_RULE_IDS.agentMemoryPurged,
+          ruleChain: [],
+          reason: `shared context: ${row.purged} revision(s) deleted ${AGENT_MEMORY_EXPIRED_GRACE_HOURS} h after they expired` +
+            (row.superseded > 0 ? `; ${row.superseded} older revision(s) of the same keys expired with them` : ""),
+        });
+      }
+      return row;
+    });
+    out.contextPurged += r.purged;
+    out.contextSuperseded += r.superseded;
+    if (r.purged < batch) break;
+    if (i === maxBatches - 1) out.more = true;
+  }
+
+  for (let i = 0; i < maxBatches; i++) {
+    const n = await db.transaction(async (rawTx) => {
+      const tx = rawTx as unknown as Db;
+      await lockEvidenceHoldsShared(tx);
+      const due = tx
+        .select({ id: agentMemoryQuarantine.id })
+        .from(agentMemoryQuarantine)
+        .where(and(eq(agentMemoryQuarantine.status, "held"), sql`${agentMemoryQuarantine.heldUntil} < now()`, sql`NOT ${qHeld}`))
+        .orderBy(asc(agentMemoryQuarantine.heldUntil))
+        .limit(batch);
+      const rows = await tx
+        .update(agentMemoryQuarantine)
+        .set({ status: "expired", content: null, decidedAt: sql`now()` })
+        .where(
+          and(
+            inArray(agentMemoryQuarantine.id, due),
+            whereFrom(agentMemoryQuarantine.status, AGENT_MEMORY_QUARANTINE_MACHINE, "expire"),
+            sql`NOT ${qHeld}`,
+          ),
+        )
+        .returning({ id: agentMemoryQuarantine.id, store: agentMemoryQuarantine.store, heldUntil: agentMemoryQuarantine.heldUntil });
+      if (rows.length > 0) {
+        await tx.insert(auditLog).values(
+          rows.map((r) => ({
+            userId: actorUserId ?? NIL,
+            objectType: OBJECT_AGENT_MEMORY,
+            objectId: r.id,
+            detail: { subsystem: "memory-retention", job: MEMORY_RETENTION_JOB_NAMES.agentMemoryExpiry, store: r.store, heldUntil: r.heldUntil.toISOString() },
+            effect: "allow" as const,
+            ruleId: MEMORY_RETENTION_RULE_IDS.agentMemoryQuarantineExpired,
+            ruleChain: [],
+            reason: `a quarantined ${r.store} write nobody released or purged by ${r.heldUntil.toISOString()} was closed; its text is cleared`,
+          })),
+        );
+      }
+      return rows.length;
+    });
+    out.quarantineExpired += n;
+    if (n < batch) break;
+    if (i === maxBatches - 1) out.more = true;
+  }
+
+  const [[a], [b], [c]] = await Promise.all([
+    db.select({ n: count() }).from(builderAgentMemory).where(and(sql`${builderAgentMemory.expiresAt} < ${cutoff}`, bamHeld)),
+    db.select({ n: count() }).from(projectContextItems).where(and(sql`${projectContextItems.expiresAt} < ${cutoff}`, pciHeld)),
+    db.select({ n: count() }).from(agentMemoryQuarantine).where(and(eq(agentMemoryQuarantine.status, "held"), sql`${agentMemoryQuarantine.heldUntil} < now()`, qHeld)),
+  ]);
+  out.held = Number(a?.n ?? 0) + Number(b?.n ?? 0) + Number(c?.n ?? 0);
+  return out;
+}
+
 /** The scheduler jobs this slice owns (spread by scheduler-jobs.ts). */
 export function memoryRetentionJobDefinitions(): SchedulerJobDefinition[] {
   return [
@@ -437,6 +620,19 @@ export function memoryRetentionJobDefinitions(): SchedulerJobDefinition[] {
         return { itemsProcessed: out.purged, detail: { ...out, heldIds: out.heldIds.slice(0, 50) } };
       },
     },
+    {
+      name: MEMORY_RETENTION_JOB_NAMES.agentMemoryExpiry,
+      description:
+        "ADR-0347 slice 2: deletes shared context and builder agent memory a day after it expired (an accepted " +
+        "revision's older revisions are expired with it, never resurrected), and closes quarantined memory writes " +
+        "nobody decided in time. A row whose agent an incident not yet closed covers is kept until it closes.",
+      adr: "ADR-0347",
+      defaultIntervalSeconds: 3600,
+      run: async (ctx) => {
+        const out = await runAgentMemoryExpirySweep(ctx.db, ctx.actorUserId);
+        return { itemsProcessed: out.builderMemoryPurged + out.contextPurged + out.quarantineExpired, detail: { ...out } };
+      },
+    },
   ];
 }
 
@@ -453,7 +649,7 @@ export interface MemoryStoreView {
   oldestAt: string | null;
   isolation: string;
   retention: {
-    setting: "semanticCacheTtlSeconds" | "conversationRetentionDays" | null;
+    setting: "semanticCacheTtlSeconds" | "conversationRetentionDays" | "agentMemoryTtlHours" | null;
     value: number | null;
     /** the job that deletes past the setting; null = nothing deletes this store yet */
     enforcedBy: string | null;
@@ -482,7 +678,12 @@ export async function memoryStoreInventory(db: Db, now: Date = new Date()): Prom
   const convCutoff = conversationRetentionCutoff(now, settings.conversationRetentionDays);
   const [cacheHeld, convHeld] = await Promise.all([semanticCacheHeldSql(), conversationHeldSql()]);
   const iso = (d: Date | string | null | undefined): string | null => (d ? new Date(d).toISOString() : null);
-  const [[cache], [cacheHeldN], [conv], [convHeldN], [bam], [pci], cacheRun, convRun] = await Promise.all([
+  const memCutoff = sql`now() - make_interval(hours => ${AGENT_MEMORY_EXPIRED_GRACE_HOURS})`;
+  const [bamHeld, pciHeld] = await Promise.all([
+    agentMemoryHeldSql(sql`${builderAgentMemory.agentId}`),
+    agentMemoryHeldSql(sql`${projectContextItems.producedByAgentId}`),
+  ]);
+  const [[cache], [cacheHeldN], [conv], [convHeldN], [bam], [pci], cacheRun, convRun, [bamHeldN], [pciHeldN], memRun] = await Promise.all([
     db.select({ n: count(), oldest: sql<Date | string | null>`min(${semanticCache.createdAt})` }).from(semanticCache),
     db.select({ n: count() }).from(semanticCache).where(and(lt(semanticCache.createdAt, cacheCutoff), cacheHeld)),
     db.select({ n: count(), oldest: sql<Date | string | null>`min(${conversations.updatedAt})` }).from(conversations),
@@ -491,8 +692,17 @@ export async function memoryStoreInventory(db: Db, now: Date = new Date()): Prom
     db.select({ n: count(), oldest: sql<Date | string | null>`min(${projectContextItems.createdAt})` }).from(projectContextItems),
     lastOkRun(db, MEMORY_RETENTION_JOB_NAMES.semanticCachePurge),
     lastOkRun(db, MEMORY_RETENTION_JOB_NAMES.conversationRetention),
+    db.select({ n: count() }).from(builderAgentMemory).where(and(sql`${builderAgentMemory.expiresAt} < ${memCutoff}`, bamHeld)),
+    db.select({ n: count() }).from(projectContextItems).where(and(sql`${projectContextItems.expiresAt} < ${memCutoff}`, pciHeld)),
+    lastOkRun(db, MEMORY_RETENTION_JOB_NAMES.agentMemoryExpiry),
   ]);
-  const noSweep = { setting: null, value: null, enforcedBy: null, lastRunAt: null };
+  // ADR-0347: readers stop at each row's expiry; the sweep deletes it a grace period later
+  const memorySweep = {
+    setting: "agentMemoryTtlHours" as const,
+    value: settings.agentMemoryTtlHours,
+    enforcedBy: MEMORY_RETENTION_JOB_NAMES.agentMemoryExpiry,
+    lastRunAt: memRun,
+  };
   return {
     stores: [
       {
@@ -529,8 +739,8 @@ export async function memoryStoreInventory(db: Db, now: Date = new Date()): Prom
         rows: bam?.n ?? 0,
         oldestAt: iso(bam?.oldest),
         isolation: "per builder agent",
-        retention: noSweep,
-        held: null,
+        retention: memorySweep,
+        held: bamHeldN?.n ?? 0,
         owner: { kind: "org" },
       },
       {
@@ -538,8 +748,8 @@ export async function memoryStoreInventory(db: Db, now: Date = new Date()): Prom
         rows: pci?.n ?? 0,
         oldestAt: iso(pci?.oldest),
         isolation: "per project",
-        retention: noSweep,
-        held: null,
+        retention: memorySweep,
+        held: pciHeldN?.n ?? 0,
         owner: { kind: "org" },
       },
     ],
