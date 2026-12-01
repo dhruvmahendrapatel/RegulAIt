@@ -819,6 +819,9 @@ export type RuleName =
    * policy fact behind that class did not resolve). Applied AFTER this kernel allowed, by the gateway's placement
    * decision (`execution-placement.ts`); it can only turn an allow into a refusal, before any upstream contact. */
   | "execution-profile"
+  /** ADR-0357 §4 — the effective org → business unit → project policy refused the call (an MCP server outside its
+   * allow-list, or a denied tool). Applied by the gateway's decision core (`governed-evaluate.ts`) before the rules. */
+  | "governance-policy"
   | "default-deny";
 
 export const DEFAULT_DENY_RULE_ID = "default-deny";

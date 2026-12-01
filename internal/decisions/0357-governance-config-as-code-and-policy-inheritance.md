@@ -148,6 +148,21 @@ lowers a limit) or `neutral` (a description).
 
 - **The effective-policy view.** `GET /v1/governance-policy/effective?level=…&id=…` returns each rule's effective
   value and the level that set it (`setBy`), in a stable JSON shape agents can read as well as people.
+- **Enforcement at call time (amendment, 2026-12-01, lane E38 follow-up).** The governed decision core (ADR-0251)
+  applies the effective policy of the call's attributed project (org → the project's business unit → the project; an
+  unattributed call, the org layer) before any other rule:
+  - `allowedAgents` refuses a model call, `allowedConnectors` a connector call, and `allowedMcpServers` an MCP call
+    (tool or protocol method) whose target's name is not on the list; `deniedTools` refuses an MCP tool call named
+    `server/tool` on the list. The refusal is rule id `governance-policy`, audited on the call path's own decision row.
+  - Fail closed: a call path runs as its caller, and the layers are admin-only under forced RLS, so an ordinary read
+    would come back empty (a looser policy). The core reads them through `regulait_governance_policy_chain(project)`
+    (migration `governance_policy_call_read`), which enters `rls_membership` in its own `SET` clause like the ADR-0234
+    helpers and returns only that project's chain. A project that does not exist, a layer that no longer parses, an
+    unknown target name and any read error refuse the call.
+  - The other rules (`maxCallsPerHour`, `maxBudgetUsd`, the floors, the required flags, `maxDataSensitivity`,
+    `piiMode`) are stored and resolved but not yet applied; every layer and effective-policy response says which rules
+    are enforced (`enforcement.enforcedRules`, `notEnforcedRules`). No governed call carries a use case yet, so the
+    use-case level is not consulted at call time.
 
 ## Consequences
 

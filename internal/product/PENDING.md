@@ -42,8 +42,8 @@ Resource rate limits are still matched by the `resource.ts` predicate, and they 
 third rule type joins.
 
 **E47 follow-ups — ADR-0224 records of processing (2026-11-21; erasure step-up 2026-12-01).** All governed paths are
-now limited, and completing an erasure needs its own `data_erasure` step-up. Still open: per-call declared purpose and
-per-subject objection enforcement at call time. Owner
+now limited, completing an erasure needs its own `data_erasure` step-up, and an upheld objection is enforced per subject
+at call time. Still open: per-call declared purpose. Owner
 question unchanged: should `privacy_ops_enabled` stay default-off (owner rule 2026-10-30) or move to on under ADR-0180?
 
 - **P2 context graph follow-ups after slice 2 (ADR-0365, lane E46):** the scheduled sync and the work-item-to-run edges are built. Still open:
@@ -93,9 +93,9 @@ Remaining:
   credential reports `controlScope: unverified`.
 - **Screen.** The admin screen is on #453.
 
-- **AI SaaS remediation follow-ups (ADR-0361 slice 3, lane E42).** (a) The remediation screen on #453 (seven API-only
-  routes). (b) Register `ai_saas_monitor_run` and `ai_saas_remediation` in lane E29's `STATE_MACHINES` registry so
-  `GET /v1/state-machines` lists them (E29 owns the registry). (c) Owner question: whether a conversation delete
+- **AI SaaS remediation follow-ups (ADR-0361 slice 3, lane E42).** (a) Register `ai_saas_monitor_run` and
+  `ai_saas_remediation` in lane E29's `STATE_MACHINES` registry so
+  `GET /v1/state-machines` lists them (E29 owns the registry). (b) Owner question: whether a conversation delete
   should stay blocked under a non-`normal` execution mode (built: blocked, through `runExternalWrite`) or be allowed
   as a narrowing action during an incident.
 
@@ -108,8 +108,8 @@ tenants before GA (built from vendor documentation; contract tests pin it), incl
 delivery timestamp, so freshness need not rest on the event's own `createdAt` (review of #979). (d was done on 2026-11-23: the
 isolation lifecycle is `EDR_ISOLATION_MACHINE`, an ADR-0348 `defineMachine` registered in `STATE_MACHINES`.)
 
-- **E39 CMDB sync follow-ups (ADR-0358).** (a) The CMDB connector screen for the nine `/v1/cmdb/*` routes (#453); remove
-  the affordance-census exemption for the credential DELETE when it lands. (b) Apply a CMDB-reported owner to a RegulAIt
+- **E39 CMDB sync follow-ups (ADR-0358).** (a) Done: the CMDB connectors screen (`/admin/cmdb`) covers the nine `/v1/cmdb/*` routes, and the
+  affordance-census exemption for the credential DELETE is removed. (b) Apply a CMDB-reported owner to a RegulAIt
   agent as an explicit, audited admin act per item (today it is recorded only). (c) OAuth client-credentials auth for
   ServiceNow. (d) A live test against a ServiceNow developer instance (owner-gated, lane E11). (e) A second adapter
   (NetBox, Apache-2.0) if a customer asks.
@@ -355,28 +355,23 @@ settings screens (#453).
   code change; confirm with a fixture. (c) Done: `imported_cost_lines` and `cost_import_batches` are under row-level
   security (ADR-0234 amendment "the cost import tables").
 
-- **Enforce the effective policy at call time (ADR-0357 §4, lane E38 follow-up).** `effectivePolicyAt(db, level, id)`
-  (`apps/gateway/src/governance-policy.ts`) gives the effective org → business unit → project → use case policy, but no
-  call path reads it yet. Wire it into the governed decision core (ADR-0251), keyed by the call's attributed project or
-  use case:
-  - `allowedAgents`, `allowedConnectors` and `allowedMcpServers` deny outside the list;
-  - `deniedTools` denies;
-  - `maxCallsPerHour` is a rate limit;
+- **Enforce the effective policy at call time (ADR-0357 §4, lane E38 follow-up).** Slice 1 is built (ADR-0357 §4
+  amendment of 2026-12-01): the decision core applies `allowedAgents`, `allowedConnectors`, `allowedMcpServers` and
+  `deniedTools` to every governed call, keyed by the call's attributed project, read through
+  `regulait_governance_policy_chain` and fail closed (`apps/gateway/src/governance-policy-enforcement.ts`). Still open,
+  each flipped into `ENFORCED_AT_CALL_TIME` in that file when it lands:
+  - `maxCallsPerHour` as a per-user rate limit across every governed call (a hard window, like ADR-0251's);
   - `maxBudgetUsd` caps a project budget write;
-  - `auditRetentionDays` and `minApprovers` are floors on retention and on sign-off;
-  - `requireHumanSignoff` and `requirePlanGate` are workflow-assignment checks;
-  - `maxDataSensitivity` and `piiMode` feed the data-scope and PII paths.
+  - `auditRetentionDays` and `minApprovers` as floors on retention and on sign-off;
+  - `requireHumanSignoff` and `requirePlanGate` as workflow-assignment checks;
+  - `maxDataSensitivity` and `piiMode` into the data-scope and PII paths;
+  - the use-case level, once a governed call carries a use case;
+  - the MCP tool listing (`tools/list`) hiding a server or tool the policy refuses (the call is already refused);
+  - policy layers as a section of the governance-config document.
 
-  The decision core belongs to its own lane, so this lane did not change it. Also open: policy layers as a section of
-  the governance-config document.
-
-  When this lands, flip `POLICY_ENFORCEMENT` in the same file. Until then it tells every layer and effective-policy
-  response that stored rules are not applied at call time (review R2 B1 on #984). Two review notes from S4 on #984
-  belong to that slice:
-  - the layer tables are admin-only under FORCE RLS, so a non-admin call path needs a system reason or a definer
-    read, and must fail closed when the read returns nothing (an empty read is a looser policy);
-  - re-parenting outside this module (a use case's `project_id` changed through the use-case routes, or a unit deleted
-    directly) changes the effective policy without the move's loosening check; route it through `effectiveLoosening`.
+  One review note from S4 on #984 is still open: re-parenting outside the policy module (a use case's `project_id`
+  changed through the use-case routes, or a unit deleted directly) changes the effective policy without the move's
+  loosening check; route it through `effectiveLoosening`.
 
 - **E35 slice 2 follow-ups (ADR-0354 §7; slices 2a and 2b closed, lane N-GOV, 2026-12-01).** The side effects run
   on every dispatching surface and the write-time refusal is lifted. Left, disclosed in ADR-0354 "Slice 2b": the compat
