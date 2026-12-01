@@ -32,6 +32,7 @@ import { evaluate, matchingApprovalRulesWith, withAgentResponse, type Decision, 
 // the matched rules (consent scope, quorum) and the kernel's decision come from ONE engine and cannot disagree
 import { cedarApprovalRuleEvaluator } from "@regulait/policy-kernel/approval-rule-cedar";
 import { evaluateAbac } from "@regulait/policy-kernel/abac";
+import { GOVERNANCE_POLICY_RULE_ID, effectivePolicyForCall, policyCallRefusal, policyRefusalDecision } from "./governance-policy-enforcement.js";
 import { EVALUATION_ONLY_EXECUTION, killSwitchState, resolveExecutionPosture } from "./execution-posture.js";
 // ADR-0185 G5 — the decision counter (a no-op seam until the meter lands)
 import { recordDecision } from "./metrics.js";
@@ -530,6 +531,12 @@ export async function governedEvaluate(
   // scope this user matches. The kernel receives a pre-filtered set and stays
   // subject-free — it re-checks only the user-scope id it must never widen.
   const { roleIds, teamIds } = await loadScopeMemberships(db, userId);
+  // ADR-0357 §4: the effective org → business unit → project policy, read beside the rule batch below. A failed read
+  // is kept as a failure and refuses the call (error is deny); `catch` here only stops it surfacing unhandled.
+  const policyRead = effectivePolicyForCall(db, projectId ?? null).then(
+    (rules) => ({ ok: true as const, rules }),
+    (err: unknown) => ({ ok: false as const, err }),
+  );
   const [entitlements, aRules, loadedLimits, scopeRules, approvedRows, serverRows] = await Promise.all([
     loadEntitlements(db, userId, serverId),
     db
@@ -676,36 +683,26 @@ export async function governedEvaluate(
     ...scopeResolved.unresolvable.map((u) => ({ ...u, artifactType: "data_scope_rule" as const })),
   ];
 
-  // DEFAULT-DENY SURVIVES VERSION RESOLUTION. There is no branch anywhere above
-  // or below on which "I could not find the active version" ends in an allow.
-  if (unresolvable.length > 0) {
-    const first = unresolvable[0]!;
+  // A refusal decided before the rules are evaluated (an indeterminate configuration, the effective policy).
+  const refuseUnevaluated = (decision: Decision): GovernedEvaluation => {
     // ADR-0185 G5: a served decision is counted; a dry-run replay is not.
     // G3: a protocol method is counted once, as `mcp_protocol`, by its caller
     // (mcp-protocol.ts), which also decides the refusals made before this runs.
     if (!simulate && tool.surface !== "protocol") recordDecision({ surface: "mcp_tool", effect: "deny" });
     return {
       rateRecheck: null,
-      decision: {
-        effect: "deny",
-        ruleId: "config-version-unresolvable",
-        ruleChain: [{ rule: "default-deny", outcome: "deny", grantId: first.artifactId }],
-        reason:
-          `governance configuration is in an indeterminate state and the call is refused rather than ` +
-          `evaluated without it: ${first.reason}` +
-          (unresolvable.length > 1 ? ` (and ${unresolvable.length - 1} more)` : ""),
-      },
+      decision,
       approvedApprovalId: null,
       killSwitch: null,
       // ADR-0104: the fingerprint is a fact about the CALL, not about the
-      // decision, so it is still reported on a refusal — the audit row for an
-      // indeterminate-config deny records which payload was attempted.
+      // decision, so it is still reported on a refusal — the audit row for a
+      // deny decided before evaluation records which payload was attempted.
       argumentsDigest: approvalArgumentsDigest({
         projectId: projectId ?? null,
         arguments: args,
       }),
       approvalScope: "action",
-      // ADR-0105: governance is indeterminate, so there IS no governing policy
+      // ADR-0105: no rule was evaluated, so there IS no governing rule
       // identity to report. The empty context is the honest answer and is
       // never stored — this branch denies before anything is queued.
       contextDigest: approvalContextDigest({
@@ -716,6 +713,40 @@ export async function governedEvaluate(
       policyEpoch,
       retiredApprovals: [],
     };
+  };
+
+  // ADR-0357 §4: the effective policy refuses before anything else is evaluated, so no consent is queued for a call it
+  // forbids. An unreadable policy is indeterminate governance, refused like an unresolvable rule version.
+  const policy = await policyRead;
+  if (!policy.ok) {
+    return refuseUnevaluated({
+      effect: "deny",
+      ruleId: GOVERNANCE_POLICY_RULE_ID,
+      ruleChain: [{ rule: GOVERNANCE_POLICY_RULE_ID, outcome: "deny" }],
+      reason: `the effective governance policy could not be read and the call is refused rather than evaluated without it (${policy.err instanceof Error ? policy.err.name : "error"})`,
+    });
+  }
+  const policyRefusal = policyCallRefusal(policy.rules, {
+    type: "mcp",
+    serverName: serverRows[0]?.name ?? null,
+    toolName: tool.name,
+    surface: tool.surface ?? "tool",
+  });
+  if (policyRefusal) return refuseUnevaluated(policyRefusalDecision(policyRefusal));
+
+  // DEFAULT-DENY SURVIVES VERSION RESOLUTION. There is no branch anywhere above
+  // or below on which "I could not find the active version" ends in an allow.
+  if (unresolvable.length > 0) {
+    const first = unresolvable[0]!;
+    return refuseUnevaluated({
+      effect: "deny",
+      ruleId: "config-version-unresolvable",
+      ruleChain: [{ rule: "default-deny", outcome: "deny", grantId: first.artifactId }],
+      reason:
+        `governance configuration is in an indeterminate state and the call is refused rather than ` +
+        `evaluated without it: ${first.reason}` +
+        (unresolvable.length > 1 ? ` (and ${unresolvable.length - 1} more)` : ""),
+    });
   }
 
   const servedARules = aResolved.served;

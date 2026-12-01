@@ -20,7 +20,9 @@ import {
   or,
   sql,
   type SQL,
+  agents,
   auditLog,
+  connectors,
   orgSettings,
   resourceApprovalRules,
   resourceRateLimits,
@@ -53,6 +55,7 @@ import { applyAgentResponseEffectsInTx, finishAgentResponse } from "./agent-resp
 import { perCallResourceApprovalRuleEvaluator } from "@regulait/policy-kernel/resource-approval-rule-cedar";
 import { NOT_ADVISORY_SQL } from "@regulait/shared";
 import type { AbacPrincipalContext } from "./abac-principal.js";
+import { effectivePolicyForCall, policyCallRefusal, policyRefusalDecision } from "./governance-policy-enforcement.js";
 import { actorForGrant } from "./in-process-delegation.js";
 import { bindingModelRateLimits, checkModelRateLimit, releaseModelRateSlot, reserveModelRateSlot } from "./model-rate-limits.js";
 import {
@@ -305,9 +308,26 @@ export interface GovernedRequestFacts {
   actor?: GovernedActor | null;
 }
 
+/** the name a policy allow-list names a model or connector by, when the caller did not pass it (null = unknown: refused) */
+async function resourceName(db: Db, resource: GovernedResource): Promise<string | null> {
+  if (resource.type === "a2a") return null;
+  const table = resource.type === "model" ? agents : connectors;
+  const [row] = await db.select({ name: table.name }).from(table).where(eq(table.id, resource.id));
+  return row?.name ?? null;
+}
+
 /** ADR-0251 — the core's decision for a model, connector or A2A call. Never throws; an error is a deny. */
 export async function governedEvaluateResource(db: Db, input: GovernedResourceInput): Promise<GovernedResourceDecision> {
   try {
+    // ADR-0357 §4: the effective org → business unit → project policy refuses first, before any window is counted or
+    // anyone is asked to approve. A2A has no rule yet, so its call reads nothing. A failed read throws: error is deny.
+    if (input.resource.type !== "a2a") {
+      const refusal = policyCallRefusal(await effectivePolicyForCall(db, input.projectId), {
+        type: input.resource.type,
+        name: input.resource.name ?? (await resourceName(db, input.resource)),
+      });
+      if (refusal) return { ...policyRefusalDecision(refusal), matchedApprovalRuleIds: [] };
+    }
     const r =
       input.restrictions ??
       (await loadResourceRestrictions(db, { userId: input.userId, resource: input.resource, projectId: input.projectId, counts: false, ...(input.facts ? { facts: input.facts } : {}) }));
