@@ -36,6 +36,8 @@ import { QueryGate, optionEls, useAction, useProjects, useTeams, useUsers, proje
 import { McpActionReview } from "../../approvals/McpActionReview";
 import { approvalReviewKey, inspectApprovalAction } from "../../approvals/approvalReview";
 import { ReviewPanel } from "../../approvals/ReviewPanel";
+import { TaskScheduleDialog } from "./TaskScheduleDialog";
+import { PRIORITY_LABEL, PRIORITY_TONE, priorityOf } from "./taskScheduleModel";
 import { intakeUseCaseName, isIntakeSignoff } from "../../approvals/reviewDecision";
 import a from "../admin.module.css";
 import v from "../../views.module.css";
@@ -80,12 +82,19 @@ interface QueueRow extends Approval {
     claimedByUserId: string | null;
     claimable: boolean;
     slaState: "ok" | "warning" | "breached";
+    /** ADR-0342 slice 2: the task priority and warn time (an unknown priority reads as normal) */
+    priority?: "low" | "normal" | "high" | "urgent";
+    warnAt?: string | null;
     dueAt: string | null;
     escalationAssigneeKind: string | null;
   };
 }
 
 const OBJECT_TYPES = ["mcp_tool", "workflow", "run", "project", "infra_operation", "model_card"];
+
+/** what a queue row is, in words */
+const taskLabel = (r: QueueRow): string =>
+  r.objectType === "mcp_tool" ? r.toolName ?? "MCP action" : isIntakeSignoff(r) ? `AI use case sign-off · ${intakeUseCaseName(r)}` : r.objectLabel ?? r.objectType;
 
 const slaTone = (s: string | undefined) =>
   s === "breached" ? "danger" : s === "warning" ? "warn" : "neutral";
@@ -138,6 +147,7 @@ export default function ReviewWorkbenchPage() {
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [reviewed, setReviewed] = useState<Record<string, string>>({});
   const [bulkReason, setBulkReason] = useState("");
+  const [scheduling, setScheduling] = useState<QueueRow | null>(null);
   const [bulkResults, setBulkResults] = useState<
     Array<{ approvalId: string; ok: boolean; error?: string; detail?: string }> | null
   >(null);
@@ -538,7 +548,7 @@ export default function ReviewWorkbenchPage() {
                         />
                       ),
                     },
-                    { key: "what", header: "What", render: (r) => r.objectType === "mcp_tool" ? r.toolName ?? "MCP action" : isIntakeSignoff(r) ? `AI use case sign-off · ${intakeUseCaseName(r)}` : r.objectLabel ?? r.objectType },
+                    { key: "what", header: "What", render: (r) => taskLabel(r) },
                     {
                       key: "action", header: "Action", render: (row) => row.objectType === "mcp_tool"
                         ? <McpActionReview approval={row} controls={(blockedReason, close) => <Button disabled={!!blockedReason} onClick={() => {
@@ -554,6 +564,14 @@ export default function ReviewWorkbenchPage() {
                       header: "Queue",
                       render: (r) =>
                         r.assignment ? `${r.assignment.assigneeKind}${r.assignment.claimedByUserId ? " (claimed)" : ""}` : "—",
+                    },
+                    {
+                      key: "priority",
+                      header: "Priority",
+                      render: (r) => {
+                        const p = priorityOf(r.assignment?.priority);
+                        return <Badge tone={PRIORITY_TONE[p]}>{PRIORITY_LABEL[p]}</Badge>;
+                      },
                     },
                     {
                       key: "sla",
@@ -572,26 +590,49 @@ export default function ReviewWorkbenchPage() {
                       key: "claim",
                       header: "",
                       srHeader: "Actions",
-                      render: (r) =>
-                        r.assignment?.claimable ? (
+                      render: (r) => (
+                        <>
+                          {/* ADR-0342 slice 2: the one write path for a task's priority and due time (admin, pending, audited) */}
                           <Button
                             variant="ghost"
-                            onClick={() =>
-                              void act.run(async () => {
-                                await api.post(`/v1/approvals/${r.id}/claim`, {});
-                                await refreshAll();
-                              }, "Claimed — it is now yours to decide")
-                            }
+                            aria-label={`Schedule ${taskLabel(r)}`}
+                            aria-disabled={!r.assignment || undefined}
+                            title={r.assignment ? undefined : "This approval has no assignment to schedule."}
+                            onClick={() => r.assignment && setScheduling(r)}
                           >
-                            Claim
+                            Schedule
                           </Button>
-                        ) : r.approverUserId === me ? (
-                          <span className={v.faint}>yours</span>
-                        ) : (
-                          ""
-                        ),
+                          {r.assignment?.claimable ? (
+                            <Button
+                              variant="ghost"
+                              onClick={() =>
+                                void act.run(async () => {
+                                  await api.post(`/v1/approvals/${r.id}/claim`, {});
+                                  await refreshAll();
+                                }, "Claimed — it is now yours to decide")
+                              }
+                            >
+                              Claim
+                            </Button>
+                          ) : r.approverUserId === me ? (
+                            <span className={v.faint}>yours</span>
+                          ) : null}
+                        </>
+                      ),
                     },
                   ]}
+                />
+                <TaskScheduleDialog
+                  open={scheduling !== null}
+                  approvalId={scheduling?.id ?? ""}
+                  label={scheduling ? taskLabel(scheduling) : ""}
+                  current={{
+                    priority: priorityOf(scheduling?.assignment?.priority),
+                    dueAt: scheduling?.assignment?.dueAt ?? null,
+                    warnAt: scheduling?.assignment?.warnAt ?? null,
+                  }}
+                  onClose={() => setScheduling(null)}
+                  onSaved={refreshAll}
                 />
                 <form
                   className={v.stack}

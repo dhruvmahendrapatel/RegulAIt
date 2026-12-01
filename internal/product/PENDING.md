@@ -429,7 +429,7 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
   read the effective tier (screened tier plus jurisdiction floor), and which floors should the seeded jurisdictions
   carry? The admin APIs for jurisdictions, obligations and a use case's jurisdictions come with slice 3.
 
-| **E23 slice 2** | **Human-task priority and due dates (ADR-0342 §8).** Built: priority and due source on the approval assignment, one setter for admins and stage timers, relaxations behind a step-up, the declared SLA transition table. | Remaining: lane E21 reworks its stage-timer slice to call `scheduleStageApprovals`; the queue's priority and due-date controls (#453, closes one KNOWN_UI_GAPS entry); slice 3 (value view joined to #848). |
+| **E23 slice 2** | **Human-task priority and due dates (ADR-0342 §8).** Built: priority and due source on the approval assignment, one setter for admins and stage timers, relaxations behind a step-up, the declared SLA transition table, and the Review workbench's priority column and Schedule dialog (priority, due and warn times; a loosening says so and asks for the step-up; the escalation policy is left as it is). | Remaining: lane E21 reworks its stage-timer slice to call `scheduleStageApprovals`; slice 3 (value view joined to #848). |
 
 - ~~**Managed-settings drift screen (ADR-0310 slice 2, lane E1).**~~ Built: `/admin/managed-settings-drift` (per-tool
   coverage, an honest headline that says "unknown" for unmeasured tools, the drift list with tool and device filters). The
