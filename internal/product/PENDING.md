@@ -622,7 +622,7 @@ suppression list; a dry-run of a pack over a past window; the incident and rule-
 are pruned on the §8.3 floor with traces, located and deleted by a data-subject erasure, and classified deployment-wide
 in ADR-0234.
 Review #862's 202 scan answer and review #901's prune error codes are DONE (lane N-RULES, ADR-0327 "As built").
-Still open: a scheduler entry that calls `runScan` on the same slot claim.
+The scheduled scan (`rule-step-scan-sweep`, ADR-0064 scheduler) is DONE too (ADR-0327 "As built").
 
 **E12 / ADR-0327 — rule-like AI step → deterministic rule, remaining slices.** (2) settings singleton (off by default,
 step-up, audited) plus a background detection job over captured `trace_spans` for builder and workflow AI steps, and

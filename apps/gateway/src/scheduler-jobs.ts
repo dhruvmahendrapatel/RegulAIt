@@ -172,6 +172,8 @@ export const SCHEDULER_JOB_NAMES = {
   // ADR-0365 slice 2 (lane E46): the context graph's scheduled sync (context-graph.ts); with no source bound it does nothing
   contextGraphSync: "context-graph-sync",
   contextGraphFullSync: "context-graph-full-sync",
+  // ADR-0327: the scheduled rule-like step scan (rule-steps.ts); with detection off it does nothing
+  ruleStepScanSweep: "rule-step-scan-sweep",
 } as const;
 
 export function schedulerJobDefinitions(opts: SchedulerJobsOptions = {}): SchedulerJobDefinition[] {
@@ -921,6 +923,7 @@ import { robotRunJobDefinitions } from "./robot-runs.js";
 import { vendorControlDelegatedJobDefinitions } from "./vendor-agent-control-delegated.js";
 import { aiSaasMonitorJobDefinitions } from "./ai-saas-monitor.js";
 import { contextGraphJobDefinitions } from "./context-graph.js";
+import { ruleStepJobDefinitions } from "./rule-steps.js";
 
 function adr0182Jobs(opts: SchedulerJobsOptions): SchedulerJobDefinition[] {
   return [
@@ -959,6 +962,7 @@ function adr0182Jobs(opts: SchedulerJobsOptions): SchedulerJobDefinition[] {
     ...aiSaasMonitorJobDefinitions({ dataKey: opts.dataKey }), // ADR-0361: ai-saas-monitor-sweep, ai-saas-evidence-retention-sweep
     ...vendorControlDelegatedJobDefinitions(), // ADR-0338 slice 1c: vendor-control-delegated-expiry-sweep
     ...contextGraphJobDefinitions(), // ADR-0365 slice 2: context-graph-sync, context-graph-full-sync
+    ...ruleStepJobDefinitions(), // ADR-0327: rule-step-scan-sweep
   ];
 }
 // ===== end ADR-0182 block ====================================================
