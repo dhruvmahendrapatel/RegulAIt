@@ -460,6 +460,17 @@ const MaxFileBytes = 32 << 20
 // regular file, carries nothing (there is nothing for the coding agent to send). A file over max, or one that exists
 // but cannot be read, is unreadable: fail closed.
 func ReadFile(path string, max int64) Read {
+	// stat before open: opening a named pipe or a device blocks, and the hook must never hang
+	pre, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return Read{Kind: KindNone}
+		}
+		return Read{Kind: KindUnreadable}
+	}
+	if !pre.Mode().IsRegular() {
+		return Read{Kind: KindNone}
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

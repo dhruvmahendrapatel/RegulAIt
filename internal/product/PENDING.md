@@ -307,9 +307,11 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
   `workerSelfTestSchema` (no `usageDataEnv` or `runnerCredentialVisible`; promptfoo adds a `credential` block), so
   moving them is a report and image change, not a refactor. Left as they are; decide if it is worth it.
 
-- **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** Endpoint hooks still need it (the agent is
-  Go, so the reader has a Go counterpart there); the model-dispatch path, MCP results (ADR-0363 amendment 6-10) and files
-  attached in the browser extension (amendment 11-14) are gated today. On MCP, still open: the `MSIP_Labels` header of a `message/rfc822` text resource, and
+- **E44 follow-up (ADR-0363): sensitivity labels on the other content paths.** The model-dispatch path, MCP results
+  (ADR-0363 amendment 6-10), files attached in the browser extension (amendment 11-14) and files a coding agent reads
+  through the endpoint hook (amendment 15-18) are gated. The endpoint check goes live only when the gateway issues
+  signed `regulait.endpoint-enforcement/3` policies with their `labels` section (from `loadLabelPolicy`, as
+  `browserLabelPolicy` does); a file a shell command reads as an argument is checked by command rules only. On MCP, still open: the `MSIP_Labels` header of a `message/rfc822` text resource, and
   the label's compliance guardrail floor (only its PII floor applies). Also a Google Workspace (Drive labels) `LabelProvider`, and the screen for the four
   `/v1/sensitivity-labels` routes (#453).
 
