@@ -195,6 +195,9 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       { label: "SoD rules", to: "/admin/sod" },
       // ADR-0339 — each agent's risk score (factors, dangerous combinations, ranked fixes) and who wrote, owns and runs it
       { label: "Agent risk", to: "/admin/agent-risk" },
+      // ADR-0310 — what the endpoint hook decided on devices, and MCP servers outside the managed allowlist
+      { label: "Endpoint decisions", to: "/admin/endpoint-decisions" },
+      { label: "Managed-settings drift", to: "/admin/managed-settings-drift" },
     ],
   },
   {

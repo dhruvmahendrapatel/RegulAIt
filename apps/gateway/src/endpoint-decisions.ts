@@ -29,7 +29,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, sql, type SQL } from "@regulait/db";
 import type { ListSpec } from "./list-contract.js";
-import { answerListPage, type ContractList } from "./list-contract-route.js";
+import { answerListExport, answerListPage, type ContractList } from "./list-contract-route.js";
 import {
   auditLog,
   endpointAgentIdentities,
@@ -658,4 +658,7 @@ export function registerEndpointDecisionRoutes(app: FastifyInstance, db: Db): vo
   const files = managedFilesList(db);
   app.get("/v1/endpoint-decisions/sessions", async (req, reply) => answerListPage(db, req, reply, sessions));
   app.get("/v1/endpoint-decisions/tamper", async (req, reply) => answerListPage(db, req, reply, files));
+  // the shared list control's Excel download (ADR-0226): same filters and WHERE, audited
+  app.get("/v1/endpoint-decisions/sessions/export.xlsx", async (req, reply) => answerListExport(db, req, reply, sessions));
+  app.get("/v1/endpoint-decisions/tamper/export.xlsx", async (req, reply) => answerListExport(db, req, reply, files));
 }

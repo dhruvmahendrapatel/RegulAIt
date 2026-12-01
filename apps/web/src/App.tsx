@@ -92,6 +92,8 @@ const InventoryPage = screen(() => import("./screens/admin-access-reviews"), "In
 const CampaignsPage = screen(() => import("./screens/admin-access-reviews"), "CampaignsPage");
 const RecommendationsPage = screen(() => import("./screens/admin-access-reviews"), "RecommendationsPage");
 const SodRulesPage = screen(() => import("./screens/admin-access-reviews"), "SodRulesPage");
+const EndpointDecisionsPage = screen(() => import("./screens/admin-endpoint"), "EndpointDecisionsPage");
+const ManagedSettingsDriftPage = screen(() => import("./screens/admin-endpoint"), "ManagedSettingsDriftPage");
 const AgentRiskPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskPage");
 const AgentRiskDetailPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskDetailPage");
 const PosturePage = screen(() => import("./screens/admin-overview"), "PosturePage");
@@ -338,6 +340,9 @@ function ApplicationRoutes() {
                 <Route path="recommendations" element={<RecommendationsPage />} />
                 {/* ADR-0091 */}
                 <Route path="sod" element={<SodRulesPage />} />
+                {/* ADR-0310 (lane E1) */}
+                <Route path="endpoint-decisions" element={<EndpointDecisionsPage />} />
+                <Route path="managed-settings-drift" element={<ManagedSettingsDriftPage />} />
                 {/* ADR-0339 */}
                 <Route path="agent-risk" element={<AgentRiskPage />} />
                 {/* one route per subject kind, so a detail URL never carries an unknown kind (ADR-0339) */}

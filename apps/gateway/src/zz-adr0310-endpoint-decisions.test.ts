@@ -312,6 +312,11 @@ describe("ADR-0310 addendum: the permission-bypass session view", () => {
     });
     expect((await a.key.decisions(b.body, b.batchId)).statusCode).toBe(202);
     expect((await inject("GET", "/v1/endpoint-decisions/sessions", memberKey)).statusCode).toBe(403);
+    // the shared list control's Excel download: admin-only like the page, and the same filters
+    expect((await inject("GET", "/v1/endpoint-decisions/sessions/export.xlsx", memberKey)).statusCode).toBe(403);
+    const xlsx = await inject("GET", `/v1/endpoint-decisions/sessions/export.xlsx?deviceId=${a.deviceId}&columns=agent,decisions`, AUTH);
+    expect(xlsx.statusCode, xlsx.body.slice(0, 200)).toBe(200);
+    expect(xlsx.headers["content-type"]).toContain("spreadsheetml");
     type Page = { items: Array<{ id: string; agent: string; permissionBypass: boolean | null; finding: string | null; permissionModeReported: boolean; device: { pseudonym: string } }>; nextCursor: string | null; total: number | null; coverage: Array<{ agent: string; permissionModeReported: boolean }> };
     const all = await inject("GET", `/v1/endpoint-decisions/sessions?deviceId=${a.deviceId}`, AUTH);
     expect(all.statusCode, all.body).toBe(200);
@@ -369,6 +374,7 @@ describe("ADR-0310 addendum: managed-file tamper reporting", () => {
     expect(await changes()).toBe(4);
 
     expect((await inject("GET", "/v1/endpoint-decisions/tamper", memberKey)).statusCode).toBe(403);
+    expect((await inject("GET", "/v1/endpoint-decisions/tamper/export.xlsx", memberKey)).statusCode).toBe(403);
     const r = await inject("GET", `/v1/endpoint-decisions/tamper?deviceId=${a.deviceId}&count=exact`, AUTH);
     expect(r.statusCode, r.body).toBe(200);
     const t = r.json() as { items: Array<{ findings: number; files: Array<{ file: string; status: string; finding: boolean; bundleMatch: unknown; statesSeen?: number }> }>; total: number };

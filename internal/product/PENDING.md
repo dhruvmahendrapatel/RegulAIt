@@ -296,9 +296,8 @@ Agentforce, OpenAI and n8n members. The admin screen is requested on #453 (KNOWN
     - Should OWASP pack versions name the `agent_risk_proofs` collector?
     - Should the proofs carry weight in the posture estimate?
 
-- **Endpoint decision screens (ADR-0310 addendum, lane E1).** `GET /v1/endpoint-decisions/sessions` (permission-bypass
-  sessions) and `GET /v1/endpoint-decisions/tamper` (managed-file changes and hook status) are API-only. The screens
-  are requested on #453 (Governed Designer).
+- ~~**Endpoint decision screens (ADR-0310 addendum, lane E1).**~~ Built: `/admin/endpoint-decisions` (Coding sessions and
+  Managed files tabs on the shared list control, with `export.xlsx` on both routes). The KNOWN_UI_GAPS entry is closed.
 - **Restore of a changed managed file (ADR-0310 addendum (c)).** Not built. Restoring needs admin approval through the
   Approvals Queue, and an agent-side write of a root-owned file. It is a later step, with its own review.
 - **Hook registration in the managed bundle (ADR-0310 addendum, limit).** Bundles do not compile the ADR-0330 hook
@@ -441,8 +440,9 @@ gate and settings route use the new `fairness_gate_tier_*` settings and `fairnes
 
 | **E23 slice 2** | **Human-task priority and due dates (ADR-0342 §8).** Built: priority and due source on the approval assignment, one setter for admins and stage timers, relaxations behind a step-up, the declared SLA transition table. | Remaining: lane E21 reworks its stage-timer slice to call `scheduleStageApprovals`; the queue's priority and due-date controls (#453, closes one KNOWN_UI_GAPS entry); slice 3 (value view joined to #848). |
 
-- **Managed-settings drift screen (ADR-0310 slice 2, lane E1).** `GET /v1/managed-settings/drift` is API-only; the
-  drift list with its vendor and device filters is requested on #453 (Governed Designer).
+- ~~**Managed-settings drift screen (ADR-0310 slice 2, lane E1).**~~ Built: `/admin/managed-settings-drift` (per-tool
+  coverage, an honest headline that says "unknown" for unmeasured tools, the drift list with tool and device filters). The
+  KNOWN_UI_GAPS entry is closed.
 - **Per-server drift (ADR-0310 slice 2).** ADR-0259 reports a remote server's host, never its path, so drift is per
   gateway host, not per `/mcp/<serverId>`. A device carrying a gateway server it is not entitled to is not drift (the
   gateway still refuses its calls). Revisit if the endpoint agent ever reports a path shape-checked against `/mcp/<uuid>`.
