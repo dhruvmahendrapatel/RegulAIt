@@ -229,3 +229,30 @@ Still open: per-call declared purpose; per-subject objection enforcement; an era
    the live column default, and the Organization page's mirror. To flip it, change the constant and add a migration
    in `pending/` that sets the column default and decides existing rows (ADR-0180). The two tests fail until both
    agree.
+
+## Addendum, 2026-12-01: an erasure step-up kind (lane E47, slice 3)
+
+One of the follow-ups listed above is closed: completing an erasure has its own step-up kind.
+
+1. **The kind `data_erasure`** (`STEP_UP_ACTION_KINDS` in `@regulait/shared`, pending migration `data_erasure_step_up`).
+   `POST /v1/privacy/requests/:id/close` with outcome `completed` on an erasure request needs a `data_erasure` grant.
+   The grant's facts are `{ op: "data_subject_erasure", requestId }`, so the grant names the request and never the
+   subject's identifier. A grant of any other kind never authorises an erasure, and a `data_erasure` grant authorises
+   nothing else. The dialog says "erasing a person's data", not "loosening a security setting".
+2. **Order.** The identifier is checked against the request's digest first, so a mistyped identifier is refused 409
+   `identifier_mismatch` and does not spend the grant. The grant is spent before anything is located or erased.
+   Rejecting an erasure request, or closing an access or objection request, erases nothing and needs no step-up.
+3. **Secure by default (ADR-0180).** The migration adds the kind to the three kind CHECKs and to the
+   `org_settings.step_up_actions` default, and appends it to the existing row (first load, no grandfathering). An admin
+   may remove it from the step-up list on the Organization page; removing a kind is a relaxation, so it needs the
+   `settings_relax` step-up and is audited (ADR-0186). An API key or a chat tap cannot step up, so neither can complete
+   an erasure while the kind is required.
+4. **Open source first (ADR-0176).** No new capability: the existing ADR-0186 step-up check, grant table and dialog are
+   reused. No dependency added and no new route.
+
+Tests: `zz-adr0224-erasure-step-up.test.ts` (a prompt naming `data_erasure` with nothing erased; a grant of another kind
+or for another request refused and not spent; a mistyped identifier refused without spending the grant; the right grant
+erases and is spent; a rejection needs no step-up; an API key refused; the shared default and the live column default
+both carry the kind).
+
+Still open: per-call declared purpose; per-subject objection enforcement.

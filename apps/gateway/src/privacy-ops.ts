@@ -13,7 +13,8 @@
  *    result is per-store counts. Erasure replaces the identifier where the store is ours to edit (conversations,
  *    shared project context), and never edits the tamper-evident audit trail: those rows stay until their retention
  *    rule prunes them, and a tombstone lists the rows the erasure covered. User accounts are reported, not deleted:
- *    deactivating a person is the existing audited user flow.
+ *    deactivating a person is the existing audited user flow. Completing an erasure needs a `data_erasure` step-up,
+ *    bound to the request id (ADR-0224 addendum 2026-12-01).
  *
  * 3. THE PROCESSING LIMIT AT DISPATCH (`privacyDispatchGate`). Behind `org_settings.privacy_ops_enabled` (shipped off).
  *    On the governed dispatch path, after the PII-mode rung: the input is scanned by the same detector, with the same
@@ -426,7 +427,21 @@ const recordStepUp = (op: "create" | "update", recordId: string | null, values: 
   facts: { op: `processing_record_${op}`, recordId, values: { processingRecord: values } },
 });
 
-async function stepUpOk(db: Db, req: FastifyRequest, reply: FastifyReply, args: ReturnType<typeof recordStepUp>): Promise<boolean> {
+/**
+ * ADR-0224 addendum 2026-12-01: completing an erasure is its own step-up kind. The facts are the request id only: the
+ * subject's identifier is never part of a grant, a digest of one or an audit row.
+ */
+export const dataErasureStepUp = (requestId: string) => ({
+  kind: "data_erasure" as const,
+  facts: { op: "data_subject_erasure", requestId },
+});
+
+async function stepUpOk(
+  db: Db,
+  req: FastifyRequest,
+  reply: FastifyReply,
+  args: ReturnType<typeof recordStepUp> | ReturnType<typeof dataErasureStepUp>,
+): Promise<boolean> {
   const su = await checkStepUp(db, req, args);
   if (!su.ok) {
     await reply.status(su.status).send(su.body);
@@ -733,6 +748,8 @@ export function registerPrivacyOpsRoutes(app: FastifyInstance, db: Db, opts: { d
     const opened = await openRequest(req, reply, erasing ? body.identifier : undefined);
     if (!opened) return reply;
     const { row } = opened;
+    // after the identifier is checked, so a mistyped identifier never spends a grant; before anything is located or erased
+    if (erasing && !(await stepUpOk(db, req, reply, dataErasureStepUp(row.id)))) return reply;
     const userId = req.authCtx.userId ?? NIL_USER;
     const located = erasing ? await locateSubject(db, row.identifierKind as DsrIdentifierKind, opened.identifier!) : null;
     const floorDays = erasing ? await retentionFloorDays(db) : null;
