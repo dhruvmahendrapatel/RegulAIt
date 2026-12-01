@@ -964,6 +964,9 @@ function Loaded(props: { settings: Record<string, unknown> }) {
             testId="org-approval-safeguards"
           />
 
+          {/* ADR-0349 slice 2: what a workflow start does when its work item already has an open workflow */}
+          <OrgSettingsCard title="5a1 · Workflow starts for a work item" keys={["workflowStartConflictPolicy"]} testId="org-workflow-start-conflict" />
+
           <Card title="5b · AI use-case dispatch gate">
             <SectionShell
               title="Approved-use-case requirement for governed dispatch"

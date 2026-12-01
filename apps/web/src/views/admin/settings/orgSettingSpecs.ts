@@ -531,6 +531,27 @@ export const CORE_SPECS: Readonly<Record<string, OrgSettingSpec>> = {
     },
     isRelaxed: notEqual("buffer"),
   },
+  // ADR-0349 slice 2: the strict default refuses a second open workflow for the same work item; reusing is a settings_relax step-up
+  workflowStartConflictPolicy: {
+    key: "workflowStartConflictPolicy",
+    label: "Starting a workflow for a work item that already has one open",
+    strictDefault: "refuse",
+    strict:
+      "Refuse: a start that names a work item already held by an open workflow of the same template and target is " +
+      "refused, and the answer names the open workflow so it can be continued or aborted first.",
+    relaxed:
+      "Use the open workflow: the start answers with the open workflow instead of refusing, so a person can start " +
+      "something expecting a fresh run and get one already under way. The person must be allowed to read it; anyone " +
+      "else is still refused. Every start that reuses a workflow is audited.",
+    control: {
+      kind: "enum",
+      options: [
+        { value: "refuse", label: "Refuse the new start" },
+        { value: "use_existing", label: "Use the open workflow" },
+      ],
+    },
+    isRelaxed: notEqual("refuse"),
+  },
   modeAuditRetention: {
     key: "modeAuditRetention",
     label: "Audit retention per deploy mode (days)",

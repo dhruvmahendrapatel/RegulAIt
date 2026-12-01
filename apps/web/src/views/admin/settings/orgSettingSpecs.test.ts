@@ -191,6 +191,20 @@ describe("the remaining rows follow the gateway's strictness registry", () => {
     expect(reg.strict).toBe(spec.strictDefault);
     for (const v of values) expect(reg.relaxed(v), v).toBe(spec.isRelaxed(v));
   }, 60_000);
+  it("workflow start conflicts (ADR-0349): refuse is strict, reusing the open workflow is a step-up, and the row follows the registry", async () => {
+    const spec = CORE_SPECS.workflowStartConflictPolicy!;
+    expect(spec.strictDefault).toBe("refuse");
+    const values = spec.control.kind === "enum" ? spec.control.options.map((o) => o.value) : [];
+    expect(values).toEqual(["refuse", "use_existing"]);
+    expect(spec.isRelaxed("refuse")).toBe(false);
+    expect(spec.isRelaxed("use_existing")).toBe(true);
+    expect(needsStepUp(spec, "use_existing", "refuse")).toBe(true);
+    expect(needsStepUp(spec, "refuse", "use_existing")).toBe(false);
+    const reg = (await import(/* @vite-ignore */ new URL("../../../../../gateway/src/org-setting-strictness.ts", import.meta.url).pathname))
+      .ORG_SETTING_STRICTNESS.workflowStartConflictPolicy;
+    expect(reg.strict).toBe(spec.strictDefault);
+    for (const v of values) expect(reg.relaxed(v), v).toBe(spec.isRelaxed(v));
+  }, 60_000);
   it("the warn window never asks for a step-up (exempt in the registry)", () => {
     expect(needsStepUp(CORE_SPECS.mrmExpiryWarnDays!, 0, 30)).toBe(false);
   });

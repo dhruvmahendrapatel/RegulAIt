@@ -4,7 +4,7 @@
  * intake; only routable change types are offered.
  */
 import { useCallback, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../api/client";
 import type { Project, WorkflowInstanceSummary, WorkflowListResponse } from "../../api/types";
@@ -25,6 +25,7 @@ import { DataList, type DataColumn } from "../../ui/DataList";
 import { useToast } from "../../ui/toast";
 import { useSession } from "../../session/SessionContext";
 import { AbortWorkflowDialog, canAbort } from "./workflowAbort";
+import { startConflictOf, workItemProblem, type StartConflict } from "./workflowStart";
 import v from "../views.module.css";
 
 /** ADR-0226: the change-requests list's columns; the ids and sortable ones match the gateway's WORKFLOWS_LIST */
@@ -70,6 +71,8 @@ export default function WorkflowsPage() {
   const [changeType, setChangeType] = useState("");
   const [targetSystem, setTargetSystem] = useState("");
   const [projectId, setProjectId] = useState("");
+  const [workItem, setWorkItem] = useState("");
+  const [conflict, setConflict] = useState<StartConflict | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -78,13 +81,16 @@ export default function WorkflowsPage() {
 
   const start = async () => {
     setError(null);
+    setConflict(null);
     if (!description.trim()) {
       setError("Describe the change before starting the workflow.");
       return;
     }
+    if (workItemProblem(workItem)) return;
     setBusy(true);
     try {
-      const r = await api.post<{ id: string }>("/v1/workflows/instances", {
+      const r = await api.post<{ id: string; reused?: boolean }>("/v1/workflows/instances", {
+        workItem: workItem.trim() || undefined,
         ...(projectId ? { projectId } : {}),
         change: {
           description: description.trim(),
@@ -94,10 +100,13 @@ export default function WorkflowsPage() {
           ...(targetSystem.trim() ? { targetSystem: targetSystem.trim() } : {}),
         },
       });
-      toast("Workflow started", "success");
+      // under the org's "use the open workflow" policy the gateway answers with the workflow already under way
+      toast(r.reused ? "Opened the work item's open workflow" : "Workflow started", "success");
       void queryClient.invalidateQueries({ queryKey: ["workflows"] });
       navigate(`/workflows/${r.id}`);
     } catch (e) {
+      const dup = startConflictOf(e);
+      if (dup) return setConflict(dup);
       const suffix =
         e instanceof ApiError && e.payload.error === "no_workflow_matches_change"
           ? " — no assignment rule matches this change type"
@@ -149,6 +158,9 @@ export default function WorkflowsPage() {
                 onChange={(e) => setTargetSystem(e.target.value)}
               />
             </Field>
+            <Field label="Work item (optional)" error={workItemProblem(workItem)}>
+              <Input style={{ width: 130 }} value={workItem} onChange={(e) => setWorkItem(e.target.value)} />
+            </Field>
             <Field label="Bill to">
               <Select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
                 <option value="">no project</option>
@@ -174,6 +186,12 @@ export default function WorkflowsPage() {
               ? `→ runs the “${resolved.map(humanize).join("” + “")}” workflow${resolved.length > 1 ? "s (merged)" : ""}`
               : " "}
           </div>
+          {conflict && (
+            <div className={v.errLine} role="alert" style={{ marginTop: "var(--s0)" }}>
+              This work item already has an open workflow.{" "}
+              {conflict.existingId ? <Link to={`/workflows/${conflict.existingId}`}>Open it</Link> : "Someone else started it."}
+            </div>
+          )}
           {error && (
             <div className={v.errLine} role="alert" style={{ marginTop: "var(--s0)" }}>
               {error}
