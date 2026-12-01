@@ -145,11 +145,11 @@ Follow-ups: a `deadline` search field once lane E21's stage SLA stores its due t
 context marker, which the pending view already shows), and `describe` transitions from lane E29 in the pending view
 once its state-machine helper merges.
 
-**E30-2 (lane E30 slice 2, PR #925 records the decision; UI for #453): the workflow start conflict policy has no screen yet.** The API is built:
-`workItem` on `POST /v1/workflows/instances` (409 `workflow_start_conflict`, or 200 `reused: true` under
-`use_existing`) and the org setting `workflowStartConflictPolicy` (a `settings_relax` step-up). For the design builder:
-a work-item field on the intake form, the 409 shown with a link to the open instance, and the policy on the
-Organisation page's workflow gates tab (`orgPageRelaxed.ts` lists it once the page edits it).
+**E30-2 (lane E30 slice 2): the start conflict policy has its screen.** The start form on Workflows has a work-item field;
+a 409 `workflow_start_conflict` is shown with a link to the open workflow (when the reader may open it), and a reused
+answer (200, `reused: true`) opens the workflow already under way with a toast that says so. The org policy
+`workflowStartConflictPolicy` is on the Organisation page's Approvals & gates tab (5a1), through the same settings card as
+the other registry keys, so its relaxed state counts in the status row.
 
 **E30-4 (lane E30 slice 4): the schedules screen is built** at `/admin/workflow-schedules` (linked from Workflow templates):
 the list, a create/edit form (cron, time zone, overlap with its step-up, catch-up, jitter), pause and resume with a note,
