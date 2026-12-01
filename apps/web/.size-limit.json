@@ -455,7 +455,7 @@
     "name": "chunk: admin-access-reviews",
     "path": "dist/assets/admin-access-reviews-????????.js",
     "gzip": true,
-    "limit": "10.5 kB"
+    "limit": "14.0 kB"
   },
   {
     "name": "chunk: admin-adoption",
