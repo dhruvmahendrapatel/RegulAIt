@@ -1,8 +1,8 @@
 # ADR-0354: Graduated, agent-steering responses: advise, correct, block session, disable
 
 - **Status**: Proposed (lane E35, slice 1 built: the vocabulary, Cedar policy modes, advise and correct on the MCP
-  path; slice 2a: block session and disable wired on the MCP paths, still refused at write time until slice 2b wires
-  the model, connector and A2A paths)
+  path; slice 2a: block session and disable wired on the MCP paths; slice 2b: the same on the model, connector and A2A
+  paths, and the write-time refusal lifted. Slice 3, the endpoint hook adapters, remains)
 - **Date**: 2026-11-17
 - **Index**: Graduated, agent-steering responses (advise, correct, block session, disable) on one vocabulary
 - **Builds on**: [ADR-0040](0040-abac-policy-as-code.md) (Cedar ABAC), [ADR-0251](0251-one-governed-decision-core.md)
@@ -192,4 +192,46 @@ until 2b wires the model, connector and A2A paths (`governedEvaluateResource`, `
   run, an already-ended run left alone; a person's own call; and end to end, a delegated MCP tool call answered
   `disable` is refused with its decision row recording the effects, the worker agent halted and its run aborted.
 - **Remaining (2b).** The model, connector and A2A paths, advise and correct guidance on their refusal bodies, then
-  lifting `response_not_yet_enforced`.
+  lifting `response_not_yet_enforced`. Done in slice 2b below.
+
+### Slice 2b: the model, connector and A2A paths, and the refusal lifted (2026-12-01, lane N-GOV)
+
+- **The core attaches the response.** `governedEvaluateResource` (ADR-0251) now returns its decision through
+  `withAgentResponse` with the ABAC verdict's response, as `governedEvaluate` does on the MCP paths. So a model,
+  connector or A2A decision governed by a `correct`, `advise`, `block_session` or `disable` policy carries
+  `response`; a plain forbid, and every decision no graduated policy produced, is unchanged.
+  `GovernedResourceDecision` gains the optional `response` field.
+- **Effects, with the decision row.** Each path calls `applyAgentResponseEffectsInTx` in the transaction that writes its
+  decision row, and runs the session end after commit:
+  - model (`governedModelGate`): the refusal row is now written in a transaction with the effects; the delegated
+    chain read for ABAC (`actorForGrant`) is the actor a `disable` quarantines;
+  - connector (`connector-call.ts`): inside the existing decision transaction (the policy-epoch re-check), with the
+    delegated actor;
+  - A2A (`a2a.ts`): A2A has no delegated path yet (the actor is always the person), so a `block_session` or `disable`
+    is a deny whose row records `endSession` with no run and `quarantineSkipped: no_delegated_agent`;
+  - the MCP protocol log-relay decision (`loggingRelayAllowed`), the one MCP decision writer 2a did not cover.
+- **What the agent is told.** A refusal answered with a graduated response carries `agentResponse` (`agentResponseBody`:
+  the response kind, the policy's message and safe alternative for `correct`). The model path's native routes
+  (invoke, chat, rule step, stream error) pass it through; the connector's 403 and the A2A route's refusal carry it.
+  A connector call answered `advise` returns `advice` with its result. `sessionEnded: true` is now said only when a run
+  was in fact ended (`finishAgentResponse`: the after-commit step reports whether the run is no longer running); a
+  person's own call, or a run that could not be ended, is never told its session ended. This also corrects 2a's
+  helper, which would have said so for any block_session.
+- **Recorded on every row.** The model refusal row, the connector decision row (allow and deny), the A2A refusal and
+  allowed rows, and the log-relay row carry `detail.agentResponse`; the two side-effect responses add
+  `detail.responseEffects`.
+- **The refusal lifted.** With every surface that answers an ABAC verdict applying the side effects, the route stores
+  `block_session` and `disable` (`RESPONSES_NOT_YET_ENFORCED` removed). Guidance on either is still refused
+  (`guidance_not_allowed`).
+- **Not covered, disclosed.** The decision-only surfaces (`/v1/evaluate`, the external PDP route, policy simulation, the
+  red-team harness) answer with the response but apply no side effect: they decide, they do not dispatch, and carry
+  no delegated actor. The compat model surfaces (OpenAI and Anthropic compatible) apply the effects through the same
+  `governedModelGate`, and their vendor-shaped error bodies do not carry `agentResponse`. `advise` on an allowed model
+  or A2A call is recorded on the row but not returned in the reply.
+- **Tests.** `zz-adr0354-slice2b-resource-responses.test.ts` (scratch database): the core attaches block_session (A2A)
+  and correct (connector) and a plain forbid attaches none; a model `correct` refuses with the message and alternative
+  and bills nothing; a model `block_session` on a person's call records no run and does not claim the session ended; a
+  delegated model call answered `disable` halts the worker (not the lead) with the row, aborts its run and says
+  `sessionEnded`; a connector `disable` refuses before anything is sent; a connector `advise` returns the advice and
+  the call goes through. `adr0354-agent-responses.test.ts` now asserts the two modes are stored and refuses guidance
+  on them; the 2a end-to-end test creates its `disable` policy through the route.
