@@ -195,6 +195,9 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       { label: "SoD rules", to: "/admin/sod" },
       // ADR-0339 — each agent's risk score (factors, dangerous combinations, ranked fixes) and who wrote, owns and runs it
       { label: "Agent risk", to: "/admin/agent-risk" },
+      // ADR-0310 — what the endpoint hook decided on devices, and MCP servers outside the managed allowlist
+      { label: "Endpoint decisions", to: "/admin/endpoint-decisions" },
+      { label: "Managed-settings drift", to: "/admin/managed-settings-drift" },
     ],
   },
   {
@@ -300,6 +303,8 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       { label: "regulAIt-LLM", to: "/admin/regulait-llm" },
       { label: "Connectors", to: "/admin/connectors" },
       { label: "MCP servers", to: "/admin/mcp-servers" },
+      // ADR-0353 — an API's OpenAPI document imported as governed tools, each operation reviewed before it is served
+      { label: "API tools", to: "/admin/openapi-tools" },
       // ADR-0175 A6/A5 — flagged builder skills, share requests and the
       // release waiting period, beside the MCP servers they also cover.
       { label: "Admission review", to: "/admin/admission" },
@@ -328,6 +333,8 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       // deliberately separate: the dashboard reports what we observed, this
       // reports what we were told, and nothing adds them together.
       { label: "Cross-vendor consolidation", to: "/admin/cost-consolidation" },
+      // ADR-0358 (E39) — who uses the tools and whether the seats are used; the same imported lines, read for adoption
+      { label: "Adoption analytics", to: "/admin/adoption" },
       // ADR-0049 — budget-vs-FORECAST and spend-anomaly signals over the same
       // measured ledger the Cost dashboard renders as actuals. Next to it
       // because it is the same question asked forward in time rather than

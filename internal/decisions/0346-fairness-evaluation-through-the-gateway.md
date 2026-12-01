@@ -1,6 +1,6 @@
 # ADR-0346: Scheduled fairness evaluation of a model through the governed gateway
 
-- **Status**: Accepted (slice 1 of 3 built: this ADR and the schema; see "As built")
+- **Status**: Accepted (slices 1 and 2 built, and slice 3a: the evaluation, schedule and gate-settings APIs; see "As built")
 - **Date**: 2026-11-17
 - **Index**: Fairness evaluation that runs the model through the gateway: Fairlearn in an isolated engine, schedules, signed evidence on the model card and in compliance packs, breach approvals, an opt-in promotion gate, red-team bias results in the same view (extends ADR-0222)
 - **Extends**: [ADR-0222](0222-fairness-testing.md) (fairness testing on uploaded predictions). Everything ADR-0222
@@ -252,3 +252,34 @@ card's sign-off (draft → pending → approved), so that sign-off is the promot
 - **Compliance packs.** ADR-0150's `model_card_fairness` collector also counts a card whose latest run passed on its
   current model version with signed evidence (`fairnessCardMeasuredSql`, a leaf module so the packs import no signing
   code). Naming in a pack which of the two kinds it found is left for slice 3, with the card view.
+
+### Slice 3a: the evaluation, schedule and gate-settings APIs
+
+- **Routes** (`apps/gateway/src/fairness-evaluation-routes.ts`), admin-only through the default-deny gate, each in the
+  route census as a known UI gap on #453 (`scripts/known-ui-gaps/adr-0346-e27-fairness-evaluations.json`):
+  `POST|GET /v1/mrm/fairness/evaluations`, `GET|PATCH /v1/mrm/fairness/evaluations/:id`,
+  `POST /v1/mrm/fairness/evaluations/:id/runs` and `GET|PUT /v1/mrm/fairness/gate-settings`.
+- **A definition** is checked against its dataset (`evaluationDefinitionProblems`: a model-input dataset whose rows are
+  still held, attributes it protects, template columns that are its input columns), refused with the column named.
+  Looser than the strict defaults (`fairnessEvaluationRelaxed`) is a `settings_relax` step-up bound to the values, and
+  the row and its audit row record them (decision 1). Saving needs fairness testing on and a card with an agent.
+- **A definition never changes once saved**: its runs are signed evidence of exactly that definition, so a different
+  one is a new evaluation. PATCH only archives it (the ADR-0348 machine's one transition, terminal) or starts, stops or
+  re-times its schedule.
+- **Runs and schedules go through the engine's own path** (decision 6). A run is the engine-run request
+  `fairnessRunRequest` builds (fairlearn, the card's agent, the one set, the evaluation id, one trial, the project and
+  budget the caller names in `run`), handed to `createEngineRun` on demand or stored on an `engine_schedules` row after
+  `validateEngineRunRequest`, as the person it runs as; the bootstrap identity cannot do either. The on-demand route
+  applies the same literacy gate as `POST /v1/engine-runs`. Changing a schedule's interval is its owner's call (as on
+  `PATCH /v1/engine-schedules`); stopping it, or archiving the evaluation, soft-deletes it with the engine's audit row.
+  Until the fairlearn image's first signed publish no self-test admits the engine, so an on-demand run is refused
+  `engine_self_test_required`, and a scheduled one is skipped by the sweep for the same reason.
+- **Gate settings** (decision 9 as amended): the org gate, the oldest run accepted and the four tier switches.
+  `fairnessGateSettingsRelaxed` names a relaxation (the gate off, a longer age, a tier off), which needs a
+  `settings_relax` step-up; the write is compare-and-set on the values the step-up was decided on, with an audit row of
+  the transitions. Tightening needs none.
+- **Rate limit**: saving and changing definitions share a per-person limit of their own (`fairness-evaluation`), runs
+  the existing `fairness-run` one; both fail closed.
+- **Still open in slice 3 (3b):** breach approvals through the Approvals Queue (time-boxed acceptance, the ADR-0348
+  machine), the promotion gate at sign-off (reading `fairnessGateRequirement` with the card's effective tier), the card
+  fairness view with red-team `bias` results, and naming in a pack which evidence kind it found.
