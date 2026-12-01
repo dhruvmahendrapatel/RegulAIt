@@ -23,10 +23,11 @@ import { DetailDrawer, DrawerActions } from "../../../ui/DetailDrawer";
 import { RefusalNotice } from "../../../ui/RefusalNotice";
 import { QueryGate, useAction, useUsers } from "../adminKit";
 import { CredentialModal, ReasonModal } from "./AiSaasParts";
-import { POSTURE_KEY, connectorPath } from "./AiSaasMonitoringPage";
 import {
+  POSTURE_KEY,
   REMEDIATION_LABEL,
   REMEDIATION_TONE,
+  connectorPath,
   eventState,
   nextPageUrl,
   outcomeSentence,

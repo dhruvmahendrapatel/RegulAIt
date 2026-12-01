@@ -415,3 +415,7 @@ export function nextPageUrl(path: string, before: string | null | undefined, ext
   const s = q.toString();
   return s ? `${path}?${s}` : path;
 }
+
+/** the query key of the posture read, and the path of one connector's page: shared by the three screens */
+export const POSTURE_KEY = ["admin", "ai-saas", "posture"] as const;
+export const connectorPath = (id: string): string => `/admin/ai-saas-monitoring/${id}`;

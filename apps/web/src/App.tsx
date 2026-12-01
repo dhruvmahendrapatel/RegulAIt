@@ -95,7 +95,7 @@ const SodRulesPage = screen(() => import("./screens/admin-access-reviews"), "Sod
 const AgentRiskPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskPage");
 const AgentRiskDetailPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskDetailPage");
 const AiSaasMonitoringPage = screen(() => import("./screens/admin-ai-saas"), "AiSaasMonitoringPage");
-const AiSaasRemediationPage = screen(() => import("./screens/admin-ai-saas"), "AiSaasRemediationPage");
+const AiSaasRemediationPage = screen(() => import("./screens/admin-ai-saas-remediation"), "AiSaasRemediationPage");
 const AiSaasConnectorPage = screen(() => import("./screens/admin-ai-saas"), "AiSaasConnectorPage");
 const PosturePage = screen(() => import("./screens/admin-overview"), "PosturePage");
 const RedTeamPage = screen(() => import("./screens/admin-quality-security"), "RedTeamPage");

@@ -25,9 +25,11 @@ import {
   AI_SAAS_VENDORS,
   CAPTURE_LABEL,
   EMPTY_CONFIG_FORM,
+  POSTURE_KEY,
   POSTURE_LABEL,
   POSTURE_TONE,
   configFormProblem,
+  connectorPath,
   configFromForm,
   scopeSummary,
   vendorLabels,
@@ -39,8 +41,6 @@ import {
 } from "./aiSaasModel";
 import v from "../../views.module.css";
 
-export const POSTURE_KEY = ["admin", "ai-saas", "posture"] as const;
-export const connectorPath = (id: string) => `/admin/ai-saas-monitoring/${id}`;
 
 export default function AiSaasMonitoringPage() {
   const q = useQuery({ queryKey: POSTURE_KEY, queryFn: () => api.get<PostureResponse>("/v1/ai-saas-monitoring") });

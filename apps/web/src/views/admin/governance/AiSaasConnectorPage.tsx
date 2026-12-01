@@ -22,11 +22,11 @@ import { RefusalNotice } from "../../../ui/RefusalNotice";
 import { QueryGate, useAction, useUsers } from "../adminKit";
 import { useSession } from "../../../session/SessionContext";
 import { ConfigFields, CredentialModal, ReasonModal } from "./AiSaasParts";
-import { POSTURE_KEY } from "./AiSaasMonitoringPage";
 import {
   FINDING_ACTION_LABEL,
   FINDING_ACTION_TONE,
   KIND_LABEL,
+  POSTURE_KEY,
   POSTURE_LABEL,
   POSTURE_TONE,
   RUN_STATUS_LABEL,
