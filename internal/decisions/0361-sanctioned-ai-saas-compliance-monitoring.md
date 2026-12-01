@@ -205,7 +205,9 @@ posture read instead of pretending.
 - The monitoring screens are built (lane E42, 2026-12-01): the policy and connector list at
   `/admin/ai-saas-monitoring`, and one connector at `/admin/ai-saas-monitoring/:connectorId` with its guided setup
   checklist, credential, runs and interactions. Vendor names on them come from the catalogue the gateway returns, never
-  from the page's own copy (owner decision F31). The remediation screen follows in slice 3.
+  from the page's own copy (owner decision F31). The conversation-deletion screen is at `/admin/ai-saas-monitoring/remediation`: the switch, the delete keys, and the list of
+  deletions with a drawer that reads what may happen next from the declared lifecycle. A deletion is requested from an
+  interaction's drawer and run only after a confirmation and a step-up.
 
 ## As built (slice 1)
 
