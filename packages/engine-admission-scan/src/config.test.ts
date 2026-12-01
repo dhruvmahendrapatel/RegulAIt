@@ -20,6 +20,8 @@ import {
   parseAdmissionEngine,
   pinnedVersion,
   REMOTE_ANALYZER_ENV,
+  RUNNER_IDLE_ENV,
+  runnerIdleMs,
   SUBJECT_ENGINE_IDS,
 } from "./config.js";
 import { extractorVersionOf } from "./version.js";
@@ -103,5 +105,30 @@ describe("the facts the shim shares with the manifest, the gateway and the drive
       expect(dockerfile).toContain(`COPY engines/${id}/scan.py ${p.driver}`);
       expect(dockerfile).toContain(`${p.python} -I ${p.driver}`);
     }
+  });
+});
+
+describe("the idle poll (ADR-0362 §Cost follow-up)", () => {
+  it("is 500 ms for the content extractor and 5 s for the admission scanners", () => {
+    expect(runnerIdleMs("contentextract", {})).toBe(500);
+    for (const id of ADMISSION_SCAN_ENGINE_IDS) expect(runnerIdleMs(id, {})).toBe(5_000);
+  });
+
+  it("takes an operator override inside 250 ms to 60 s", () => {
+    expect(runnerIdleMs("contentextract", { [RUNNER_IDLE_ENV]: "250" })).toBe(250);
+    expect(runnerIdleMs("mcpscanner", { [RUNNER_IDLE_ENV]: "60000" })).toBe(60_000);
+    expect(runnerIdleMs("contentextract", { [RUNNER_IDLE_ENV]: "" })).toBe(500);
+  });
+
+  it("refuses to start on an override that is out of bounds or not a whole number (fail closed)", () => {
+    for (const bad of ["0", "249", "60001", "-1", "1.5", "1e3", " 500", "abc", "9999999"]) {
+      expect(() => runnerIdleMs("contentextract", { [RUNNER_IDLE_ENV]: bad })).toThrow(AdmissionEngineConfigError);
+    }
+  });
+
+  it("is what the runner's entrypoint hands the shared loop", () => {
+    const main = readFileSync(path.join(root, "packages/engine-admission-scan/src/main.ts"), "utf8");
+    expect(main).toContain("const idleMs = runnerIdleMs(engine, process.env);");
+    expect(main).toMatch(/runRunnerLoop\([\s\S]*\bidleMs,/);
   });
 });
