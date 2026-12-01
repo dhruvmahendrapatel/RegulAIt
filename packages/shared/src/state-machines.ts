@@ -22,6 +22,7 @@ import { CONTAINMENT_MACHINE } from "./rogue-containment.js";
 import { APPROVAL_SLA_MACHINE } from "./workbench.js";
 import { WORKFLOW_MIGRATION_MACHINE, WORKFLOW_TEMPLATE_CANARY_MACHINE } from "./workflow-template-versions.js";
 import { PM_WORK_TRIGGER_MACHINE } from "./pm-trigger-machine.js";
+import { AGENT_MEMORY_QUARANTINE_MACHINE } from "./agent-memory-quarantine.js";
 
 /** `training_jobs.status` (ADR-0065). Same values as `TRAINING_JOB_STATUSES` in @regulait/db. */
 export const TRAINING_JOB_MACHINE = defineMachine({
@@ -1336,6 +1337,8 @@ export const STATE_MACHINES: Readonly<Record<string, StateMachine<string, string
   [CMDB_SYNC_RUN_MACHINE.def.id]: CMDB_SYNC_RUN_MACHINE,
   // ADR-0356 (lane E37)
   [PM_WORK_TRIGGER_MACHINE.def.id]: PM_WORK_TRIGGER_MACHINE,
+  // ADR-0347 slice 2 (lane E28): a flagged agent-memory write held for an admin
+  [AGENT_MEMORY_QUARANTINE_MACHINE.def.id]: AGENT_MEMORY_QUARANTINE_MACHINE,
   // ADR-0180 addendum (lane E51): an unmet autonomy floor blocks dispatch unless an admin relaxed it
   [AUTONOMY_ENFORCEMENT_MACHINE.def.id]: AUTONOMY_ENFORCEMENT_MACHINE,
   [REPETITIVE_ASK_CLUSTER_MACHINE.def.id]: REPETITIVE_ASK_CLUSTER_MACHINE,

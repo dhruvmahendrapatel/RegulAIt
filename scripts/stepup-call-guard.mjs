@@ -79,6 +79,10 @@ export const ALLOWED = new Map([
     "the plain branch retires a record ({ status: 'retired' }); processingRecordWidens is false for a retire, and reactivating goes through withStepUp",
   ],
   [
+    "POST /v1/privacy/requests/:x/close  apps/web/src/views/admin/compliance/DataSubjectRequestsPage.tsx",
+    "the plain branch closes without erasing (a rejection, or an access or objection request) and sends no identifier; the data_erasure step-up applies only to completing an erasure, which goes through withStepUp",
+  ],
+  [
     "POST /v1/onboarding/imports/group-roles  apps/web/src/views/admin/settings/OnboardingImportsCards.tsx",
     "the plain branch is mode 'dry_run', which returns its plan before the handler's requireStepUps; 'apply' goes through withStepUp",
   ],

@@ -8,6 +8,7 @@
  *
  * Error is deny: any failure while loading or composing returns `governed-core-error`, never an allow.
  */
+import { randomUUID } from "node:crypto";
 import {
   and,
   count,
@@ -46,7 +47,11 @@ import {
   type ResourceApprovalRule,
   type ResourceApprovalRuleEvaluator,
   type ResourceRateLimit,
+  agentResponseAuditFacts,
+  agentResponseBody,
+  withAgentResponse,
 } from "@regulait/policy-kernel";
+import { applyAgentResponseEffectsInTx, finishAgentResponse } from "./agent-response-effects.js";
 import { perCallResourceApprovalRuleEvaluator } from "@regulait/policy-kernel/resource-approval-rule-cedar";
 import { NOT_ADVISORY_SQL } from "@regulait/shared";
 import type { AbacPrincipalContext } from "./abac-principal.js";
@@ -349,10 +354,13 @@ export async function governedEvaluateResource(db: Db, input: GovernedResourceIn
     // be allowed: the window is counted under the rate lock and the call takes its slot in the same transaction. A call
     // that would be held or refused anyway takes no slot, so its window is counted without the lock (the count still
     // runs first, so a call over its limit is refused before anyone is asked to sign it off).
-    if (r.rateLimits.length === 0 || input.resource.type === "model") return compose(r.rateLimits);
+    // ADR-0354 slice 2b: the decision carries the governing ABAC policy's graduated response (advise, correct,
+    // block_session, disable) when that policy produced it; the effect is never changed by it
+    const answered = (d: GovernedResourceDecision) => withAgentResponse(d, r.abacDecision?.response);
+    if (r.rateLimits.length === 0 || input.resource.type === "model") return answered(compose(r.rateLimits));
     const unlimited = compose(r.rateLimits.map((l) => ({ ...l, currentCount: 0 })));
-    if (unlimited.effect !== "allow") return await counted();
-    return await decideUnderRateLock(db, { userId: input.userId, resource: input.resource, limits: r.rateLimits, compose });
+    if (unlimited.effect !== "allow") return answered(await counted());
+    return answered(await decideUnderRateLock(db, { userId: input.userId, resource: input.resource, limits: r.rateLimits, compose }));
   } catch (err) {
     return governedCoreErrorDecision(input.resource, err);
   }
@@ -368,6 +376,8 @@ export interface ModelGateRefusal {
   /** ADR-0251: the queued (202 `approval_pending`) or failing consent this answer names */
   approvalId?: string;
   auditLogId?: string | null;
+  /** ADR-0354 slice 2b: what a correct / block_session / disable policy tells the agent (structured data only) */
+  agentResponse?: ReturnType<typeof agentResponseBody>;
 }
 
 /**
@@ -405,6 +415,8 @@ export async function governedModelGate(
   const target: ModelCallTarget = { agentId: args.agentId, agentName: args.agentName, provider: args.provider ?? null, model: args.model ?? null };
   let decision: GovernedResourceDecision;
   let consent: ModelConsentState | null = null;
+  // ADR-0354 slice 2b: the stored delegation chain, also the agent a `disable` response quarantines
+  let actor: GovernedActor | null = null;
   try {
     const rateArgs = { userId: args.userId, agentId: args.agentId, agentName: args.agentName, projectId: args.projectId };
     // P-01b: the binding limits are loaded once. An allowed call counts its window once, under the rate lock, as it
@@ -412,7 +424,7 @@ export async function governedModelGate(
     // before an approval hold or an ABAC refusal and a call over its limit is never put to an approver.
     const rateLimits = await bindingModelRateLimits(db, rateArgs);
     // a grant that cannot be read throws here, and the catch below refuses the call (error is deny)
-    const actor = args.delegationGrantId ? await actorForGrant(db, args.delegationGrantId, { costKnown: true }) : null;
+    actor = args.delegationGrantId ? await actorForGrant(db, args.delegationGrantId, { costKnown: true }) : null;
     const restrictions = await loadResourceRestrictions(db, {
       userId: args.userId,
       resource,
@@ -468,32 +480,52 @@ export async function governedModelGate(
   }
   // a deny (or a hold with nothing this path can queue: fail closed) is refused and audited
   const coreError = decision.ruleId === RESOURCE_RULE_IDS.coreError;
-  const [row] = await db
-    .insert(auditLog)
-    .values({
+  const refused = decision;
+  // ADR-0354 slice 2b: a block_session / disable response's halt commits with this row or not at all; the session end
+  // runs after it commits (agent-response-effects.ts, as on the MCP paths)
+  const { row, effects } = await db.transaction(async (tx) => {
+    const decisionAuditId = randomUUID();
+    const fx = await applyAgentResponseEffectsInTx(tx as unknown as Db, {
+      response: refused.response,
       userId: args.userId,
-      objectType: "agent",
-      objectId: args.agentId,
-      detail: {
-        phase: "governed-core",
-        mode: args.mode,
-        ...(args.projectId ? { projectId: args.projectId } : {}),
-        ...(decision.matchedApprovalRuleIds.length ? { matchedApprovalRuleIds: decision.matchedApprovalRuleIds } : {}),
-        receiptClass: "decision",
-      },
-      effect: "deny",
-      ruleId: decision.ruleId,
-      ruleChain: decision.ruleChain,
-      reason: decision.reason,
-    })
-    .returning({ id: auditLog.id });
+      actor,
+      decisionAuditId,
+      surface: "model",
+    });
+    const [r] = await tx
+      .insert(auditLog)
+      .values({
+        id: decisionAuditId,
+        userId: args.userId,
+        objectType: "agent",
+        objectId: args.agentId,
+        detail: {
+          phase: "governed-core",
+          mode: args.mode,
+          ...(args.projectId ? { projectId: args.projectId } : {}),
+          ...(refused.matchedApprovalRuleIds.length ? { matchedApprovalRuleIds: refused.matchedApprovalRuleIds } : {}),
+          // ADR-0354: the response the call was answered with, and the side effects of block_session / disable
+          agentResponse: agentResponseAuditFacts(refused),
+          ...(fx ? { responseEffects: fx.facts } : {}),
+          receiptClass: "decision",
+        },
+        effect: "deny",
+        ruleId: refused.ruleId,
+        ruleChain: refused.ruleChain,
+        reason: refused.reason,
+      })
+      .returning({ id: auditLog.id });
+    return { row: r, effects: fx };
+  });
+  const told = await finishAgentResponse(db, refused.response, effects);
   return {
     ok: false,
     status: coreError ? 503 : 403,
-    error: coreError ? "governed_core_error" : decision.effect === "require_approval" ? "approval_required" : "forbidden",
-    detail: decision.reason,
-    ruleId: decision.ruleId,
+    error: coreError ? "governed_core_error" : refused.effect === "require_approval" ? "approval_required" : "forbidden",
+    detail: refused.reason,
+    ruleId: refused.ruleId,
     auditLogId: row?.id ?? null,
+    ...(told ? { agentResponse: told } : {}),
   };
 }
 

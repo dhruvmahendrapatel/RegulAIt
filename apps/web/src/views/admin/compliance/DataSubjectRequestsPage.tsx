@@ -12,6 +12,7 @@ import { fmtDay } from "../../../api/format";
 import { PageHeader } from "../../../shell/AppShell";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, RecordError, RowActions, Select, SkeletonBlock, Table, Textarea } from "../../../ui/kit";
 import { RefusalNotice } from "../../../ui/RefusalNotice";
+import { api as stepUpApi, withStepUp } from "../../../stepup/stepUp";
 import { optionEls, useAction } from "../adminKit";
 import {
   DSR_KIND_LABELS,
@@ -299,7 +300,11 @@ function RequestModal(props: { id: string; onClose: () => void }) {
                       canClose &&
                       void act
                         .run(
-                          () => api.post(`/v1/privacy/requests/${r.id}/close`, { outcome, note: note.trim(), ...(erasing ? { identifier } : {}) }),
+                          () =>
+                            erasing
+                              ? // completing an erasure asks the person to confirm it's them (a `data_erasure` step-up)
+                                withStepUp((h) => stepUpApi.post(`/v1/privacy/requests/${r.id}/close`, { outcome, note: note.trim(), identifier }, h))
+                              : api.post(`/v1/privacy/requests/${r.id}/close`, { outcome, note: note.trim() }),
                           erasing ? "Erased and closed" : "Request closed",
                         )
                         .then((ok) => ok && setIdentifier(""))

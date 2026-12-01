@@ -13,7 +13,7 @@
 import path from "node:path";
 import { ExecutorTaskBridge, FileRunnerKeyStore, pinnedImageDigest, runRunnerLoop, RunnerClient, RunnerObsoleteBuildError, runnerIssuerFromEnv } from "@regulait/engine-runner";
 import { admissionScanAdapter } from "./adapter.js";
-import { admissionEngineFromEnv } from "./config.js";
+import { admissionEngineFromEnv, runnerIdleMs } from "./config.js";
 import { SubjectExchange } from "./exchange.js";
 import { admissionRunnerSelfTest } from "./selftest.js";
 import { installedAdmissionEngineVersion } from "./version.js";
@@ -21,6 +21,8 @@ import { installedAdmissionEngineVersion } from "./version.js";
 async function main(): Promise<void> {
   // fail closed: an unknown engine id stops the runner before anything else
   const engine = admissionEngineFromEnv(process.env);
+  // ADR-0362 §Cost: the extractor's runner polls every 500 ms when idle, the scanners every 5 s (a bad override stops it)
+  const idleMs = runnerIdleMs(engine, process.env);
   const gatewayUrl = process.env.REGULAIT_GATEWAY_URL;
   if (!gatewayUrl) throw new Error("REGULAIT_GATEWAY_URL is required");
   // PR #205 review [55]: a digest-pinned reference that agrees with the reported digest, or no start
@@ -51,6 +53,7 @@ async function main(): Promise<void> {
     imageDigest,
     workRoot: process.env.REGULAIT_WORK_DIR ?? "/work",
     retainRoot: path.join(stateDir, "undelivered"),
+    idleMs,
     store,
     enrollmentToken: process.env.REGULAIT_ENGINE_ENROLLMENT_TOKEN || null,
     registration: async () => ({

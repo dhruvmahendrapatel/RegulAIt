@@ -137,11 +137,14 @@ const BY_ROUTE: Record<string, keyof typeof G> = {
   "/admin/risks": "warning",
   "/admin/shadow-ai": "eye",
   "/admin/shadow-ai/discovery-sources": "radar", // ADR-0195 SD0
+  "/admin/ai-saas-monitoring": "eye", // ADR-0361
   "/admin/inventory": "robot",
   "/admin/recommendations": "bulb",
   "/admin/certification": "ribbon",
   "/admin/sod": "divide",
   "/admin/agent-risk": "gauge", // ADR-0339
+  "/admin/endpoint-decisions": "shield", // ADR-0310
+  "/admin/managed-settings-drift": "sliders", // ADR-0310
   "/admin/rules": "sliders",
   "/admin/abac-policies": "tag",
   "/admin/guardrails": "rails",
@@ -172,6 +175,7 @@ const BY_ROUTE: Record<string, keyof typeof G> = {
   "/admin/regulait-llm": "spark",
   "/admin/connectors": "plug",
   "/admin/mcp-servers": "server",
+  "/admin/openapi-tools": "server", // ADR-0353
   "/admin/webhooks": "sync",
   "/admin/siem": "report", // ADR-0303
   "/admin/engines": "box", // ADR-0187
@@ -181,6 +185,7 @@ const BY_ROUTE: Record<string, keyof typeof G> = {
   "/admin/deploy-targets": "cloud",
   "/admin/cost": "dollar",
   "/admin/cost-consolidation": "merge",
+  "/admin/adoption": "people",
   "/admin/spend-monitor": "trend",
   "/admin/billing": "receipt",
   "/admin/optimization": "bolt",

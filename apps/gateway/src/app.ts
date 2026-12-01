@@ -192,6 +192,7 @@ import { configureTrainedDetectorRuntime, registerTrainedDetectorRoutes } from "
 import { registerEvalRoutes } from "./evals.js";
 import { applyModelCardApprovalDecision, registerMrmRoutes } from "./mrm.js";
 import { registerFairnessRoutes } from "./fairness.js";
+import { registerFairnessEvaluationRoutes } from "./fairness-evaluation-routes.js";
 import { registerClassicalDriftRoutes } from "./classical-drift.js";
 import { applyRuleStepSwitchDecision, precheckRuleStepSwitchDecision, registerRuleStepRoutes } from "./rule-steps.js";
 import { applyDecisionTableDecision, precheckDecisionTableDecision, registerDecisionTableRoutes } from "./decision-tables.js";
@@ -732,6 +733,7 @@ import { registerEndpointAddonInventoryRoutes } from "./endpoint-addon-inventory
 import { registerEndpointCredentialReuseRoutes } from "./endpoint-credential-reuse.js";
 import { registerStateMachineRoutes } from "./state-machines-routes.js"; // ADR-0348
 import { registerEndpointCommandExceptionRoutes } from "./endpoint-command-exceptions.js";
+import { registerAgentMemoryQuarantineRoutes } from "./memory-quarantine.js";
 import { registerProcessAnalyticsRoutes } from "./process-analytics.js";
 import { registerAdoptionAnalyticsRoutes } from "./adoption-analytics.js";
 import { registerCmdbSyncRoutes } from "./cmdb-sync.js";
@@ -6158,6 +6160,9 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
   // ADR-0222 (P13(a)) — fairness testing for a model card: labelled datasets (encrypted, retention-bounded), group
   // metrics against thresholds, and the hold a failing run puts on the card. Off until an admin turns it on.
   registerFairnessRoutes(app, db, { dataKey: opts.dataKey });
+  // ADR-0346 slice 3: saved fairness evaluations (run through the gateway as fairlearn engine runs), their schedules,
+  // on-demand runs and the promotion gate's settings; admin-only via the default gate
+  registerFairnessEvaluationRoutes(app, db);
   // ADR-0223 (P13b): drift and explainability for classical models, on the model register; off by default
   registerClassicalDriftRoutes(app, db);
   // ADR-0327 (lane E12): rule-like AI step detection, admin-only via the default gate
@@ -6364,6 +6369,7 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
   registerRegulAItLlmRoutes(app, db, { dataKey: opts.dataKey });
   registerConversationRoutes(app, db);
   registerProjectRoutes(app, db);
+  registerAgentMemoryQuarantineRoutes(app, db); // ADR-0347 slice 2: after the project routes, whose context writer it releases through
   // ADR-0208 (G7): reviewed compliance-profile versions and retire
   registerComplianceProfileLifecycleRoutes(app, db);
   // ADR-0363 slice 2: customer classifiers (admin API; the UI is a #453 gap)

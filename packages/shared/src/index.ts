@@ -5314,3 +5314,4 @@ export * from "./content-inspection.js";
 export * from "./ai-app-risk.js";
 // ADR-0361: monitoring sanctioned AI SaaS through vendor compliance APIs (catalogue, schemas, normaliser, run lifecycle)
 export * from "./ai-saas-monitor.js";
+export * from "./agent-memory-quarantine.js";

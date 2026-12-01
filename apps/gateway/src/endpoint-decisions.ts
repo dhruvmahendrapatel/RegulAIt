@@ -29,7 +29,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, sql, type SQL } from "@regulait/db";
 import type { ListSpec } from "./list-contract.js";
-import { answerListPage, type ContractList } from "./list-contract-route.js";
+import { answerListExport, answerListPage, type ContractList } from "./list-contract-route.js";
 import {
   auditLog,
   endpointAgentIdentities,
@@ -447,7 +447,10 @@ export const CODING_SESSIONS_LIST: ListSpec<CodingSessionView> = {
     bypass: { label: "Permission bypass", value: (r) => (r.permissionBypass === null ? "not reported" : r.permissionBypass) },
     decisions: { label: "Decisions", value: (r) => r.counts.decisions },
     denies: { label: "Denies", value: (r) => r.counts.denies },
+    asks: { label: "Asks", value: (r) => r.counts.asks },
+    audit: { label: "Would deny / ask", value: (r) => `${r.counts.wouldDenies} / ${r.counts.wouldAsks}` },
     lastSeen: { label: "Last seen", value: (r) => r.lastSeenAt },
+    firstSeen: { label: "First seen", value: (r) => r.firstSeenAt },
   },
   filters: ["bypass", "agent", "deviceId"],
   defaultSort: { col: "lastSeen", dir: "desc" },
@@ -550,6 +553,8 @@ export const MANAGED_FILES_LIST: ListSpec<ManagedFilesView> = {
     device: { label: "Device", value: (r) => r.device.pseudonym },
     user: { label: "Device user", value: (r) => r.device.userPseudonym },
     findings: { label: "Findings", value: (r) => r.findings },
+    files: { label: "Files", value: (r) => r.files.map((f) => `${f.file}: ${f.status}`).join("; ") },
+    attention: { label: "Needs attention", value: (r) => r.files.filter((f) => f.finding).map((f) => f.file).join(", ") },
   },
   filters: ["deviceId"],
   defaultSort: { col: "registered", dir: "desc" },
@@ -658,4 +663,7 @@ export function registerEndpointDecisionRoutes(app: FastifyInstance, db: Db): vo
   const files = managedFilesList(db);
   app.get("/v1/endpoint-decisions/sessions", async (req, reply) => answerListPage(db, req, reply, sessions));
   app.get("/v1/endpoint-decisions/tamper", async (req, reply) => answerListPage(db, req, reply, files));
+  // the shared list control's Excel download (ADR-0226): same filters and WHERE, audited
+  app.get("/v1/endpoint-decisions/sessions/export.xlsx", async (req, reply) => answerListExport(db, req, reply, sessions));
+  app.get("/v1/endpoint-decisions/tamper/export.xlsx", async (req, reply) => answerListExport(db, req, reply, files));
 }

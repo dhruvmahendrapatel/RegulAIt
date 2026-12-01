@@ -92,10 +92,16 @@ const InventoryPage = screen(() => import("./screens/admin-access-reviews"), "In
 const CampaignsPage = screen(() => import("./screens/admin-access-reviews"), "CampaignsPage");
 const RecommendationsPage = screen(() => import("./screens/admin-access-reviews"), "RecommendationsPage");
 const SodRulesPage = screen(() => import("./screens/admin-access-reviews"), "SodRulesPage");
+const EndpointDecisionsPage = screen(() => import("./screens/admin-endpoint"), "EndpointDecisionsPage");
+const ManagedSettingsDriftPage = screen(() => import("./screens/admin-endpoint"), "ManagedSettingsDriftPage");
 const AgentRiskPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskPage");
 const AgentRiskDetailPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskDetailPage");
+const AiSaasMonitoringPage = screen(() => import("./screens/admin-ai-saas"), "AiSaasMonitoringPage");
+const AiSaasConnectorPage = screen(() => import("./screens/admin-ai-saas"), "AiSaasConnectorPage");
 const PosturePage = screen(() => import("./screens/admin-overview"), "PosturePage");
 const RedTeamPage = screen(() => import("./screens/admin-quality-security"), "RedTeamPage");
+const OpenApiToolSourcesPage = screen(() => import("./screens/admin-openapi-tools"), "OpenApiToolSourcesPage");
+const OpenApiToolSourcePage = screen(() => import("./screens/admin-openapi-tools"), "OpenApiToolSourcePage");
 const AdmissionReviewPage = screen(() => import("./screens/admin-integrations"), "AdmissionReviewPage");
 const ReportsPage = screen(() => import("./screens/admin-overview"), "ReportsPage");
 const PromptVersionsPage = screen(() => import("./screens/admin-policies-gates"), "PromptVersionsPage");
@@ -130,6 +136,7 @@ const ReadSetupPage = screen(() => import("./views/admin/governance/ReadSetupPag
 const EntitlementLinksPage = screen(() => import("./views/admin/governance/EntitlementLinksPage"), "default");
 const EntitlementFindingsPage = screen(() => import("./views/admin/governance/EntitlementFindingsPage"), "default");
 const ProcessAnalyticsPage = screen(() => import("./views/admin/governance/ProcessAnalyticsPage"), "default");
+const WorkflowIncidentsPage = screen(() => import("./views/admin/governance/WorkflowIncidentsPage"), "default");
 // P3 (#453 c6527514889): each long operations/cost area is one lazy chunk whose module owns its nested <Routes> — the
 // overview at the index, each full list on its own page — so the sub-pages add nothing to the entry bundle.
 const McpServersArea = screen(() => import("./screens/admin-integrations"), "McpServersArea");
@@ -142,6 +149,7 @@ const DeployTargetsPage = screen(() => import("./screens/admin-integrations"), "
 const EnginesArea = screen(() => import("./screens/admin-integrations"), "EnginesArea");
 const CostDashboardPage = screen(() => import("./screens/admin-cost-optimization"), "CostDashboardPage");
 const CostConsolidationArea = screen(() => import("./screens/admin-cost-optimization"), "CostConsolidationArea");
+const AdoptionPage = screen(() => import("./screens/admin-adoption"), "AdoptionPage");
 const SpendMonitorPage = screen(() => import("./screens/admin-cost-optimization"), "SpendMonitorPage");
 const BillingPage = screen(() => import("./screens/admin-cost-optimization"), "BillingPage");
 const OptimizationPage = screen(() => import("./screens/admin-cost-optimization"), "OptimizationPage");
@@ -338,6 +346,9 @@ function ApplicationRoutes() {
                 <Route path="recommendations" element={<RecommendationsPage />} />
                 {/* ADR-0091 */}
                 <Route path="sod" element={<SodRulesPage />} />
+                {/* ADR-0310 (lane E1) */}
+                <Route path="endpoint-decisions" element={<EndpointDecisionsPage />} />
+                <Route path="managed-settings-drift" element={<ManagedSettingsDriftPage />} />
                 {/* ADR-0339 */}
                 <Route path="agent-risk" element={<AgentRiskPage />} />
                 {/* one route per subject kind, so a detail URL never carries an unknown kind (ADR-0339) */}
@@ -358,6 +369,9 @@ function ApplicationRoutes() {
                 <Route path="regulait-llm" element={<RegulAItLlmPage />} />
                 {/* ADR-0055 */}
                 <Route path="shadow-ai" element={<ShadowAiPage />} />
+                {/* ADR-0361 */}
+                <Route path="ai-saas-monitoring" element={<AiSaasMonitoringPage />} />
+                <Route path="ai-saas-monitoring/:connectorId" element={<AiSaasConnectorPage />} />
                 {/* ADR-0195 SD0 */}
                 {/* P3 (#453): one lazy chunk owns the overview and its full lists (see DiscoveryListPages) */}
                 <Route path="shadow-ai/discovery-sources/read-setup/:sourceId" element={<ReadSetupPage />} />
@@ -372,6 +386,7 @@ function ApplicationRoutes() {
                 <Route path="workflow-templates/sub-processes" element={<SubProcessesPage />} />
                 <Route path="workflow-templates/:templateId/builder" element={<PipelineBuilderPage />} />
                 <Route path="process-analytics" element={<ProcessAnalyticsPage />} />
+                <Route path="workflow-incidents" element={<WorkflowIncidentsPage />} />
                 <Route path="agents/*" element={<AgentsArea />} />
                 <Route path="model-credentials" element={<ModelCredentialsPage />} />
                 <Route path="custom-providers" element={<CustomProvidersPage />} />
@@ -379,6 +394,9 @@ function ApplicationRoutes() {
                 <Route path="external-scorers" element={<ExternalScorersPage />} />
                 <Route path="connectors" element={<ConnectorsPage />} />
                 <Route path="connectors/catalogue" element={<ConnectorCataloguePage />} />
+                {/* ADR-0353 */}
+                <Route path="openapi-tools" element={<OpenApiToolSourcesPage />} />
+                <Route path="openapi-tools/:sourceId" element={<OpenApiToolSourcePage />} />
                 <Route path="mcp-servers/pinning" element={<McpPinningPage />} />
                 <Route path="mcp-servers/definition-pins/:serverId" element={<McpDefinitionPinsPage />} />
                 <Route path="mcp-servers/*" element={<McpServersArea />} />
@@ -394,6 +412,8 @@ function ApplicationRoutes() {
                 <Route path="cost" element={<CostDashboardPage />} />
                 {/* ADR-0069 */}
                 <Route path="cost-consolidation/*" element={<CostConsolidationArea />} />
+                {/* ADR-0358 (E39) */}
+                <Route path="adoption" element={<AdoptionPage />} />
                 <Route path="spend-monitor" element={<SpendMonitorPage />} />
                 <Route path="billing" element={<BillingPage />} />
                 <Route path="optimization" element={<OptimizationPage />} />

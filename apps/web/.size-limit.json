@@ -67,6 +67,7 @@
       "dist/assets/palette-????????.js",
       "dist/assets/preload-helper-????????.js",
       "dist/assets/react-????????.js",
+      "dist/assets/useInfiniteQuery-????????.js",
       "dist/assets/views.module-????????.js"
     ],
     "gzip": true,
@@ -433,6 +434,12 @@
     "limit": "3.4 kB"
   },
   {
+    "name": "chunk: WorkflowIncidentsPage",
+    "path": "dist/assets/WorkflowIncidentsPage-????????.js",
+    "gzip": true,
+    "limit": "4.5 kB"
+  },
+  {
     "name": "chunk: account",
     "path": "dist/assets/account-????????.js",
     "gzip": true,
@@ -445,6 +452,12 @@
     "limit": "14.0 kB"
   },
   {
+    "name": "chunk: admin-adoption",
+    "path": "dist/assets/admin-adoption-????????.js",
+    "gzip": true,
+    "limit": "7.0 kB"
+  },
+  {
     "name": "chunk: admin-agent-risk",
     "path": "dist/assets/admin-agent-risk-????????.js",
     "gzip": true,
@@ -455,6 +468,12 @@
     "path": "dist/assets/admin-ai-governance-????????.js",
     "gzip": true,
     "limit": "125.5 kB"
+  },
+  {
+    "name": "chunk: admin-ai-saas",
+    "path": "dist/assets/admin-ai-saas-????????.js",
+    "gzip": true,
+    "limit": "10.5 kB"
   },
   {
     "name": "chunk: admin-approvals-audit",
@@ -475,6 +494,12 @@
     "limit": "29.0 kB"
   },
   {
+    "name": "chunk: admin-endpoint",
+    "path": "dist/assets/admin-endpoint-????????.js",
+    "gzip": true,
+    "limit": "5.8 kB"
+  },
+  {
     "name": "chunk: admin-identity-access",
     "path": "dist/assets/admin-identity-access-????????.js",
     "gzip": true,
@@ -485,6 +510,12 @@
     "path": "dist/assets/admin-integrations-????????.js",
     "gzip": true,
     "limit": "93.8 kB"
+  },
+  {
+    "name": "chunk: admin-openapi-tools",
+    "path": "dist/assets/admin-openapi-tools-????????.js",
+    "gzip": true,
+    "limit": "7.6 kB"
   },
   {
     "name": "chunk: admin-overview",
@@ -749,6 +780,12 @@
     "path": "dist/assets/useCaseLifecycle-????????.js",
     "gzip": true,
     "limit": "4.0 kB"
+  },
+  {
+    "name": "chunk: useInfiniteQuery",
+    "path": "dist/assets/useInfiniteQuery-????????.js",
+    "gzip": true,
+    "limit": "2.5 kB"
   },
   {
     "name": "chunk: useMutation",
