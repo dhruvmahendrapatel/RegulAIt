@@ -71,7 +71,7 @@ export default function OpenApiToolSourcePage() {
     const d = deciding;
     if (!d) return;
     const ok = await act.run(
-      () => api.post(operationUrl(sourceId, d.op.id, d.event), { reason }),
+      () => withStepUp((h) => stepUpApi.post(operationUrl(sourceId, d.op.id, d.event), { reason }, h)),
       d.event === "reject" ? `${d.op.toolName} rejected.` : `${d.op.toolName} revoked. It is no longer served.`,
     );
     setDeciding(null);
