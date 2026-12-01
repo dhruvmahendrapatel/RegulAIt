@@ -88,7 +88,8 @@ import { insertRoleGrantLocked, lockPersonForRevocation, roleNotFoundBody } from
 import { answerListExport, answerListPage, noListFilters } from "./identity-lists.js";
 import type { ListReader, ListSpec } from "./list-contract.js";
 import { timeouts } from "./timeouts.js";
-import { evaluateA2a, governedCoreErrorDecision, RESOURCE_RULE_IDS, type GovernedResource, type GovernedResourceDecision } from "@regulait/policy-kernel";
+import { agentResponseAuditFacts, evaluateA2a, governedCoreErrorDecision, RESOURCE_RULE_IDS, type GovernedResource, type GovernedResourceDecision } from "@regulait/policy-kernel";
+import { applyAgentResponseEffectsInTx, finishAgentResponse } from "./agent-response-effects.js";
 import { abacPrincipalFromRequest, type AbacPrincipalContext } from "./abac-principal.js";
 import { governedEvaluateResource, governedProcessingLimit } from "./governed-core.js";
 import { PRIVACY_RULE_IDS } from "./privacy-ops.js";
@@ -460,7 +461,7 @@ export type GovernedA2aCallOutcome =
       pii: { mode: string; action: string; outputHits: unknown[] } | null;
       guardrails: DispatchGuardrails | null;
     }
-  | { kind: "denied"; status: number; error: string; ruleId: string; reason: string; auditId: string }
+  | { kind: "denied"; status: number; error: string; ruleId: string; reason: string; auditId: string; agentResponse?: NonNullable<Awaited<ReturnType<typeof finishAgentResponse>>> }
   | { kind: "upstream_error"; status: 502; error: "a2a_upstream_error"; reason: string; auditId: string };
 
 /** the text of a reply: a message's text parts, or a task's artifacts and status message, capped */
@@ -489,10 +490,10 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
   const skillId = args.skillId ?? null;
   const projectId = args.projectId ?? null;
   const base = { phase: "call", skillId, projectId, ...(args.ceilingAgentIds ? { ceiling: true } : {}) };
-  const deny = async (status: number, error: string, ruleId: string, reason: string, label: string, extra: Record<string, unknown> = {}): Promise<GovernedA2aCallOutcome> => {
+  const deny = async (status: number, error: string, ruleId: string, reason: string, label: string, extra: Record<string, unknown> = {}, id?: string): Promise<GovernedA2aCallOutcome> => {
     const [row] = await db
       .insert(auditLog)
-      .values({ userId: args.userId, objectType: "a2a_agent", objectId: args.agentId, toolName: skillId, detail: { ...base, ...extra, receiptClass: "decision" }, effect: "deny", ruleId, ruleChain: [ruleId], reason: `${label}: ${reason}` })
+      .values({ ...(id ? { id } : {}), userId: args.userId, objectType: "a2a_agent", objectId: args.agentId, toolName: skillId, detail: { ...base, ...extra, receiptClass: "decision" }, effect: "deny", ruleId, ruleChain: [ruleId], reason: `${label}: ${reason}` })
       .returning({ id: auditLog.id });
     return { kind: "denied", status, error, ruleId, reason, auditId: row!.id };
   };
@@ -554,7 +555,17 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
   }
   if (core.effect !== "allow" || !grantId) {
     const [status, error] = a2aRefusalStatus(core);
-    return deny(status, error, core.ruleId, core.reason, label, core.matchedApprovalRuleIds.length ? { matchedApprovalRuleIds: core.matchedApprovalRuleIds } : {});
+    // ADR-0354 slice 2b: A2A has no delegated path yet (the actor is the person), so a block_session / disable
+    // response has no agent to quarantine and no run to end: it is a deny whose row records exactly that
+    const decisionAuditId = randomUUID();
+    const effects = await applyAgentResponseEffectsInTx(db, { response: core.response, userId: args.userId, actor: null, decisionAuditId, surface: "a2a" });
+    const denied = await deny(status, error, core.ruleId, core.reason, label, {
+      ...(core.matchedApprovalRuleIds.length ? { matchedApprovalRuleIds: core.matchedApprovalRuleIds } : {}),
+      agentResponse: agentResponseAuditFacts(core),
+      ...(effects ? { responseEffects: effects.facts } : {}),
+    }, decisionAuditId);
+    const told = await finishAgentResponse(db, core.response, effects);
+    return told && denied.kind === "denied" ? { ...denied, agentResponse: told } : denied;
   }
   const grant = { id: grantId };
 
@@ -624,7 +635,8 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
   const opened = await openCredential(db, agent.id);
   if (!opened.ok) return deny(503, opened.reason, A2A_RULE_IDS.credentialUnavailable, "its credential could not be opened, so nothing was sent", label);
 
-  const grantDetail = { ...base, grantId: grant.id, grantSource, url: agent.url, ...(piiDetail ? { pii: piiDetail } : {}) };
+  // ADR-0354: an `advise` policy's response is recorded on the allowed row
+  const grantDetail = { ...base, grantId: grant.id, grantSource, url: agent.url, ...(piiDetail ? { pii: piiDetail } : {}), agentResponse: agentResponseAuditFacts(core) };
   let result: Message | Task;
   try {
     const fetchImpl = await agentFetch(db, agent, opened.credential, A2A_RPC_RESPONSE_MAX_BYTES, deps);
@@ -1253,6 +1265,6 @@ export function registerA2aRoutes(app: FastifyInstance, db: Db, opts: { dataKey?
     const out = await executeGovernedA2aCall(db, { userId, agentId, skillId: parsed.data.skillId ?? null, text: parsed.data.text, projectId: parsed.data.projectId ?? null, callerIsAdmin: req.authCtx.isAdmin === true, principal: abacPrincipalFromRequest(req) }, deps);
     if (out.kind === "allowed")
       return { reply: out.reply, taskState: out.taskState, costUsd: out.costUsd, auditId: out.auditId, withheld: out.withheld, ...(out.pii ? { pii: out.pii } : {}), ...(out.guardrails ? { guardrails: out.guardrails } : {}) };
-    return reply.status(out.status).send({ error: out.error, detail: out.reason, auditId: out.auditId, ...(out.kind === "denied" ? { ruleId: out.ruleId } : {}) });
+    return reply.status(out.status).send({ error: out.error, detail: out.reason, auditId: out.auditId, ...(out.kind === "denied" ? { ruleId: out.ruleId, ...(out.agentResponse ? { agentResponse: out.agentResponse } : {}) } : {}) });
   });
 }

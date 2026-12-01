@@ -15,7 +15,6 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
   abacPolicies,
-  abacPolicyVersions,
   agents,
   and,
   desc,
@@ -226,16 +225,14 @@ describe("ADR-0354 §7 end to end: a delegated MCP tool call answered `disable`"
     const app = buildApp(db, { bootstrapToken: BOOT });
     try {
       const AUTH = { authorization: `Bearer ${BOOT}` };
-      // stored as `forbid` through the route (which still refuses `disable` until slice 2b lifts it), then flipped in the
-      // database to exercise the decision path
+      // slice 2b lifted the write-time refusal: the route stores a `disable` policy
       const created = await app.inject({
         method: "POST", headers: AUTH, url: "/v1/abac/policies",
-        payload: { name: `e35s2-${RUN}`, mode: "forbid", source: `forbid (principal, action == RegulAIt::Action::"McpToolCall", resource) when { resource.toolName == "${TOOL}" };` },
+        payload: { name: `e35s2-${RUN}`, mode: "disable", source: `forbid (principal, action == RegulAIt::Action::"McpToolCall", resource) when { resource.toolName == "${TOOL}" };` },
       });
       expect(created.statusCode, created.body).toBe(201);
       const policyId = created.json().policy.id as string;
       createdPolicies.push(policyId);
-      await db.update(abacPolicyVersions).set({ mode: "disable" }).where(eq(abacPolicyVersions.policyId, policyId));
       const act = await app.inject({ method: "POST", headers: AUTH, url: `/v1/abac/policies/${policyId}/activate`, payload: { version: 1 } });
       expect(act.statusCode, act.body).toBe(200);
 

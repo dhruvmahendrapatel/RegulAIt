@@ -958,24 +958,40 @@ async function loggingRelayAllowed(
     approvalTargetForServer(a.serverId, a.serverRow),
     { actor: relayActor },
   );
-  await db.insert(auditLog).values({
-    userId: a.userId,
-    serverId: a.serverId,
-    toolName: grant,
-    detail: {
-      receiptClass:"decision",
-      phase: "protocol-relay",
-      method: "notifications/message",
-      forMethod: methodLabel(a.forMethod),
-      argumentsDigest,
-      contextDigest,
-      projectId: a.projectId,
-    },
-    effect: decision.effect,
-    ruleId: decision.ruleId,
-    ruleChain: decision.ruleChain,
-    reason: decision.effect === "allow" ? decision.reason : `upstream log messages not relayed: ${decision.reason}`,
+  // ADR-0354 slice 2b: a block_session / disable response applies here too (halt with the row, session end after it)
+  const relayEffects = await db.transaction(async (tx) => {
+    const decisionAuditId = randomUUID();
+    const fx = await applyAgentResponseEffectsInTx(tx as unknown as Db, {
+      response: decision.response,
+      userId: a.userId,
+      actor: relayActor,
+      decisionAuditId,
+      surface: "mcp_protocol",
+    });
+    await tx.insert(auditLog).values({
+      id: decisionAuditId,
+      userId: a.userId,
+      serverId: a.serverId,
+      toolName: grant,
+      detail: {
+        receiptClass: "decision",
+        phase: "protocol-relay",
+        method: "notifications/message",
+        forMethod: methodLabel(a.forMethod),
+        argumentsDigest,
+        contextDigest,
+        projectId: a.projectId,
+        agentResponse: agentResponseAuditFacts(decision),
+        ...(fx ? { responseEffects: fx.facts } : {}),
+      },
+      effect: decision.effect,
+      ruleId: decision.ruleId,
+      ruleChain: decision.ruleChain,
+      reason: decision.effect === "allow" ? decision.reason : `upstream log messages not relayed: ${decision.reason}`,
+    });
+    return fx;
   });
+  await relayEffects?.afterCommit?.(db);
   recordDecision({ surface: "mcp_protocol", effect: decision.effect });
   return decision.effect === "allow";
 }

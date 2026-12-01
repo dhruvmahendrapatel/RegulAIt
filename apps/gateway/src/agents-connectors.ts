@@ -443,6 +443,8 @@ export type DispatchOutcome =
       ruleId?: string;
       /** ADR-0251: the model-call approval a hold (202 `approval_pending`) or a failed replay names */
       approvalId?: string;
+      /** ADR-0354 slice 2b: what a correct / block_session / disable policy tells the agent */
+      agentResponse?: { response: string; message?: string; alternative?: string; sessionEnded?: true };
     };
 
 /** ADR-0070 — the trace coordinates of one dispatch attempt. */
@@ -4481,6 +4483,7 @@ export function registerAgentConnectorRoutes(
               error: governed.error,
               ...(governed.detail ? { detail: governed.detail } : {}),
               ...(governed.approvalId ? { approvalId: governed.approvalId } : {}),
+              ...(governed.agentResponse ? { agentResponse: governed.agentResponse } : {}),
               ...(governed.pii ? { pii: governed.pii } : {}),
               ...(governed.guardrails ? { guardrails: governed.guardrails } : {}),
               ...suppressionFlag,
@@ -4621,6 +4624,7 @@ export function registerAgentConnectorRoutes(
                 error: governed.error,
                 ...(governed.detail ? { detail: governed.detail } : {}),
                 ...(governed.approvalId ? { approvalId: governed.approvalId } : {}),
+                ...(governed.agentResponse ? { agentResponse: governed.agentResponse } : {}),
                 ...(governed.pii ? { pii: governed.pii } : {}),
                 ...(governed.guardrails ? { guardrails: governed.guardrails } : {}),
                 ...suppressionFlag,
@@ -5390,6 +5394,7 @@ export function registerAgentConnectorRoutes(
             error: outcome.error,
             ...(outcome.detail ? { detail: outcome.detail } : {}),
             ...(outcome.approvalId ? { approvalId: outcome.approvalId } : {}),
+            ...(outcome.agentResponse ? { agentResponse: outcome.agentResponse } : {}),
             ...(outcome.pii ? { pii: outcome.pii } : {}),
             ...(outcome.guardrails ? { guardrails: outcome.guardrails } : {}),
           });
@@ -5517,6 +5522,7 @@ export function registerAgentConnectorRoutes(
         ...(dispatchOutcome.detail ? { detail: dispatchOutcome.detail } : {}),
         // ADR-0251: a held model call (202 `approval_pending`) names the approval to re-submit against
         ...(dispatchOutcome.approvalId ? { approvalId: dispatchOutcome.approvalId } : {}),
+        ...(dispatchOutcome.agentResponse ? { agentResponse: dispatchOutcome.agentResponse } : {}),
         ...(dispatchOutcome.pii ? { pii: dispatchOutcome.pii } : {}),
         ...(dispatchOutcome.guardrails ? { guardrails: dispatchOutcome.guardrails } : {}),
         // ADR-0066 §4: an EXHAUSTED chain must be as visible as a successful
