@@ -154,6 +154,17 @@ describe("remediation lifecycle and paging", () => {
     expect(m.eventState(row([]), "cancel")).toEqual({ allowed: false, reason: null });
   });
 
+  it("says what a deletion did, and what to do when the result is unknown", () => {
+    expect(m.remediationSentence({ status: "succeeded", outcomeCode: "deleted" })).toBe("The vendor deleted the conversation.");
+    expect(m.remediationSentence({ status: "succeeded", outcomeCode: null })).toBe("The conversation is deleted.");
+    expect(m.remediationSentence({ status: "unknown", outcomeCode: "outcome_unknown" })).toBe(
+      "The result is not known yet. The vendor did not answer in time, so the result is not known. Settle it to read the vendor again.",
+    );
+    expect(m.remediationSentence({ status: "failed", outcomeCode: "vendor_forbidden" })).toBe("The deletion failed. The vendor refused the delete credential.");
+    expect(m.remediationSentence({ status: "denied", outcomeCode: "approval_denied" })).toBe("An approver refused it.");
+    expect(m.remediationSentence({ status: "requested", outcomeCode: null })).toBe("Waiting for approval");
+  });
+
   it("shortens a long vendor id and keeps a short one", () => {
     expect(m.shortRef("conv-1")).toBe("conv-1");
     expect(m.shortRef("0123456789abcdefghij")).toBe("01234567…ghij");

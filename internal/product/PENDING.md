@@ -37,8 +37,8 @@ Resource rate limits are still matched by the `resource.ts` predicate, and they 
 third rule type joins.
 
 **E47 follow-ups — ADR-0224 records of processing (2026-11-21; erasure step-up 2026-12-01).** All governed paths are
-now limited, and completing an erasure needs its own `data_erasure` step-up. Still open: per-call declared purpose and
-per-subject objection enforcement at call time. Owner
+now limited, completing an erasure needs its own `data_erasure` step-up, and an upheld objection is enforced per subject
+at call time. Still open: per-call declared purpose. Owner
 question unchanged: should `privacy_ops_enabled` stay default-off (owner rule 2026-10-30) or move to on under ADR-0180?
 
 - **P2 context graph follow-ups after slice 2 (ADR-0365, lane E46):** the scheduled sync and the work-item-to-run edges are built. Still open:
@@ -88,9 +88,9 @@ Remaining:
   credential reports `controlScope: unverified`.
 - **Screen.** The admin screen is on #453.
 
-- **AI SaaS remediation follow-ups (ADR-0361 slice 3, lane E42).** (a) The remediation screen on #453 (seven API-only
-  routes). (b) Register `ai_saas_monitor_run` and `ai_saas_remediation` in lane E29's `STATE_MACHINES` registry so
-  `GET /v1/state-machines` lists them (E29 owns the registry). (c) Owner question: whether a conversation delete
+- **AI SaaS remediation follow-ups (ADR-0361 slice 3, lane E42).** (a) Register `ai_saas_monitor_run` and
+  `ai_saas_remediation` in lane E29's `STATE_MACHINES` registry so
+  `GET /v1/state-machines` lists them (E29 owns the registry). (b) Owner question: whether a conversation delete
   should stay blocked under a non-`normal` execution mode (built: blocked, through `runExternalWrite`) or be allowed
   as a narrowing action during an incident.
 

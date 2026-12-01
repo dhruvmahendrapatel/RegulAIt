@@ -1,7 +1,8 @@
 /**
  * ADR-0361 — one AI SaaS connector: its state, credential, guided setup, runs and the interactions it recorded.
  *
- *  - Turning a connector on needs a stored, read-only credential and a step-up; turning it off never does.
+ *  - Turning a connector on needs a stored, read-only credential and a step-up; turning it off never does (the call still
+ *    goes through withStepUp, only so the step-up call guard sees every call to a route that can ask).
  *  - The credential is typed once, encrypted and never shown again. Revoking it switches the connector off.
  *  - Changing what is read (more people, a wider scope, a longer backfill) on a connector that is on is a step-up.
  *  - A run reads one window of the vendor's export now; the hourly sweep does the same.
@@ -15,16 +16,17 @@ import { api, ApiError } from "../../../api/client";
 import { ago, fmtAt, plural } from "../../../api/format";
 import { PageHeader } from "../../../shell/AppShell";
 import { api as stepUpApi, withStepUp } from "../../../stepup/stepUp";
-import { Badge, Button, Card, EmptyState, IdChip, RecordError, Select, Table, Field } from "../../../ui/kit";
-import { DetailDrawer } from "../../../ui/DetailDrawer";
+import { Badge, Button, Card, EmptyState, Field, IdChip, RecordError, Select, Table } from "../../../ui/kit";
+import { DetailDrawer, DrawerActions } from "../../../ui/DetailDrawer";
 import { RefusalNotice } from "../../../ui/RefusalNotice";
-import { QueryGate, useAction } from "../adminKit";
+import { QueryGate, useAction, useUsers } from "../adminKit";
+import { useSession } from "../../../session/SessionContext";
 import { ConfigFields, CredentialModal, ReasonModal } from "./AiSaasParts";
-import { POSTURE_KEY } from "./AiSaasMonitoringPage";
 import {
   FINDING_ACTION_LABEL,
   FINDING_ACTION_TONE,
   KIND_LABEL,
+  POSTURE_KEY,
   POSTURE_LABEL,
   POSTURE_TONE,
   RUN_STATUS_LABEL,
@@ -45,6 +47,7 @@ import {
   type InteractionView,
   type InteractionsPage,
   type PostureResponse,
+  type RemediationView,
   type RunView,
   type RunsPage,
   type SetupGuide,
@@ -76,7 +79,7 @@ export default function AiSaasConnectorPage() {
               <ConnectorCard connector={connector} posture={posture} />
               {connector.vendor === "m365_copilot" ? <SetupCard connector={connector} /> : <VendorNeedsCard connector={connector} posture={posture} />}
               <RunsCard connector={connector} />
-              <InteractionsCard connector={connector} captured={posture.policy.contentCapture === "redacted"} />
+              <InteractionsCard connector={connector} captured={posture.policy.contentCapture === "redacted"} deletionOn={posture.policy.remediationEnabled} />
             </>
           ) : null}
         </QueryGate>
@@ -420,11 +423,14 @@ function RunsCard({ connector }: { connector: ConnectorView }) {
 
 // ---- interactions ------------------------------------------------------------------------------------------------------
 
-function InteractionsCard({ connector, captured }: { connector: ConnectorView; captured: boolean }) {
+function InteractionsCard({ connector, captured, deletionOn }: { connector: ConnectorView; captured: boolean; deletionOn: boolean }) {
   const path = `/v1/ai-saas-monitoring/connectors/${connector.id}/interactions`;
   const [only, setOnly] = useState<"all" | "findings">("findings");
   const [open, setOpen] = useState<InteractionView | null>(null);
+  // with a redacted copy kept, loading the list reads (and audits) captured text, so it is a deliberate act
+  const [shown, setShown] = useState(!captured);
   const list = useInfiniteQuery({
+    enabled: shown,
     queryKey: ["admin", "ai-saas", "interactions", connector.id, only],
     queryFn: ({ pageParam }) => api.get<InteractionsPage>(nextPageUrl(path, pageParam, { withFindings: only === "findings" ? "true" : undefined })),
     initialPageParam: null as string | null,
@@ -443,6 +449,16 @@ function InteractionsCard({ connector, captured }: { connector: ConnectorView; c
         </p>
       }
     >
+      {!shown ? (
+        <div className={v.stack}>
+          <p className={v.hint}>A redacted copy of scanned text is kept. Showing interactions reads it, and each page read is recorded in the audit trail.</p>
+          <div>
+            <Button onClick={() => setShown(true)}>Show interactions</Button>
+          </div>
+        </div>
+      ) : null}
+      {shown ? (
+        <>
       <div className={v.row}>
         <Field label="Show">
           <Select value={only} onChange={(e) => setOnly(e.target.value as typeof only)}>
@@ -500,12 +516,16 @@ function InteractionsCard({ connector, captured }: { connector: ConnectorView; c
           </Button>
         </div>
       ) : null}
-      {open ? <InteractionDrawer interaction={open} onClose={() => setOpen(null)} /> : null}
+        </>
+      ) : null}
+      {open ? <InteractionDrawer interaction={open} connector={connector} deletionOn={deletionOn} onClose={() => setOpen(null)} /> : null}
     </Card>
   );
 }
 
-function InteractionDrawer({ interaction: i, onClose }: { interaction: InteractionView; onClose: () => void }) {
+function InteractionDrawer({ interaction: i, connector, deletionOn, onClose }: { interaction: InteractionView; connector: ConnectorView; deletionOn: boolean; onClose: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const canDelete = connector.remediation === "delete" && i.conversationRef !== null;
   return (
     <DetailDrawer type="Interaction" title={`${KIND_LABEL[i.kind]} at ${fmtAt(i.occurredAt)}`} onClose={onClose} subjectKey={i.id}>
       <dl className={a.formRow}>
@@ -551,6 +571,86 @@ function InteractionDrawer({ interaction: i, onClose }: { interaction: Interacti
       ) : (
         <p className={v.hint}>No copy was kept. Message text is scanned in memory and not stored unless the policy keeps a redacted copy.</p>
       )}
+      {canDelete ? (
+        <>
+          <h3>Delete the conversation</h3>
+          <p className={v.hint}>
+            {deletionOn
+              ? "Ask for this whole conversation to be deleted at the vendor. A different admin must approve it first."
+              : "Conversation deletion is off. Turn it on from the deletion page first."}
+          </p>
+          <div>
+            <Link to={`${LIST}/remediation`}>Open the deletion page</Link>
+          </div>
+          <DrawerActions>
+            <Button variant="danger" aria-disabled={!deletionOn || undefined} onClick={() => deletionOn && setAsking(true)}>
+              Request deletion
+            </Button>
+          </DrawerActions>
+          <RequestDeletionModal open={asking} interaction={i} connector={connector} onClose={() => setAsking(false)} />
+        </>
+      ) : null}
     </DetailDrawer>
+  );
+}
+
+// ---- ask for a conversation to be deleted ------------------------------------------------------------------------------
+
+function RequestDeletionModal(props: { open: boolean; interaction: InteractionView; connector: ConnectorView; onClose: () => void }) {
+  const act = useAction();
+  const { me } = useSession();
+  const users = useUsers();
+  const [approver, setApprover] = useState("");
+  const admins = (users.data?.users ?? []).filter((u) => u.isAdmin && !u.disabledAt && u.id !== me?.userId);
+  const close = () => {
+    act.setError(null);
+    props.onClose();
+  };
+  return (
+    <ReasonModal
+      open={props.open}
+      title="Request a conversation deletion"
+      confirmLabel="Request deletion"
+      danger
+      busy={act.busy}
+      error={act.error}
+      intro={
+        <p>
+          The conversation is deleted at the vendor only if the admin you choose approves, and then you run it. Nothing is sent to the vendor now.
+          Confirming asks you to verify it is you.
+        </p>
+      }
+      onCancel={close}
+      onConfirm={(reason) =>
+        void act
+          .run(
+            async () => {
+              await withStepUp((h) =>
+                stepUpApi.post<{ remediation: RemediationView }>(
+                  "/v1/ai-saas-monitoring/remediations",
+                  { interactionId: props.interaction.id, action: "delete_conversation", ...(approver ? { approverUserId: approver } : {}), reason },
+                  h,
+                ),
+              );
+              return "Deletion requested. It now waits for approval.";
+            },
+          )
+          .then((ok) => ok && close())
+      }
+    >
+      <Field label="Approver" help="An admin other than you. Leave on the default to use the organisation's default approver, if one is set.">
+        <Select value={approver} onChange={(e) => setApprover(e.target.value)}>
+          <option value="">The organisation's default approver</option>
+          {admins.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.displayName || u.email}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <p className={v.hint}>
+        Conversation <span className={v.mono}>{props.interaction.conversationRef}</span> on {props.connector.name}.
+      </p>
+    </ReasonModal>
   );
 }

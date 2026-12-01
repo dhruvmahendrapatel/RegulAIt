@@ -396,6 +396,15 @@ export function eventState(r: RemediationView, event: RemediationEventName): { a
   return { allowed: t?.allowed === true, reason: t?.allowed ? null : (t?.reason ?? null) };
 }
 
+/** what happened to a deletion, in a sentence for the toast: the outcome the gateway recorded, in words */
+export function remediationSentence(r: Pick<RemediationView, "status" | "outcomeCode">): string {
+  const why = outcomeSentence(r.outcomeCode);
+  if (r.status === "succeeded") return why || "The conversation is deleted.";
+  if (r.status === "unknown") return `The result is not known yet. ${why ? `${why} ` : ""}Settle it to read the vendor again.`.replace("  ", " ");
+  if (r.status === "failed") return `The deletion failed. ${why}`.trim();
+  return why || REMEDIATION_LABEL[r.status];
+}
+
 /** the vendor's id, shortened for a table cell; the whole id is in the detail */
 export const shortRef = (ref: string): string => (ref.length > 14 ? `${ref.slice(0, 8)}…${ref.slice(-4)}` : ref);
 
@@ -406,3 +415,7 @@ export function nextPageUrl(path: string, before: string | null | undefined, ext
   const s = q.toString();
   return s ? `${path}?${s}` : path;
 }
+
+/** the query key of the posture read, and the path of one connector's page: shared by the three screens */
+export const POSTURE_KEY = ["admin", "ai-saas", "posture"] as const;
+export const connectorPath = (id: string): string => `/admin/ai-saas-monitoring/${id}`;

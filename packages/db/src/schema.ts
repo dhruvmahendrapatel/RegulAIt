@@ -16886,6 +16886,10 @@ export const dataSubjectRequests = pgTable(
   },
   (t) => [
     index("data_subject_requests_open_due_idx").on(t.dueAt).where(sql`${t.status} IN ('received', 'in_progress')`),
+    // ADR-0224 addendum 2026-12-01 (pending migration dsr_upheld_objection_digest_idx): the per-call objection lookup
+    index("data_subject_requests_upheld_objection_digest_idx")
+      .on(t.subjectDigest)
+      .where(sql`${t.kind} = 'objection' AND ${t.status} = 'completed'`),
     check("data_subject_requests_kind_check", sql`${t.kind} IN ('access', 'erasure', 'objection')`),
     check("data_subject_requests_identifier_kind_check", sql`${t.identifierKind} IN ('email', 'phone')`),
     check(
