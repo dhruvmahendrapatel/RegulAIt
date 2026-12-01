@@ -123,7 +123,13 @@ export function subjectDigest(dataKeyHex: string, kind: DsrIdentifierKind, ident
 // Upheld objections, enforced per subject (ADR-0224 addendum 2026-12-01)
 // ---------------------------------------------------------------------------
 
+/**
+ * Per process, not per app instance: the last `registerPrivacyOpsRoutes` call wins (R9 [3]). One gateway process
+ * builds one app; several apps in one test process share it. With no key registered the check fails closed.
+ */
 let deploymentDataKey: string | undefined;
+/** digests per objection lookup query, so a long input never builds one huge IN list */
+const OBJECTION_LOOKUP_CHUNK = 500;
 /** `registerPrivacyOpsRoutes` registers the data key, so the processing limit can digest a call's identifiers */
 export function registerPrivacySubjectKey(dataKey: string | undefined): void {
   deploymentDataKey = dataKey;
@@ -138,17 +144,22 @@ export function registerPrivacySubjectKey(dataKey: string | undefined): void {
 export async function objectedSubjectsIn(db: Db, text: string): Promise<number> {
   const candidates = subjectIdentifierCandidates(text);
   if (candidates.length === 0) return 0;
-  const rows = await db
-    .select({ kind: dataSubjectRequests.identifierKind, digest: dataSubjectRequests.subjectDigest })
-    .from(dataSubjectRequests)
-    .where(and(eq(dataSubjectRequests.kind, "objection"), eq(dataSubjectRequests.status, "completed")));
-  if (rows.length === 0) return 0;
-  if (!deploymentDataKey) return candidates.length;
-  const objected = new Set(rows.map((r) => `${r.kind}\u0000${r.digest}`));
+  const upheld = and(eq(dataSubjectRequests.kind, "objection"), eq(dataSubjectRequests.status, "completed"));
+  if (!deploymentDataKey) {
+    const [any] = await db.select({ id: dataSubjectRequests.id }).from(dataSubjectRequests).where(upheld).limit(1);
+    return any ? candidates.length : 0;
+  }
+  // every identifier is digested and looked up (no cap, R9 [1]); the lookup is indexed and grows with the input
+  const wanted = new Map<string, DsrIdentifierKind>();
+  for (const c of candidates) wanted.set(subjectDigest(deploymentDataKey, c.kind, c.value), c.kind);
+  const digests = [...wanted.keys()];
   const hit = new Set<string>();
-  for (const c of candidates) {
-    const key = `${c.kind}\u0000${subjectDigest(deploymentDataKey, c.kind, c.value)}`;
-    if (objected.has(key)) hit.add(key);
+  for (let i = 0; i < digests.length; i += OBJECTION_LOOKUP_CHUNK) {
+    const rows = await db
+      .select({ kind: dataSubjectRequests.identifierKind, digest: dataSubjectRequests.subjectDigest })
+      .from(dataSubjectRequests)
+      .where(and(upheld, inArray(dataSubjectRequests.subjectDigest, digests.slice(i, i + OBJECTION_LOOKUP_CHUNK))));
+    for (const r of rows) if (wanted.get(r.digest) === r.kind) hit.add(r.digest);
   }
   return hit.size;
 }

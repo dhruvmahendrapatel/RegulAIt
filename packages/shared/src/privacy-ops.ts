@@ -233,22 +233,19 @@ export function normaliseDsrIdentifier(kind: DsrIdentifierKind, identifier: stri
   return t.replace(/[^\d+]/g, "");
 }
 
-/** at most this many distinct identifiers are taken from one input for the objection check (the rest are not looked at) */
-export const OBJECTION_CANDIDATE_CAP = 200;
-
 /**
  * ADR-0224 addendum 2026-12-01: the emails and phone numbers in a call's input, normalised as a request's identifier
  * is, so each can be digested and compared with the upheld objections. Found by the detector's own email and phone
  * matchers. A phone number is also offered with and without the North American country code, because the request may
- * have been recorded either way (a wider match only ever refuses more). Distinct, and capped at
- * `OBJECTION_CANDIDATE_CAP`; the values never leave the gateway process.
+ * have been recorded either way (a wider match only ever refuses more). Distinct and uncapped: a cap would let an
+ * objector named after the cap pass unchecked (R9 [1], ADR-0180). The values never leave the gateway process.
  */
 export function subjectIdentifierCandidates(text: string): Array<{ kind: DsrIdentifierKind; value: string }> {
   const seen = new Set<string>();
   const out: Array<{ kind: DsrIdentifierKind; value: string }> = [];
   const add = (kind: DsrIdentifierKind, value: string) => {
     const key = `${kind}\u0000${value}`;
-    if (out.length >= OBJECTION_CANDIDATE_CAP || seen.has(key)) return;
+    if (seen.has(key)) return;
     seen.add(key);
     out.push({ kind, value });
   };

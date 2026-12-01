@@ -4,13 +4,14 @@
  *    a record of processing permits the category, and the audit row names no one;
  *  - the match is on the identifier as normalised (email case, phone formatting and the North American country code);
  *  - an open or rejected objection, another person, or the limit switched off, refuses nothing;
- *  - the shared candidate extractor finds what the detector finds and caps what it returns.
+ *  - an objector named after hundreds of other addresses is still refused (no cap to pad past, R9 [1]);
+ *  - the shared candidate extractor finds what the detector finds, with no cap.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { and, auditLog, createDb, eq, processingRecords, runMigrations, usageEvents, type Db, AUDIT_EFFECT } from "@regulait/db";
-import { OBJECTION_CANDIDATE_CAP, subjectIdentifierCandidates } from "@regulait/shared";
+import { subjectIdentifierCandidates } from "@regulait/shared";
 import { buildApp } from "./app.js";
 import { OBJECTION_REFUSAL_DETAIL, PRIVACY_RULE_IDS } from "./privacy-ops.js";
 import { relaxGovernanceGatesForTest } from "./testing/governance-gates.js";
@@ -114,6 +115,13 @@ describe("an upheld objection refuses calls that name the person", () => {
     expect((JSON.stringify(row!.detail) + row!.reason).toLowerCase()).not.toContain(OBJECTOR.toLowerCase().split("@")[0]);
   });
 
+  it("an objector named after 1,200 other addresses is still refused: padding is no way past the check (R9 [1])", async () => {
+    const padding = Array.from({ length: 1200 }, (_, i) => `pad${i}.${RUN}@example.com`).join(", ");
+    const r = await invoke(`Send the newsletter to ${padding}, and to ${OBJECTOR}.`);
+    expect(r.statusCode, r.body).toBe(409);
+    expect(r.json().detail).toBe(OBJECTION_REFUSAL_DETAIL);
+  });
+
   it("another person is not refused", async () => {
     const r = await invoke(`Reply to ${OTHER} about the invoice.`);
     expect(r.statusCode, r.body).toBe(200);
@@ -162,8 +170,10 @@ describe("subjectIdentifierCandidates", () => {
     );
   });
 
-  it("is capped", () => {
-    const text = Array.from({ length: OBJECTION_CANDIDATE_CAP + 50 }, (_, i) => `u${i}@example.com`).join(" ");
-    expect(subjectIdentifierCandidates(text)).toHaveLength(OBJECTION_CANDIDATE_CAP);
+  it("is not capped: an identifier after hundreds of others is still a candidate (R9 [1])", () => {
+    const padding = Array.from({ length: 1200 }, (_, i) => `u${i}@example.com`).join(" ");
+    const c = subjectIdentifierCandidates(`${padding} victim@example.com`);
+    expect(c).toHaveLength(1201);
+    expect(c).toContainEqual({ kind: "email", value: "victim@example.com" });
   });
 });

@@ -272,15 +272,18 @@ A second follow-up is closed: an upheld objection is now enforced at call time, 
    detector's own email and phone matchers (`visitEmails`, `visitPhones`). Each is normalised as a request's
    identifier is, digested with the same HMAC key (HKDF from the data key), and compared with the digests of upheld
    objections. A phone number is also tried with and without the North American country code, since the request may
-   have been recorded either way; a wider match can only refuse more. At most 200 distinct identifiers are taken from
-   one input. Nothing about the person is stored, logged or returned: the audit row carries `objectedSubjects` (a
-   count) and the usual categories.
+   have been recorded either way; a wider match can only refuse more. Every identifier in the input is checked, with
+   no cap: a cap would let an objector named after it pass (review R9 [1], ADR-0180). The digests are looked up in
+   the database in chunks of 500, through a partial index on upheld objections (pending migration
+   `dsr_upheld_objection_digest_idx`), so the cost grows with the input, not with the number of requests. Nothing
+   about the person is stored, logged or returned: the audit row carries `objectedSubjects` (a count) and the usual
+   categories.
 3. **Fail closed.** If upheld objections exist but no data key is configured to digest under, every email or phone in
    a call counts as an objector's, so such calls are refused.
 4. **Secure by default (ADR-0180).** The enforcement has no switch of its own. It follows the processing limit, which
    still ships off under the owner's 2026-10-30 rule (the open owner question above).
 5. **Open source first (ADR-0176).** No new capability: the detector's matchers, node's HMAC and HKDF, and the existing
-   gate and audit shape are reused. No dependency added, no migration and no new route.
+   gate and audit shape are reused. No dependency added and no new route; one migration adds the lookup's index.
 
 Honest limits: only emails and phone numbers are matched, because those are the identifiers a request records. A
 person named only by other details is not found. Phone numbers are matched by the detector's North American pattern.
@@ -292,6 +295,7 @@ Tests: `zz-adr0224-objection-enforcement.test.ts`. They cover:
 - phone formatting with and without the country code;
 - a rejected objection refusing nothing;
 - the processing limit off refusing nothing;
-- the candidate extractor and its cap.
+- an objector named after 1,200 other addresses is still refused;
+- the candidate extractor, with no cap.
 
 Still open: per-call declared purpose.
