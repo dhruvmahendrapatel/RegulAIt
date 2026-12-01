@@ -327,6 +327,8 @@ export const ORG_SETTING_STRICTNESS: { readonly [K in WritableOrgSettingKey]: St
   privacyOpsEnabled: PRIVACY_OPS_ENABLED_DEFAULT
     ? notEqual(true)
     : fromStored(false, (v, b) => b === true && v === false),
+  // ADR-0224 addendum 2026-12-01: purpose by binding; `project` lets an unapproved or other-agent use case's record count
+  privacyPurposeBinding: notEqual("use_case"),
   // a longer due date for data-subject requests is looser
   dsrSlaDays: atMost(30),
   certificationReminderHours: exempt(

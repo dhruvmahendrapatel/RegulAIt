@@ -666,6 +666,22 @@ export const CORE_SPECS: Readonly<Record<string, OrgSettingSpec>> = {
     isRelaxed: () => false,
     looser: (v, b) => b === true && v === false,
   },
+  // ADR-0224 addendum 2026-12-01 (D-2026-12-01-03): purpose by binding; `project` is a settings_relax step-up
+  privacyPurposeBinding: {
+    key: "privacyPurposeBinding",
+    label: "Purpose comes from",
+    strictDefault: "use_case",
+    strict: "The use case: a record linked to a use case counts only while it is approved and, for a model call, names the agent.",
+    relaxed: "The project: any record on the project counts, whatever its use case's status or agents.",
+    control: {
+      kind: "enum",
+      options: [
+        { value: "use_case", label: "Approved use case" },
+        { value: "project", label: "Project" },
+      ],
+    },
+    isRelaxed: notEqual("use_case"),
+  },
   dsrSlaDays: {
     key: "dsrSlaDays",
     label: "Data-subject request due (days)",

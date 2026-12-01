@@ -43,7 +43,8 @@ third rule type joins.
 
 **E47 follow-ups — ADR-0224 records of processing (2026-11-21; erasure step-up 2026-12-01).** All governed paths are
 now limited, completing an erasure needs its own `data_erasure` step-up, and an upheld objection is enforced per subject
-at call time. Still open: per-call declared purpose. Owner
+at call time. Purpose by binding is built (D-2026-12-01-03, option C); a call-declared purpose list (option A) waits
+for a customer ask. Owner
 question unchanged: should `privacy_ops_enabled` stay default-off (owner rule 2026-10-30) or move to on under ADR-0180?
 
 - **P2 context graph follow-ups after slice 2 (ADR-0365, lane E46):** the scheduled sync and the work-item-to-run edges are built. Still open:

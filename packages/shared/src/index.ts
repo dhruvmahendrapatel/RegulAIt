@@ -2663,6 +2663,10 @@ export const updateOrgSettingsSchema = z
      * record of processing permits for the dispatch's project, or the dispatch is refused 409
      * `processing_not_permitted`. Turning it off again is an audited relaxation. */
     privacyOpsEnabled: z.boolean().optional(),
+    /** ADR-0224 addendum 2026-12-01 (D-2026-12-01-03, pending migration privacy_purpose_binding): where a call's
+     * purpose comes from. `use_case` (strict default) = a use-case record permits only while the use case is approved
+     * and, for a model call, names the agent; `project` (an audited relaxation) = any record on the project permits. */
+    privacyPurposeBinding: z.enum(["use_case", "project"]).optional(),
     /** ADR-0224: days from a data-subject request's receipt to its due date (1–90; 30 is the strict default) */
     dsrSlaDays: z.number().int().min(1).max(90).optional(),
     /** ADR-0090 amendment (lane L11, owner 2026-11-15): hours before a certification campaign's due time that its

@@ -301,11 +301,28 @@ export function categoriesNotPermitted(
 }
 
 /** the refusal sentence: categories and counts only, never the matched text */
+/**
+ * ADR-0224 addendum 2026-12-01 (D-2026-12-01-03): where a call's purpose comes from (`org_settings.privacy_purpose_binding`).
+ * Strictest first.
+ * - `use_case` (default): a record linked to a use case permits a call only while that use case is `approved` and,
+ *   for a model call, names the call's agent among its intended agents (or names none). A record linked to the
+ *   project itself permits every call in the project.
+ * - `project` (an audited relaxation): any record linked to the project, or to any use case linked to it, permits.
+ */
+export const PRIVACY_PURPOSE_BINDINGS = ["use_case", "project"] as const;
+export type PrivacyPurposeBinding = (typeof PRIVACY_PURPOSE_BINDINGS)[number];
+
 export function processingRefusalDetail(args: {
   refused: readonly string[];
   projectAttributed: boolean;
   recordCount: number;
+  /** the strict binding was applied: say why a use-case record may not have counted */
+  purposeBinding?: PrivacyPurposeBinding;
 }): string {
+  const bindingNote =
+    args.purposeBinding === "use_case"
+      ? " A record linked to a use case counts only while the use case is approved and, for a model call, names this agent."
+      : "";
   const list = args.refused.join(", ");
   if (!args.projectAttributed) {
     return (
@@ -318,7 +335,7 @@ export function processingRefusalDetail(args: {
     return (
       `this input contains personal data (${list}), and the project has no active record of processing. ` +
       `Nothing was sent to a provider and nothing was billed. An admin records the purpose, lawful basis and ` +
-      `data categories under Privacy, Records of processing.`
+      `data categories under Privacy, Records of processing.` + bindingNote
     );
   }
   return (

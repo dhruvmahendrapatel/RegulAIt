@@ -73,6 +73,7 @@ import {
   processingRecordWidens,
   processingRefusalDetail,
   subjectIdentifierCandidates,
+  type PrivacyPurposeBinding,
   updateProcessingRecordSchema,
   type DsrIdentifierKind,
   type DsrKind,
@@ -361,8 +362,29 @@ export const OBJECTION_REFUSAL_DETAIL =
   "this call names a person who has objected to the processing of their personal data, and the objection was upheld: " +
   "remove their details from the input (the data subject request is under Privacy, Data subject requests)";
 
-/** the categories the active records of processing for `projectId` permit, and how many records there are */
-export async function permittedCategories(db: Db, projectId: string): Promise<{ categories: string[]; recordIds: string[] }> {
+/**
+ * the categories the active records of processing for `projectId` permit, and how many records there are.
+ *
+ * ADR-0224 addendum 2026-12-01 (D-2026-12-01-03, purpose by binding): under the strict `use_case` binding a record
+ * linked to a use case counts only while that use case is `approved` and, when the call has an agent (model dispatch),
+ * the use case names that agent among its intended agents or names none. A record linked to the project itself
+ * always counts. The relaxed `project` binding keeps the earlier rule: any use case linked to the project.
+ */
+export async function permittedCategories(
+  db: Db,
+  projectId: string,
+  binding: { mode: PrivacyPurposeBinding; agentId?: string | null } = { mode: "use_case" },
+): Promise<{ categories: string[]; recordIds: string[] }> {
+  const useCaseFilter =
+    binding.mode === "project"
+      ? eq(aiUseCases.projectId, projectId)
+      : and(
+          eq(aiUseCases.projectId, projectId),
+          eq(aiUseCases.status, "approved"),
+          binding.agentId
+            ? sql`(${aiUseCases.intendedAgentIds} = '[]'::jsonb OR ${aiUseCases.intendedAgentIds} ? ${binding.agentId})`
+            : undefined,
+        );
   const rows = await db
     .select({ id: processingRecords.id, dataCategories: processingRecords.dataCategories })
     .from(processingRecords)
@@ -373,7 +395,7 @@ export async function permittedCategories(db: Db, projectId: string): Promise<{ 
           eq(processingRecords.projectId, projectId),
           inArray(
             processingRecords.useCaseId,
-            db.select({ id: aiUseCases.id }).from(aiUseCases).where(eq(aiUseCases.projectId, projectId)),
+            db.select({ id: aiUseCases.id }).from(aiUseCases).where(useCaseFilter),
           ),
         ),
       ),
@@ -417,7 +439,11 @@ export async function processingLimitGate(db: Db, ctx: ProcessingLimitInput): Pr
   if (hits.length === 0) return null;
   // an upheld objection is categorical: no record of processing permits that person's data (checked first)
   const objectedSubjects = hits.some((h) => h.category === "email" || h.category === "phone") ? await objectedSubjectsIn(db, ctx.input) : 0;
-  const permitted = ctx.projectId ? await permittedCategories(db, ctx.projectId) : { categories: [], recordIds: [] };
+  const binding = {
+    mode: org.privacyPurposeBinding,
+    agentId: ctx.target.type === "model" ? ctx.target.agentId : null,
+  };
+  const permitted = ctx.projectId ? await permittedCategories(db, ctx.projectId, binding) : { categories: [], recordIds: [] };
   const refused = categoriesNotPermitted(hits.map((h) => h.category), permitted.categories);
   if (objectedSubjects === 0 && refused.length === 0) return null;
   const detail =
@@ -427,6 +453,7 @@ export async function processingLimitGate(db: Db, ctx: ProcessingLimitInput): Pr
           refused,
           projectAttributed: Boolean(ctx.projectId),
           recordCount: permitted.recordIds.length,
+          purposeBinding: org.privacyPurposeBinding,
         });
   const target = targetAuditColumns(ctx.target);
   const [row] = await db
@@ -444,6 +471,7 @@ export async function processingLimitGate(db: Db, ctx: ProcessingLimitInput): Pr
         ...(objectedSubjects > 0 ? { objectedSubjects } : {}),
         permittedCategories: permitted.categories,
         processingRecordIds: permitted.recordIds,
+        purposeBinding: org.privacyPurposeBinding,
         receiptClass: "decision",
       },
       effect: "deny",

@@ -300,7 +300,41 @@ Tests: `zz-adr0224-objection-enforcement.test.ts`. They cover:
 
 Still open: per-call declared purpose.
 
-## Open question, 2026-12-01: a declared purpose on each call (lane E47)
+## Addendum, 2026-12-01: purpose by binding (lane E47, slice 5; owner decision D-2026-12-01-03)
+
+The question below was put to the owner on #1411. The master relayed the answer as D-2026-12-01-03: **option C,
+purpose by binding**. A fixed purpose list (option A) may follow if customers ask for it. Built in the same PR:
+
+1. **Where the purpose comes from.** A governed call already carries its project, and a model call also carries its
+   agent. Under the strict binding (`org_settings.privacy_purpose_binding = 'use_case'`, the default):
+   - a record of processing linked to the project itself permits every call in the project;
+   - a record linked to a use case permits a call only while that use case is `approved`, and, for a model call, only
+     when the use case names the call's agent among its `intended_agent_ids` (or names none);
+   - connector, MCP, A2A and training-corpus calls have no RegulAIt agent, so for them an approved use case on the
+     project is the binding.
+   A call carrying personal data that no record permits under these rules is refused 409 `processing_not_permitted`
+   and audited (`purposeBinding` in the row). The refusal sentence says why a use-case record did not count.
+2. **The relaxation.** `privacy_purpose_binding = 'project'` restores the earlier rule: any record on the project, or on
+   any use case linked to it, permits, whatever the use case's status or agents. Switching to it goes through the
+   audited `PUT /v1/org/settings` with a `settings_relax` step-up (`notEqual("use_case")` in
+   `org-setting-strictness.ts`). It is on the Organization page's Privacy card. Pending migration
+   `privacy_purpose_binding` adds the column with the strict value for the existing row (ADR-0180, no grandfathering).
+3. **What it does not do.** A call cannot name a purpose of its own, and one agent serving two purposes in one project
+   is not told apart. Workflow templates are not yet a binding, because no record links to one. Both are the option A
+   follow-up.
+4. **Open source first (ADR-0176).** This is RegulAIt policy semantics over our own records and use cases. No library
+   applies, and none was added.
+
+Tests: `zz-adr0224-purpose-binding.test.ts`. They cover:
+- an unapproved use case's record refusing, with the explanatory sentence and the audited binding;
+- an approved use case with no agents permitting;
+- a use case naming only other agents refusing;
+- a use case naming this agent permitting;
+- a project record permitting;
+- the relaxation restoring the earlier rule and being audited;
+- an unknown value refused.
+
+## Open question, 2026-12-01: a declared purpose on each call (lane E47; answered above)
 
 This is the last E47 follow-up, and it needs an owner decision before it is built. Today purpose limitation works at
 project and use-case granularity: a call is allowed when an active record for its project allows the personal-data
