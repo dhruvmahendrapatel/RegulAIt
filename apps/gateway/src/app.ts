@@ -732,6 +732,7 @@ import { registerEndpointAddonInventoryRoutes } from "./endpoint-addon-inventory
 import { registerEndpointCredentialReuseRoutes } from "./endpoint-credential-reuse.js";
 import { registerStateMachineRoutes } from "./state-machines-routes.js"; // ADR-0348
 import { registerEndpointCommandExceptionRoutes } from "./endpoint-command-exceptions.js";
+import { registerAgentMemoryQuarantineRoutes } from "./memory-quarantine.js";
 import { registerProcessAnalyticsRoutes } from "./process-analytics.js";
 import { registerAdoptionAnalyticsRoutes } from "./adoption-analytics.js";
 import { registerCmdbSyncRoutes } from "./cmdb-sync.js";
@@ -6364,6 +6365,7 @@ export function buildApp(db: Db, opts: BuildAppOptions = {}) {
   registerRegulAItLlmRoutes(app, db, { dataKey: opts.dataKey });
   registerConversationRoutes(app, db);
   registerProjectRoutes(app, db);
+  registerAgentMemoryQuarantineRoutes(app, db); // ADR-0347 slice 2: after the project routes, whose context writer it releases through
   // ADR-0208 (G7): reviewed compliance-profile versions and retire
   registerComplianceProfileLifecycleRoutes(app, db);
   // ADR-0363 slice 2: customer classifiers (admin API; the UI is a #453 gap)

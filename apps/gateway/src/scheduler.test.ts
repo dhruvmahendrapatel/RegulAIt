@@ -35,6 +35,7 @@ import {
 } from "./scheduler.js";
 import { RISK_ACCEPTANCE_EXPIRY_JOB_NAME, SCHEDULER_JOB_NAMES, schedulerJobRegistry } from "./scheduler-jobs.js";
 import { GUARDRAIL_WINDOW_EXPIRY_JOB_NAME } from "./scheduler-jobs.js"; // ADR-0181 FX3
+import { MEMORY_RETENTION_JOB_NAMES } from "./memory-retention.js"; // ADR-0347 slice 2
 import { AGENT_RISK_PROOF_JOB_NAME } from "./agent-risk-proof-runner.js"; // ADR-0345 slice 2a
 import { ROBOT_RUN_STALE_SWEEP_JOB_NAME } from "./robot-runs.js"; // ADR-0364 S3
 import { VENDOR_CONTROL_DELEGATED_EXPIRY_JOB_NAME } from "./vendor-agent-control-delegated.js"; // ADR-0338 slice 1c
@@ -785,6 +786,9 @@ describe("every sweep is registered", () => {
         // holds. Driven end-to-end in zz-adr0185-a-memory-ownership.test.ts.
         SCHEDULER_JOB_NAMES.semanticCachePurgeSweep,
         SCHEDULER_JOB_NAMES.conversationRetentionSweep,
+        // ADR-0347 slice 2: expired agent memory and undecided quarantine, defined beside the I3 sweeps.
+        // Driven end-to-end in zz-adr0347-s2-memory-quarantine.test.ts.
+        MEMORY_RETENTION_JOB_NAMES.agentMemoryExpiry,
         // ===== end ADR-0185 I3 =====
         // ===== ADR-0186 =====
         // R signs decision receipts; S timestamps audit anchors. The
