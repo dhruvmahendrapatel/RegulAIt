@@ -142,8 +142,8 @@ What exists and is reused (repo search, 2026-11-17):
   granted one read-only permission.
 - **Strict-default impact:** after this merges, any labelled, encrypted or unreadable attachment is refused until an
   admin maps labels. That is the ADR-0180 posture; text-only calls are unaffected and cost nothing.
-- Labels on MCP results are read (amendment of 2026-11-29 below). Browser uploads and endpoint hooks are not read yet
-  (follow-up, PENDING fragment); they reuse `readEmbeddedLabels` and `decideLabels` unchanged.
+- Labels on MCP results are read (amendment of 2026-11-29 below), and on files attached in the managed browser
+  extension (amendment of 2026-12-01 below). Endpoint hooks are not read yet (follow-up, PENDING fragment).
 - Without lane E43 (text extraction) a label is read from metadata only. Its content is scanned only where it is text
   today.
 - Four new admin routes are API-only. They are known UI gaps on #453.
@@ -174,6 +174,30 @@ What exists and is reused (repo search, 2026-11-17):
     (only file payloads are); the compliance profile's guardrail floor is not applied to MCP results, because the MCP
     guardrail policy is resolved before the call (the PII floor is). Both stay on the PENDING fragment.
 
+## Amendment (2026-12-01, E44 follow-up): labels on files attached in the browser
+
+11. **Decided on the device, with the same reader and decision.** The managed browser extension (ADR-0334) holds every
+    file a person attaches on a governed site (a file picker's `input`/`change`, a `drop`, a `paste` with files) in the
+    capture phase, before the page's own handlers run. It reads the file in the page with the shared
+    `readEmbeddedLabels` and decides it with the shared `decideLabels` (`agents/browser/src/upload.ts`, which bundles
+    `packages/shared/src/sensitivity-labels.ts` from source). The file, its name and its label never leave the device for
+    this check. An allowed file is handed back to the page by re-dispatching the event; a refused one is not, the
+    picker is cleared, a notice says why, and a `label_blocked` breach event (code `sensitivity_label`, no rule ids) is
+    recorded. In audit mode a refusal is recorded as `would_block` and the file goes.
+12. **The policy travels signed.** The signed browser policy gains a required `labels` section (schema
+    `regulait.browser-policy/2`): the trusted tenants, the mapped label ids with `allow` or `block`, and the three
+    fallbacks. It is computed from the same `loadLabelPolicy` the gateway uses (`browserLabelPolicy`). A `redact`
+    mapping or fallback travels as `block`, because a file the page uploads itself cannot be redacted. Only ids and
+    actions travel, never a label name or compliance profile. An extension built before this change refuses a `/2`
+    policy and so blocks every site (fail closed) until it is updated.
+13. **Strict defaults (ADR-0180).** No valid policy, an unmapped label, an encrypted file, a file that cannot be read
+    (including one over 64 MiB, which is not read in the page) and a file whose bytes cannot be fetched all block. A file
+    that carries no label is allowed, as on the dispatch path.
+14. **Honest limits.** A released file reaches the page through an untrusted, re-dispatched event; a page that insists
+    on trusted events ignores it and the person attaches the file again. A file a page reads by script without one of
+    the three events is not checked. The compliance profile a label maps to has no browser effect (there is no PII or
+    guardrail rung in the page).
+
 ## Owner questions (built with the secure default; recorded in the PR body)
 
 1. Unmapped labels **block** by default. Would the owner rather default an unmapped label by its Purview rank (for
@@ -187,6 +211,10 @@ What exists and is reused (repo search, 2026-11-17):
   commit in `discovery-worker.ts` (`inCommit`), `stricterPiiMode` in `projects.ts`, `extraComplianceTags` in
   `guardrails.ts`, migration `sensitivity_labels`. Tests: `sensitivity-labels.test.ts` (shared),
   `zz-adr0363-sensitivity-labels.test.ts`, and a case in `discovery-wider-scanners.test.ts`.
+- Browser attachments (amendment 11-14): `agents/browser/src/upload.ts` and the hold in `content.ts`, the `labels`
+  section of `browserPolicySchema` and the `label_blocked` event in `packages/shared/src/browser-governance/`,
+  `browserLabelPolicy` in `apps/gateway/src/browser-governance.ts`, migration `browser_events_label_blocked`. Tests:
+  `agents/browser/test/upload.test.ts`, cases in `browser-governance.test.ts` and `zz-adr0334-browser-governance.test.ts`.
 - MCP results (amendment 6-10): `apps/gateway/src/mcp-labels.ts`, wired in `mcp-proxy.ts` (`tools/call`) and
   `mcp-protocol.ts` (protocol methods, relayed notifications). Test: `zz-adr0363-mcp-result-labels.test.ts`.
 - Slice 2: `packages/shared/src/custom-classifiers.ts` (+ test), `CLASSIFIER_VERSION_MACHINE` in

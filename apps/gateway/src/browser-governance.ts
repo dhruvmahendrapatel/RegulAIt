@@ -22,6 +22,8 @@ import {
   BROWSER_SITE_CATALOGUE,
   browserPolicySchema,
   type BrowserDenyReason,
+  type BrowserLabelPolicy,
+  type LabelPolicy,
   type BrowserPolicy,
   type BrowserPolicyMode,
   type BrowserPolicySite,
@@ -61,7 +63,34 @@ export interface BuildPolicyInput {
   /** the deployment's execution posture (the governed core's kill switch) */
   posture: ExecutionPosture;
   rules: readonly SiteRuleInput[];
+  /** ADR-0363 (E44): the org's label policy, in browser form (`browserLabelPolicy`) */
+  labels: BrowserLabelPolicy;
   nowSeconds: number;
+}
+
+/**
+ * ADR-0363 (E44): the org's label policy as the extension applies it to an attached file. The page uploads a file
+ * itself, so there is nothing to redact it to: a `redact` mapping travels as `block` (the stricter). Only the ids and
+ * actions travel, never a label name or a compliance profile.
+ */
+export function browserLabelPolicy(policy: LabelPolicy): BrowserLabelPolicy {
+  const strict = (a: "allow" | "redact" | "block") => (a === "allow" ? "allow" : "block");
+  const rules = new Map<string, BrowserLabelPolicy["rules"][number]>();
+  for (const r of policy.rules) {
+    const labelId = r.labelId.toLowerCase();
+    const key = `${r.provider}:${labelId}`;
+    const action = strict(r.action);
+    // a label mapped twice keeps the stricter action
+    const prev = rules.get(key);
+    rules.set(key, { provider: r.provider, labelId, action: prev?.action === "block" ? "block" : action });
+  }
+  return {
+    trustedTenantIds: [...new Set(policy.trustedTenantIds.map((t) => t.toLowerCase()))].sort(),
+    rules: [...rules.values()].sort((a, b) => (a.labelId < b.labelId ? -1 : a.labelId > b.labelId ? 1 : 0)),
+    unmappedAction: strict(policy.unmappedAction),
+    protectedAction: strict(policy.protectedAction),
+    unreadableAction: strict(policy.unreadableAction),
+  };
 }
 
 /** The per-user policy. Every catalogue site appears once; anything not explicitly allowed is a deny with its reason. */
@@ -95,6 +124,7 @@ export function buildBrowserPolicy(input: BuildPolicyInput): BrowserPolicy {
     // every shared credential rule is on; turning one off is a later, audited relaxation (ADR-0334 follow-ups)
     dlp: { ruleIds: [...BROWSER_DLP_RULE_IDS] },
     promptCapture: { enabled: input.promptCaptureEnabled },
+    labels: input.labels,
   };
   // the same schema the extension parses: a policy the extension would refuse is never signed
   return browserPolicySchema.parse(policy);

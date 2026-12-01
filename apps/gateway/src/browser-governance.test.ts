@@ -7,15 +7,19 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { BROWSER_SITE_CATALOGUE, browserPolicySchema, devicePolicyEnvelopeSchema } from "@regulait/shared";
+import { BROWSER_SITE_CATALOGUE, DEFAULT_LABEL_POLICY, browserPolicySchema, devicePolicyEnvelopeSchema } from "@regulait/shared";
 import { devicePolicyKeyId, resolveDevicePolicySigner, signDevicePolicy } from "./device-policy-signer.js";
 import {
+  browserLabelPolicy,
   buildBrowserPolicy,
   conversationRef,
   type BuildPolicyInput,
 } from "./browser-governance.js";
 
 const NOW = 1_800_000_000;
+const STRICT_LABELS = browserLabelPolicy(DEFAULT_LABEL_POLICY);
+const TENANT = "e44b0000-0000-4000-8000-000000000001";
+const LBL = "e44b0000-0000-4000-8000-0000000000c1";
 
 describe("ADR-0334 per-user policy", () => {
   const base = (over: Partial<BuildPolicyInput> = {}): BuildPolicyInput => ({
@@ -30,6 +34,7 @@ describe("ADR-0334 per-user policy", () => {
       { siteId: "ep-poe-web", decision: "allow", accountDomains: ["example.com"] },
       { siteId: "ep-openai-chatgpt", decision: "deny", accountDomains: [] },
     ],
+    labels: STRICT_LABELS,
     nowSeconds: NOW,
     ...over,
   });
@@ -106,7 +111,7 @@ describe("ADR-0334 B4: the rotatable device-policy signer", () => {
     expect(r.signer.active.keyId).toBe(devicePolicyKeyId(r.signer.active.x));
     expect(r.signer.active.keyId).toMatch(/^device-policy-[0-9a-f]{24}$/);
     const policy = buildBrowserPolicy({
-      deviceId: randomUUID(), subject: "", profileEmail: "", mode: "enforce", promptCaptureEnabled: false, user: null, posture: { mode: "normal" }, rules: [], nowSeconds: NOW,
+      deviceId: randomUUID(), subject: "", profileEmail: "", mode: "enforce", promptCaptureEnabled: false, user: null, posture: { mode: "normal" }, rules: [], labels: STRICT_LABELS, nowSeconds: NOW,
     });
     const env = signDevicePolicy(policy, r.signer);
     expect(devicePolicyEnvelopeSchema.parse(env)).toEqual(env);
@@ -146,5 +151,37 @@ describe("ADR-0334 B4: the rotatable device-policy signer", () => {
     const again = await resolveDevicePolicySigner(env);
     expect(again.state === "ok" && made.state === "ok" && again.signer.active.keyId === made.signer.active.keyId).toBe(true);
     expect(again.state === "ok" && again.signer.source).toBe("install_generated");
+  });
+});
+
+describe("ADR-0363 (E44) label policy in the browser policy", () => {
+  it("the strict default travels as block on every fallback, with no rule", () => {
+    expect(STRICT_LABELS).toEqual({ trustedTenantIds: [], rules: [], unmappedAction: "block", protectedAction: "block", unreadableAction: "block" });
+  });
+
+  it("a redact mapping travels as block (an uploaded file cannot be redacted); allow stays allow; ids only", () => {
+    const p = browserLabelPolicy({
+      trustedTenantIds: [TENANT.toUpperCase()],
+      rules: [
+        { provider: "microsoft_purview", labelId: LBL, action: "redact", sensitivity: "confidential", complianceProfileId: "x" },
+        { provider: "microsoft_purview", labelId: TENANT, action: "allow", sensitivity: "internal" },
+      ],
+      unmappedAction: "allow",
+      protectedAction: "redact",
+      unreadableAction: "block",
+    });
+    expect(p).toEqual({
+      trustedTenantIds: [TENANT],
+      rules: [
+        { provider: "microsoft_purview", labelId: TENANT, action: "allow" },
+        { provider: "microsoft_purview", labelId: LBL, action: "block" },
+      ],
+      unmappedAction: "allow",
+      protectedAction: "block",
+      unreadableAction: "block",
+    });
+    expect(browserPolicySchema.safeParse(buildBrowserPolicy({
+      deviceId: randomUUID(), subject: "", profileEmail: "", mode: "enforce", promptCaptureEnabled: false, user: null, posture: { mode: "normal" }, rules: [], labels: p, nowSeconds: NOW,
+    })).success).toBe(true);
   });
 });
