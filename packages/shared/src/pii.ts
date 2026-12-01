@@ -124,6 +124,11 @@ export function visitEmails(text: string, onMatch: PiiMatchVisitor): void {
   }
 }
 
+/** Every match of the phone pattern the detector uses, left to right (ADR-0224: an upheld objection is matched on these) */
+export function visitPhones(text: string, onMatch: PiiMatchVisitor): void {
+  visitMatches(text, PHONE_RE, onMatch);
+}
+
 function visitMatches(text: string, pattern: RegExp, onMatch: PiiMatchVisitor): void {
   const re = new RegExp(pattern.source, pattern.flags);
   let m: RegExpExecArray | null;
