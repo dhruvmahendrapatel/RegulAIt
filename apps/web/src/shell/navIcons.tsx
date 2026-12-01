@@ -182,6 +182,7 @@ const BY_ROUTE: Record<string, keyof typeof G> = {
   "/admin/deploy-targets": "cloud",
   "/admin/cost": "dollar",
   "/admin/cost-consolidation": "merge",
+  "/admin/adoption": "people",
   "/admin/spend-monitor": "trend",
   "/admin/billing": "receipt",
   "/admin/optimization": "bolt",
