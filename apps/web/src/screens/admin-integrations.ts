@@ -6,6 +6,8 @@ export { default as CustomProvidersPage } from "../views/admin/integrations/Cust
 export { default as DeployTargetsPage } from "../views/admin/integrations/DeployTargetsPage";
 export { default as EnginesPage } from "../views/admin/integrations/EnginesPage";
 export { default as GitConnectionsPage } from "../views/admin/integrations/GitConnectionsPage";
+export { default as OpenApiToolSourcePage } from "../views/admin/integrations/OpenApiToolSourcePage";
+export { default as OpenApiToolSourcesPage } from "../views/admin/integrations/OpenApiToolSourcesPage";
 export { default as McpServersPage } from "../views/admin/integrations/McpServersPage";
 export { default as ModelCredentialsPage } from "../views/admin/integrations/ModelCredentialsPage";
 export { default as PmConnectionsPage } from "../views/admin/integrations/PmConnectionsPage";
