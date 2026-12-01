@@ -67,6 +67,7 @@
       "dist/assets/palette-????????.js",
       "dist/assets/preload-helper-????????.js",
       "dist/assets/react-????????.js",
+      "dist/assets/useInfiniteQuery-????????.js",
       "dist/assets/views.module-????????.js"
     ],
     "gzip": true,
@@ -433,6 +434,12 @@
     "limit": "3.4 kB"
   },
   {
+    "name": "chunk: WorkflowIncidentsPage",
+    "path": "dist/assets/WorkflowIncidentsPage-????????.js",
+    "gzip": true,
+    "limit": "4.5 kB"
+  },
+  {
     "name": "chunk: account",
     "path": "dist/assets/account-????????.js",
     "gzip": true,
@@ -749,6 +756,12 @@
     "path": "dist/assets/useCaseLifecycle-????????.js",
     "gzip": true,
     "limit": "4.0 kB"
+  },
+  {
+    "name": "chunk: useInfiniteQuery",
+    "path": "dist/assets/useInfiniteQuery-????????.js",
+    "gzip": true,
+    "limit": "2.5 kB"
   },
   {
     "name": "chunk: useMutation",
