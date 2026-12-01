@@ -35,7 +35,8 @@ import { buildApp } from "./app.js";
 import { relaxIdentityForTest } from "./testing/identity-posture.js";
 import { grantStepUpForTest, sessionRequest, stepUpRequest } from "./testing/step-up-grant.js";
 import type { StepUpCheckArgs } from "./step-up.js";
-import { RULE_STEP_AUDIT_RULE_IDS, RULE_STEP_SCAN_FAILED, SCAN_MAX_RUNS, runScan } from "./rule-steps.js";
+import { RULE_STEP_AUDIT_RULE_IDS, RULE_STEP_SCAN_FAILED, RULE_STEP_SCAN_JOB_NAME, SCAN_MAX_RUNS, ruleStepJobDefinitions, runScan } from "./rule-steps.js";
+import { runSchedulerJob, syncSchedulerJobs, toRegistry } from "./scheduler.js";
 import { backgroundWorkInFlight, drainBackgroundWork } from "./background-work.js";
 import { pruneRuleStepSuggestions } from "./rule-step-retention.js";
 import { induceStepRule, type StepRun } from "@regulait/optimizer-kernel";
@@ -67,6 +68,12 @@ const SEVERITIES = ["low", "medium", "high", "critical"] as const;
 const SOURCES = ["email", "portal", "phone"] as const;
 const queueFor = (sev: string, src: string) => (sev === "critical" || (sev === "high" && src === "phone") ? "on-call" : sev === "low" ? "backlog" : "triage");
 
+/** ADR-0327: one pass of the scheduled scan through the ADR-0064 scheduler (claim, run, record, release) */
+const scheduledScan = async () => {
+  const [job] = ruleStepJobDefinitions();
+  await syncSchedulerJobs(db, toRegistry([job!]));
+  return runSchedulerJob(db, job!, { instanceId: `test-${randomUUID()}`, trigger: "manual", ignoreDue: true, ignoreEnabled: true });
+};
 const auditRows = (ruleId: string) => db.select().from(auditLog).where(eq(auditLog.ruleId, ruleId)).orderBy(desc(auditLog.at));
 /** review #862: the scan answers 202 with its audit id and runs after the response; wait for it and read its row */
 const scanAndWait = async () => {
@@ -134,6 +141,11 @@ describe("ADR-0327 rule-like AI step detection", () => {
     const scan = await app.inject({ method: "POST", url: "/v1/rule-steps/scan", headers: KEY });
     expect(scan.statusCode).toBe(409);
     expect(scan.json().error).toBe("rule_steps_disabled");
+    // the scheduled pass is off with it: it claims nothing and scans nothing
+    const before = (await auditRows(RULE_STEP_AUDIT_RULE_IDS.scan)).length;
+    const pass = await scheduledScan();
+    expect(pass).toMatchObject({ job: RULE_STEP_SCAN_JOB_NAME, outcome: "ok", itemsProcessed: 0 });
+    expect((await auditRows(RULE_STEP_AUDIT_RULE_IDS.scan)).length).toBe(before);
     const list = await app.inject({ method: "GET", url: "/v1/rule-steps/suggestions", headers: KEY });
     expect(list.statusCode).toBe(200);
     expect(list.json().items.filter((x: { agentId: string }) => x.agentId === agentId)).toEqual([]);
@@ -168,7 +180,7 @@ describe("ADR-0327 rule-like AI step detection", () => {
     const { response, audit, detail } = await scanAndWait();
     expect(response.json()).toMatchObject({ status: "accepted", ruleId: RULE_STEP_AUDIT_RULE_IDS.scan });
     expect(audit).toMatchObject({ ruleId: RULE_STEP_AUDIT_RULE_IDS.scan, effect: "allow" });
-    expect(detail).toMatchObject({ scope: "rule_steps", outcome: "completed" });
+    expect(detail).toMatchObject({ scope: "rule_steps", source: "admin", outcome: "completed" });
     const mine = (detail.steps as Array<{ agentId: string; stepName: string }>).filter((s) => s.agentId === agentId);
     expect(mine.find((s: { stepName: string }) => s.stepName === TRIAGE)).toMatchObject({ outcome: "rule_like" });
     expect(mine.find((s: { stepName: string }) => s.stepName === SUMMARY)).toMatchObject({ outcome: "not_rule_like", reason: "too_many_output_classes" });
@@ -213,6 +225,25 @@ describe("ADR-0327 rule-like AI step detection", () => {
     const [row] = await db.select().from(auditLog).where(eq(auditLog.id, auditId));
     expect(row).toMatchObject({ ruleId: RULE_STEP_AUDIT_RULE_IDS.scan, detail: { scope: "rule_steps", outcome: "failed", error: RULE_STEP_SCAN_FAILED } });
     expect(JSON.stringify(row)).not.toContain(leak);
+  });
+
+  it("runs on the ADR-0064 scheduler under the same slot, bounds and audit row (scheduled)", async () => {
+    // right after an admin's scan the slot is held: the scheduled pass skips, and writes no scan row
+    const before = (await auditRows(RULE_STEP_AUDIT_RULE_IDS.scan)).length;
+    const held = await scheduledScan();
+    expect(held).toMatchObject({ outcome: "ok", itemsProcessed: 0 });
+    expect((await auditRows(RULE_STEP_AUDIT_RULE_IDS.scan)).length).toBe(before);
+    // once the spacing has passed, the pass scans and records who started it
+    await db.update(ruleStepSettings).set({ lastScanAt: sql`now() - interval '1 hour'` });
+    const pass = await scheduledScan();
+    expect(pass.outcome).toBe("ok");
+    expect(pass.itemsProcessed).toBeGreaterThan(0);
+    const [row] = await auditRows(RULE_STEP_AUDIT_RULE_IDS.scan);
+    expect(row?.detail).toMatchObject({ scope: "rule_steps", source: "scheduled", outcome: "completed" });
+    expect(row?.reason).toMatch(/\(scheduled\)/);
+    // and it holds the slot against an administrator's POST
+    const r = await app.inject({ method: "POST", url: "/v1/rule-steps/scan", headers: KEY });
+    expect(r.statusCode).toBe(429);
   });
 
   it("spaces scans by the database clock", async () => {

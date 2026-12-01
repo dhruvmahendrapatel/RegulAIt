@@ -112,8 +112,15 @@ induction over numeric ranges is deferred to a sandboxed engine image with sciki
   after the response as tracked background work (`scheduleBackgroundWork`), so a proxy timeout cannot cut a completed
   scan's answer. The audit row under `auditId` carries `outcome: "completed"` with the per-step results and shadow
   counts, or `outcome: "failed"` with the one code `rule_steps_scan_failed` (plus a SQLSTATE, never the message); a
-  failed scan keeps its slot, so the spacing still holds. The console reads that row and the suggestions list. Still
-  open: a scheduler entry calling `runScan`.
+  failed scan keeps its slot, so the spacing still holds. The console reads that row and the suggestions list.
+- The scheduled scan (lane N-RULES, after #1342): the ADR-0064 scheduler job `rule-step-scan-sweep` runs daily by
+  default (an admin changes its interval or turns it off with `PATCH /v1/scheduler/jobs/:name`, audited). It claims the same slot as the POST
+  (`claimScanSlot`, the compare-and-set on `last_scan_at`), so an admin scan and a scheduled one never run together on
+  any replica, and the scheduler's row lease keeps one pass per cluster. It runs the same bounded `runScan` and writes
+  the same audit row with `source: "scheduled"` (the POST's says `"admin"`); the scheduler ledger records the pass,
+  with `itemsProcessed` = steps scanned and the audit id. While detection is off (the default) or the slot is held, a
+  pass scans nothing and writes no scan row. No cron library: the in-tree scheduler already gives the lease, ledger,
+  audit and admin controls (searched node-cron, croner and pg-boss; each would duplicate them).
 - Review #901 (lane N-RULES): the §8.3 prune pass no longer reports a silent 0 when the trace or suggestion prune
   fails. Both store prunes run before the audit delete, and the prune's one audit row records `tracesDeleted`,
   `ruleStepSuggestionsDeleted` and, for a store that failed, `pruneErrors.<store>.code` from the documented set
