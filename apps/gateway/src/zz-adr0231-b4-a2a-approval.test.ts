@@ -27,6 +27,7 @@ import {
   eq,
   orgSettings,
   ORG_SETTINGS_ID,
+  resourceApprovalRules,
   resourceRateLimits,
   resourceRateReservations,
   usageEvents,
@@ -234,6 +235,42 @@ describe("ADR-0231 B4: an approval per call", () => {
     } finally {
       await setAgent({ approverUserId: approver.id });
     }
+  });
+
+  it("with nobody named, another approver's consent cannot release the agent's own hold (review #1387 [1])", async () => {
+    // an A2A approval rule names someone else, and its approver has already approved this exact message (given while
+    // the agent's own hold was off); once the hold is on with nobody named, that consent must release nothing
+    const [rule] = await k.db.insert(resourceApprovalRules).values({ resourceType: "a2a", a2aAgentId: agentId, scope: "user", userId: caller.id, approverUserId: other.id }).returning();
+    try {
+      const text = `rule-only ${k.RUN}`;
+      await setAgent({ requiresApproval: false });
+      const queued = await send(caller, text);
+      expect(queued.statusCode, queued.body).toBe(202);
+      const ruleConsent = queued.json().approvalId as string;
+      expect((await decide(ruleConsent, other)).statusCode).toBeLessThan(300);
+      await setAgent({ requiresApproval: true, approverUserId: null });
+      const sent0 = posts;
+      const out = await send(caller, text);
+      expect(out.statusCode, out.body).toBe(403);
+      expect(out.json()).toMatchObject({ error: "approval_required", ruleId: A2A_RULE_IDS.approvalUnroutable });
+      expect(posts).toBe(sent0);
+      // the rule's consent was not spent
+      expect((await k.db.select().from(approvals).where(eq(approvals.id, ruleConsent)))[0]).toMatchObject({ status: "approved" });
+    } finally {
+      await setAgent({ requiresApproval: true, approverUserId: approver.id });
+      await k.db.delete(resourceApprovalRules).where(eq(resourceApprovalRules.id, rule!.id));
+    }
+  });
+
+  it("the agent's own approver calling it is refused at queue time, never left pending (review #1387 [2])", async () => {
+    await k.db.insert(a2aAgentGrants).values({ agentId, userId: approver.id, skillId: null });
+    const sent0 = posts;
+    const out = await send(approver, `self ${k.RUN}`);
+    expect(out.statusCode, out.body).toBe(403);
+    expect(out.json()).toMatchObject({ error: "approval_quorum_unsatisfiable" });
+    const pending = await k.db.select({ id: approvals.id }).from(approvals).where(and(eq(approvals.userId, approver.id), eq(approvals.a2aAgentId, agentId)));
+    expect(pending).toEqual([]);
+    expect(posts).toBe(sent0);
   });
 });
 

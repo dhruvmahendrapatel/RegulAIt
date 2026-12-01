@@ -420,7 +420,11 @@ The approval per call and the per-agent rate bucket of §5 and the B4 row, as bu
   - **Who signs: `a2a_agents.approver_user_id`.** The ADR named no approver, so the build adds one per agent. It
     defaults to the admin who imported the agent. With nobody named, every call is refused (403
     `approval_required`, rule `a2a-approval-unroutable`), audited, and nothing is sent. A hold that nobody can sign
-    is never queued.
+    is never queued, and no other approver's consent (an approval rule's or an ABAC hold's) can release it (review
+    #1387 [1]).
+  - The approver cannot approve their own call. When the named approver calls the agent, the queue's eligible pool is
+    empty, so the call is refused at queue time (403 `approval_quorum_unsatisfiable`, audited) rather than left
+    pending (review #1387 [2]). Someone else must be named for that person's calls to run.
   - **The queue and replay are the model call's** (`model-call-consent.ts`, ADR-0251), with a remote-agent target. An
     `a2a_call` approval names the agent (`approvals.a2a_agent_id`). Its `tool_name` is `<agent>.<skill or "message">`.
     Its payload binding (ADR-0104) covers the message text, the skill and the project, and the approver reads the

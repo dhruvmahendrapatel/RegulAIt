@@ -583,12 +583,15 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
       const matched = verdict.kind === "matched" ? verdict.rules : [];
       const abacHold = abacHoldOf(restrictions.abacDecision);
       const targetHold = agent.requiresApproval && agent.approverUserId ? { approverUserId: agent.approverUserId, ruleId: A2A_RULE_IDS.approvalPerCall } : null;
-      if (matched.length || abacHold || targetHold) {
+      // the agent's own hold with nobody named binds no consent at all: no other approver's consent may release it
+      // (review #1387 finding 1), so the kernel refuses it below
+      const unroutable = agent.requiresApproval && !agent.approverUserId;
+      if (!unroutable && (matched.length || abacHold || targetHold)) {
         consent = await modelConsentState(db, { userId: args.userId, target, projectId, invocation, matchedRules: matched, abacHold, targetHold });
       }
       // the agent's own hold stands until EVERY required consent is in hand; with nobody named to sign it, the kernel
       // refuses it (a hold that can never be released is never queued)
-      if (agent.requiresApproval && !consent?.allConsented) {
+      if (agent.requiresApproval && (unroutable || !consent?.allConsented)) {
         held = {
           effect: "require_approval",
           ruleId: A2A_RULE_IDS.approvalPerCall,
