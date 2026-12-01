@@ -173,6 +173,7 @@ const BY_ROUTE: Record<string, keyof typeof G> = {
   "/admin/regulait-llm": "spark",
   "/admin/connectors": "plug",
   "/admin/mcp-servers": "server",
+  "/admin/openapi-tools": "server", // ADR-0353
   "/admin/webhooks": "sync",
   "/admin/siem": "report", // ADR-0303
   "/admin/engines": "box", // ADR-0187

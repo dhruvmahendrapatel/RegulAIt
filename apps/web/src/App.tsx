@@ -98,6 +98,8 @@ const AiSaasMonitoringPage = screen(() => import("./screens/admin-ai-saas"), "Ai
 const AiSaasConnectorPage = screen(() => import("./screens/admin-ai-saas"), "AiSaasConnectorPage");
 const PosturePage = screen(() => import("./screens/admin-overview"), "PosturePage");
 const RedTeamPage = screen(() => import("./screens/admin-quality-security"), "RedTeamPage");
+const OpenApiToolSourcesPage = screen(() => import("./screens/admin-openapi-tools"), "OpenApiToolSourcesPage");
+const OpenApiToolSourcePage = screen(() => import("./screens/admin-openapi-tools"), "OpenApiToolSourcePage");
 const AdmissionReviewPage = screen(() => import("./screens/admin-integrations"), "AdmissionReviewPage");
 const ReportsPage = screen(() => import("./screens/admin-overview"), "ReportsPage");
 const PromptVersionsPage = screen(() => import("./screens/admin-policies-gates"), "PromptVersionsPage");
@@ -387,6 +389,9 @@ function ApplicationRoutes() {
                 <Route path="external-scorers" element={<ExternalScorersPage />} />
                 <Route path="connectors" element={<ConnectorsPage />} />
                 <Route path="connectors/catalogue" element={<ConnectorCataloguePage />} />
+                {/* ADR-0353 */}
+                <Route path="openapi-tools" element={<OpenApiToolSourcesPage />} />
+                <Route path="openapi-tools/:sourceId" element={<OpenApiToolSourcePage />} />
                 <Route path="mcp-servers/pinning" element={<McpPinningPage />} />
                 <Route path="mcp-servers/definition-pins/:serverId" element={<McpDefinitionPinsPage />} />
                 <Route path="mcp-servers/*" element={<McpServersArea />} />

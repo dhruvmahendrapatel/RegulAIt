@@ -506,6 +506,12 @@
     "limit": "93.8 kB"
   },
   {
+    "name": "chunk: admin-openapi-tools",
+    "path": "dist/assets/admin-openapi-tools-????????.js",
+    "gzip": true,
+    "limit": "7.6 kB"
+  },
+  {
     "name": "chunk: admin-overview",
     "path": "dist/assets/admin-overview-????????.js",
     "gzip": true,
