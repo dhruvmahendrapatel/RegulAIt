@@ -9,11 +9,15 @@ import type { Tone } from "../../../ui/kit";
 export const HOOK_AGENTS = ["claude-code", "codex", "cursor", "copilot-cli"] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
 
+/**
+ * The agent's slug is the label: product copy names no AI vendor or tool (F31, scripts/copy-vendor-names.mjs), and a
+ * slug is an identifier, not copy. A friendlier name would be an owner-reviewed exception to that guard.
+ */
 export const AGENT_LABEL: Record<HookAgent, string> = {
-  "claude-code": "Claude Code",
-  codex: "Codex",
-  cursor: "Cursor",
-  "copilot-cli": "Copilot CLI",
+  "claude-code": "claude-code",
+  codex: "codex",
+  cursor: "cursor",
+  "copilot-cli": "copilot-cli",
 };
 
 export interface CodingSessionRow {

@@ -10,11 +10,12 @@ import type { Tone } from "../../../ui/kit";
 export const DRIFT_VENDORS = ["claude-code", "github-copilot", "openai-codex", "cursor"] as const;
 export type DriftVendor = (typeof DRIFT_VENDORS)[number];
 
+/** the vendor's slug is the label: product copy names no AI vendor or tool (F31); a slug is an identifier, not copy */
 export const VENDOR_LABEL: Record<DriftVendor, string> = {
-  "claude-code": "Claude Code",
-  "github-copilot": "GitHub Copilot",
-  "openai-codex": "OpenAI Codex",
-  cursor: "Cursor",
+  "claude-code": "claude-code",
+  "github-copilot": "github-copilot",
+  "openai-codex": "openai-codex",
+  cursor: "cursor",
 };
 
 export type CoverageStatus = "collected" | "partial" | "not_collected";
