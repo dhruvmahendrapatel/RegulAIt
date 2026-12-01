@@ -18,6 +18,7 @@
  */
 import { and, auditLog, delegationGrants, eq, workloadIdentities, type Db } from "@regulait/db";
 import type { AgentResponse, GovernedActor } from "@regulait/policy-kernel";
+import { errMessage } from "./err-serializer.js";
 import { haltAgentInTx } from "./execution-control.js";
 import { haltBuilderAgentInTx } from "./rogue-containment.js";
 
@@ -115,7 +116,7 @@ export async function applyAgentResponseEffectsInTx(
               effect: "deny",
               ruleId: "response-block-session-failed",
               ruleChain: [],
-              reason: `${reason}: the run could not be ended (${err instanceof Error ? err.message : String(err)})`,
+              reason: `${reason}: the run could not be ended (${errMessage(err)})`,
             })
             .catch(() => undefined);
         }
