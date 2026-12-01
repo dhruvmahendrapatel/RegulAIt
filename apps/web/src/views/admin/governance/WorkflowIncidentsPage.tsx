@@ -12,7 +12,7 @@ import { api } from "../../../api/client";
 import { humanize, plural } from "../../../api/format";
 import { PageHeader } from "../../../shell/AppShell";
 import { withStepUp, api as stepUpApi } from "../../../stepup/stepUp";
-import { Badge, Button, Card, EmptyState, Field, IdChip, Modal, Table, Textarea, type Column } from "../../../ui/kit";
+import { Badge, Button, Card, ConfirmModal, EmptyState, Field, IdChip, Modal, Table, Textarea, type Column } from "../../../ui/kit";
 import { RefusalNotice } from "../../../ui/RefusalNotice";
 import { SubpageTrail } from "../../../ui/ListPreview";
 import { QueryGate, useAction } from "../adminKit";
@@ -82,7 +82,13 @@ export default function WorkflowIncidentsPage() {
               ]}
               rows={rows}
               rowKey={(i) => i.instanceId}
-              empty={<EmptyState title="No stuck or failed workflows" body="Every workflow is moving, or waiting normally for a person or a check." />}
+              empty={
+                q.hasNextPage ? (
+                  <p className={v.faint}>No incidents in the part searched so far. Load more to keep looking.</p>
+                ) : (
+                  <EmptyState title="No stuck or failed workflows" body="Every workflow is moving, or waiting normally for a person or a check." />
+                )
+              }
             />
             {q.hasNextPage && (
               <div style={{ padding: "var(--s1)" }}>
@@ -104,6 +110,7 @@ function ResolveDialog(props: { incident: Incident; onClose: () => void; onDone:
   const act = useAction();
   const [note, setNote] = useState("");
   const [touched, setTouched] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const problem = noteProblem(note);
 
   const run = async (action: IncidentAction) => {
@@ -148,7 +155,15 @@ function ResolveDialog(props: { incident: Incident; onClose: () => void; onDone:
                 variant={a === "cancel" ? "danger" : a === "retry" ? "primary" : "default"}
                 aria-disabled={!verdict.allowed || act.busy || undefined}
                 aria-busy={act.busy || undefined}
-                onClick={() => (verdict.allowed && !act.busy ? void run(a) : undefined)}
+                onClick={() => {
+                  if (!verdict.allowed || act.busy) return;
+                  // cancel is final: a note first, then a confirmation that names the workflow
+                  if (a !== "cancel") void run(a);
+                  else {
+                    setTouched(true);
+                    if (!problem) setConfirmCancel(true);
+                  }
+                }}
               >
                 {ACTION_LABEL[a]}
               </Button>
@@ -158,6 +173,20 @@ function ResolveDialog(props: { incident: Incident; onClose: () => void; onDone:
         })}
       </ul>
       {act.guidance ? <RefusalNotice guidance={act.guidance} /> : act.error && <div className={v.errLine} role="alert">{act.error}</div>}
+      <ConfirmModal
+        open={confirmCancel}
+        danger
+        focusCancel
+        title={`Cancel workflow ${incident.instanceId.slice(0, 8)}?`}
+        body="Pending sign-offs are withdrawn and what the workflow already changed is not undone. This is audited."
+        confirmLabel="Cancel workflow"
+        cancelLabel="Keep workflow"
+        onCancel={() => setConfirmCancel(false)}
+        onConfirm={() => {
+          setConfirmCancel(false);
+          void run("cancel");
+        }}
+      />
     </Modal>
   );
 }
