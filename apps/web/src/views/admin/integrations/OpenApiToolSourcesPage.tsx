@@ -220,11 +220,18 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
           <Select value={d.mode} onChange={(e) => set({ mode: e.target.value as InputMode, text: "" })}>
             <option value="spec">An OpenAPI 3.0 or 3.1 document (JSON or YAML)</option>
             <option value="endpoints">A list of REST endpoints (JSON)</option>
+            <option value="url">The document&apos;s web address (the gateway fetches it, if your organisation allows it)</option>
           </Select>
         </Field>
-        <Field label={d.mode === "spec" ? "OpenAPI document" : "Endpoint list"} error={err("text")}>
-          <Textarea rows={10} value={d.text} onChange={(e) => set({ text: e.target.value })} spellCheck={false} />
-        </Field>
+        {d.mode === "url" ? (
+          <Field label="Document address" error={err("text")} help="Fetched once through the egress guard: no redirects, up to 2 MiB, 10 seconds. Audited.">
+            <Input value={d.text} onChange={(e) => set({ text: e.target.value })} placeholder="https://api.example.com/openapi.json" autoComplete="off" />
+          </Field>
+        ) : (
+          <Field label={d.mode === "spec" ? "OpenAPI document" : "Endpoint list"} error={err("text")}>
+            <Textarea rows={10} value={d.text} onChange={(e) => set({ text: e.target.value })} spellCheck={false} />
+          </Field>
+        )}
         {d.mode === "spec" ? (
           <div className={v.row}>
             <input ref={file} type="file" accept=".json,.yaml,.yml,application/json,text/yaml" hidden aria-label="Choose an OpenAPI file" onChange={(e) => void pickFile(e.target.files?.[0])} />

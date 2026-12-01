@@ -107,7 +107,7 @@ export function whyNot(op: Operation, event: AdminEvent): string | null {
   return op.lifecycle.transitions.find((t) => t.event === event)?.reason ?? `An operation that is ${STATE_LABEL[op.state].toLowerCase()} cannot be ${event}d.`;
 }
 
-export type InputMode = "spec" | "endpoints";
+export type InputMode = "spec" | "endpoints" | "url";
 export interface ImportDraft {
   name: string;
   baseUrl: string;
@@ -121,8 +121,21 @@ export const EMPTY_DRAFT: ImportDraft = { name: "", baseUrl: "", mode: "spec", t
 const byteLength = (s: string) => new TextEncoder().encode(s).length;
 
 /** the spec or endpoints part of a request, or the sentence that says what to fix */
-export function inputBody(mode: InputMode, text: string): { body: { spec: string } | { endpoints: unknown[] } } | { error: string } {
+export function inputBody(mode: InputMode, text: string): { body: { spec: string } | { endpoints: unknown[] } | { specUrl: string } } | { error: string } {
   const t = text.trim();
+  // ADR-0353 follow-up (b): the gateway fetches the document itself, through its egress guard, if the org allows it
+  if (mode === "url") {
+    let url: URL | null = null;
+    try {
+      url = new URL(t);
+    } catch {
+      url = null;
+    }
+    if (!url || (url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password || t.length > 2048) {
+      return { error: "Enter the document's address, starting with https:// (or http://), with no user name or password in it." };
+    }
+    return { body: { specUrl: t } };
+  }
   if (t.length < 2) return { error: mode === "spec" ? "Paste or choose an OpenAPI document." : "Paste the endpoint list as a JSON array." };
   if (byteLength(t) > OPENAPI_MAX_SPEC_BYTES) return { error: "That is over 2 MiB. Split the API, or remove what no agent needs." };
   if (mode === "spec") return { body: { spec: t } };

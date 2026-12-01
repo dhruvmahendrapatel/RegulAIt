@@ -5401,6 +5401,10 @@ export const orgSettings = pgTable(
     /** ADR-0236 (P11, migration `mcp_bundles`): governed MCP bundles. FALSE (the default, ADR-0180) = no bundle can be created,
      * changed or granted, and the gateway loads no bundle grant; an admin may turn it on (settings_relax step-up, audited). */
     mcpBundlesEnabled: boolean("mcp_bundles_enabled").notNull().default(false),
+    /** ADR-0353 follow-up (b), migration openapi_spec_url_fetch: may an OpenAPI tool import name its document by URL
+     * (fetched through the egress guard)? FALSE (the ADR-0180 default) = the document is sent in the request body; an
+     * admin may turn it on (settings_relax step-up, audited). */
+    openapiSpecUrlFetchEnabled: boolean("openapi_spec_url_fetch_enabled").notNull().default(false),
     /** ADR-0251 (migration governed_core_resource_rules): must a connector call name a project? TRUE (the ADR-0180 default) = an unattributed
      * connector call is refused (`attribution-required`), audited, before anything is sent; an admin may relax it
      * (settings_relax step-up, audited), and the call then meters into the Unattributed bucket. */

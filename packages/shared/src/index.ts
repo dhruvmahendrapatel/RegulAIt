@@ -659,6 +659,7 @@ export {
   OPENAPI_HTTP_METHODS,
   OPENAPI_MAX_OPERATIONS,
   OPENAPI_MAX_SPEC_BYTES,
+  OPENAPI_SPEC_FETCH_TIMEOUT_MS,
   OPENAPI_MAX_EXPANDED_NODES,
   openApiExpandedNodeCount,
   OPENAPI_OPERATION_ADMIN_EVENTS,
@@ -2579,6 +2580,9 @@ export const updateOrgSettingsSchema = z
     sapAgentGatewayEnabled: z.boolean().optional(),
     /** ADR-0236 (P11): governed MCP bundles. Strict false; true relaxes it (settings_relax step-up). */
     mcpBundlesEnabled: z.boolean().optional(),
+    /** ADR-0353 follow-up (b): may an OpenAPI tool import name its document by URL (fetched through the egress guard)?
+     * Strict false; true relaxes it (settings_relax step-up). */
+    openapiSpecUrlFetchEnabled: z.boolean().optional(),
     /** ADR-0251 (migration governed_core_resource_rules): must a connector call name a project? true (the ADR-0180 default) = an unattributed
      * connector call is refused `attribution-required`; false (an audited admin relaxation) = it runs, metered Unattributed. */
     connectorAttributionRequired: z.boolean().optional(),

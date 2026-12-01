@@ -16,7 +16,7 @@ import { api } from "../../../api/client";
 import { ago } from "../../../api/format";
 import { PageHeader } from "../../../shell/AppShell";
 import { api as stepUpApi, withStepUp } from "../../../stepup/stepUp";
-import { Badge, Button, Card, CodeBlock, ConfirmModal, EmptyState, Field, Modal, RecordError, Select, SkeletonBlock, Table, Textarea } from "../../../ui/kit";
+import { Badge, Button, Card, CodeBlock, ConfirmModal, EmptyState, Field, Input, Modal, RecordError, Select, SkeletonBlock, Table, Textarea } from "../../../ui/kit";
 import { RefusalNotice } from "../../../ui/RefusalNotice";
 import { ReasonModal, useAction } from "../adminKit";
 import {
@@ -317,11 +317,18 @@ function ReimportDialog({ open, sourceId, onClose, onDone }: { open: boolean; so
           <Select value={mode} onChange={(e) => { setMode(e.target.value as InputMode); setText(""); }}>
             <option value="spec">An OpenAPI 3.0 or 3.1 document (JSON or YAML)</option>
             <option value="endpoints">A list of REST endpoints (JSON)</option>
+            <option value="url">The document&apos;s web address (the gateway fetches it, if your organisation allows it)</option>
           </Select>
         </Field>
-        <Field label={mode === "spec" ? "OpenAPI document" : "Endpoint list"} error={fieldError}>
-          <Textarea rows={10} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
-        </Field>
+        {mode === "url" ? (
+          <Field label="Document address" error={fieldError} help="Fetched once through the egress guard: no redirects, up to 2 MiB, 10 seconds. Audited.">
+            <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="https://api.example.com/openapi.json" autoComplete="off" />
+          </Field>
+        ) : (
+          <Field label={mode === "spec" ? "OpenAPI document" : "Endpoint list"} error={fieldError}>
+            <Textarea rows={10} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
+          </Field>
+        )}
         {mode === "spec" ? (
           <div className={v.row}>
             <input ref={file} type="file" accept=".json,.yaml,.yml,application/json,text/yaml" hidden aria-label="Choose an OpenAPI file" onChange={(e) => void pick(e.target.files?.[0])} />

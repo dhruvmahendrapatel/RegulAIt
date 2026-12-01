@@ -30,6 +30,19 @@ describe("the mirrored vocabularies match @regulait/shared", () => {
   });
 });
 
+describe("inputBody: the document's address (ADR-0353 follow-up (b))", () => {
+  it("sends an http or https address as specUrl, trimmed", () => {
+    expect(m.inputBody("url", " https://api.example.com/openapi.json ")).toEqual({ body: { specUrl: "https://api.example.com/openapi.json" } });
+    expect(m.inputBody("url", "http://10.0.0.5/spec.yaml")).toEqual({ body: { specUrl: "http://10.0.0.5/spec.yaml" } });
+  });
+
+  it("refuses anything else before it is sent", () => {
+    for (const bad of ["", "not a url", "ftp://x/spec", "https://user:pw@api.example.com/openapi.json", `https://x.test/${"a".repeat(2048)}`]) {
+      expect(m.inputBody("url", bad)).toHaveProperty("error");
+    }
+  });
+});
+
 describe("importBody", () => {
   const ok = { ...m.EMPTY_DRAFT, name: "orders-api", baseUrl: "https://api.example.com", text: "openapi: 3.0.0" };
   it("builds a spec request, trimmed, with no private-range flag by default", () => {

@@ -209,8 +209,8 @@ not part of the OpenAPI slice. The binding conditions for that lane, recorded he
 
 - A customer's internal REST API becomes governed MCP tools without writing or hosting an MCP server, with nothing
   served before an admin approves it and a user is granted it.
-- The import path never fetches anything: the document is sent in the request body. Fetching a spec from a URL is a
-  follow-up (through the guarded fetch).
+- By default the import path fetches nothing: the document is sent in the request body. A document may also be named by
+  URL (follow-up (b), built 2026-12-01, "Amendment: the document by URL" below), off by default.
 - OAuth flows for the target API are not supported in this slice: the credential is the static ADR-0204 header. The
   ADR-0238 token exchange is the follow-up for per-user credentials.
 - Multipart and binary request bodies are refused at import (the operation is skipped with a reason).
@@ -226,3 +226,38 @@ not part of the OpenAPI slice. The binding conditions for that lane, recorded he
 1. A drifted operation is withheld until re-approved. The alternative is to keep serving the last-approved definition
    while the new one waits.
 2. The `openapi` transport is off until an admin enables it, like SSE and stdio.
+
+## Amendment (2026-12-01): the document by URL (follow-up (b))
+
+An import (`POST /v1/openapi-tool-sources`) or a re-import may send `specUrl` in place of `spec` or `endpoints`;
+exactly one of the three is accepted. The gateway fetches the document once and passes the text to the same generator,
+under the same 2 MiB, operation and expansion limits as a pasted document.
+
+- **Open source first.** Nothing new fetches anything. The fetch is the gateway's own guarded fetch
+  (`createGuardedFetch`, ADR-0043 and ADR-0034): the destination is checked before any socket, the connection is
+  pinned to the validated addresses, redirects are refused, and the body is capped while it streams. `mcp-from-openapi`
+  is still loaded from a parsed object, so it never fetches anything itself (§Context).
+- **Off by default (ADR-0180).** The new org setting `openapiSpecUrlFetchEnabled` (migration `openapi_spec_url_fetch`)
+  is false. While it is false a `specUrl` is refused `409 openapi_spec_url_disabled` before any DNS lookup, and the
+  refusal is audited (`openapi-spec-url-disabled`). Turning it on is a `settings_relax` step-up, audited old to new
+  (`org-setting-strictness.ts`).
+- **The same egress posture as the server.** The URL is checked under the private-range posture the server gets: on
+  import, the request's `allowPrivateRanges` or the org default; on re-import, the server's own flag. A refusal is
+  `400 egress_blocked`, audited as `mcp-server-egress-blocked`. On import, the private-range step-up now runs before
+  the fetch, so nothing is fetched under a relaxation that has not been confirmed.
+- **Bounded.** One GET, at most 2 MiB (`OPENAPI_MAX_SPEC_BYTES`) and 10 s (`OPENAPI_SPEC_FETCH_TIMEOUT_MS`). A
+  redirect, an over-size body, an HTTP error, a timeout or a failed connection is refused
+  `502 openapi_spec_fetch_failed` with a fixed cause, audited as `openapi-spec-fetch-failed`. Nothing of the upstream's
+  body or error text is repeated, and nothing is saved.
+- **Audited without secrets.** The URL may not carry a user name or password (schema). The audit keeps the URL without
+  its query string or fragment, so a token there never reaches the audit log. A successful fetch is recorded on the
+  import's or re-import's own audit row (`specUrl`, `fetchedBytes`) next to the spec digest.
+- **Not stored on the source.** The URL is not kept on `openapi_tool_sources`, so a re-import names it again. There is
+  no scheduled re-fetch: drift still comes in only through an admin's re-import.
+- **Screens.** The import and re-import forms on `/admin/openapi-tools` offer "the document's web address" as a third
+  input. The setting appears in Organisation settings (`orgSettingSpecs.ts`).
+
+Tests: `apps/gateway/src/openapi-tools.test.ts` ("follow-up (b)") runs against a real local server. It checks the
+off-by-default refusal with no request sent; the one-input rule and the refusal of credentials in the URL; an import
+with one fetch and no query string in the audit; the refusals of a redirect, an over-size document and an HTTP error;
+and a re-import under the server's posture, including a refusal when the org default is strict.

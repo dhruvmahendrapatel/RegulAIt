@@ -655,6 +655,18 @@ export const CORE_SPECS: Readonly<Record<string, OrgSettingSpec>> = {
     control: onOff("On", "Off"),
     isRelaxed: notEqual(false),
   },
+  // ADR-0353 follow-up (b): off by default; turning it on is a settings_relax step-up (org-setting-strictness.ts)
+  openapiSpecUrlFetchEnabled: {
+    key: "openapiSpecUrlFetchEnabled",
+    label: "API tools: fetch the document from a URL",
+    strictDefault: false,
+    strict: "Off: an OpenAPI document is pasted into the import, and the gateway fetches nothing.",
+    relaxed:
+      "On: an import can name the document's URL. The gateway fetches it once through the egress guard (no redirects, " +
+      "2 MiB, 10 s), and every fetch is audited.",
+    control: onOff("On", "Off"),
+    isRelaxed: notEqual(false),
+  },
   // ADR-0224 (owner 10-30): ships off; turning it off once on is a settings_relax step-up (gateway `fromStored`)
   privacyOpsEnabled: {
     key: "privacyOpsEnabled",

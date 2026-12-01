@@ -249,14 +249,34 @@ export function restEndpointsToOpenApi(title: string, endpoints: readonly RestEn
 // admin request shapes
 // ---------------------------------------------------------------------------
 
+/** ADR-0353 follow-up (b): a `specUrl` fetch is bounded by the same 2 MiB as a pasted document, and by this deadline */
+export const OPENAPI_SPEC_FETCH_TIMEOUT_MS = 10_000;
+
 const specInput = {
-  /** an OpenAPI 3.0 or 3.1 document as JSON or YAML text; never fetched from a URL */
+  /** an OpenAPI 3.0 or 3.1 document as JSON or YAML text */
   spec: z.string().min(2).max(OPENAPI_MAX_SPEC_BYTES).optional(),
   /** or a list of REST endpoints */
   endpoints: z.array(restEndpointSchema).min(1).max(OPENAPI_MAX_OPERATIONS).optional(),
+  /**
+   * or the document's URL (http or https, no credentials in it). The gateway fetches it once, through the egress guard
+   * under the server's private-range posture, with no redirect followed. Refused unless the org setting
+   * `openapiSpecUrlFetchEnabled` is on (ADR-0180).
+   */
+  specUrl: z
+    .string()
+    .url()
+    .max(2048)
+    .refine((u) => {
+      const url = new URL(u);
+      return (url.protocol === "https:" || url.protocol === "http:") && url.username === "" && url.password === "";
+    }, "an http or https URL with no user name or password in it")
+    .optional(),
 };
-const exactlyOneInput = (b: { spec?: unknown; endpoints?: unknown }) => (b.spec === undefined) !== (b.endpoints === undefined);
-const ONE_INPUT = { message: "send exactly one of spec (an OpenAPI document) or endpoints (a REST endpoint list)" };
+const exactlyOneInput = (b: { spec?: unknown; endpoints?: unknown; specUrl?: unknown }) =>
+  [b.spec, b.endpoints, b.specUrl].filter((v) => v !== undefined).length === 1;
+const ONE_INPUT = {
+  message: "send exactly one of spec (an OpenAPI document), specUrl (its URL) or endpoints (a REST endpoint list)",
+};
 
 export const importOpenApiToolSourceSchema = z
   .object({
