@@ -21,8 +21,8 @@
  *  - a project the call names that does not exist, a layer that no longer parses, and any read error throw, and every
  *    caller turns a throw into a refusal;
  *  - a target whose name is unknown is outside every allow-list.
- * Each refusal is audited by the call path's own decision row, under rule id `governance-policy`, with the rule and
- * the level that set it in the rule chain.
+ * Each refusal is audited by the call path's own decision row, under rule id `governance-policy`; the reason names the
+ * rule and the level that set it (the kernel's rule-chain trace has no field for either).
  */
 import { eq, projects, sql, type Db } from "@regulait/db";
 import {
