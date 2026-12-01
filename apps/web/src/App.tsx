@@ -98,6 +98,7 @@ const ManagedSettingsDriftPage = screen(() => import("./screens/admin-endpoint")
 const AgentRiskPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskPage");
 const AgentRiskDetailPage = screen(() => import("./screens/admin-agent-risk"), "AgentRiskDetailPage");
 const AiSaasMonitoringPage = screen(() => import("./screens/admin-ai-saas"), "AiSaasMonitoringPage");
+const AiSaasRemediationPage = screen(() => import("./screens/admin-ai-saas-remediation"), "AiSaasRemediationPage");
 const AiSaasConnectorPage = screen(() => import("./screens/admin-ai-saas"), "AiSaasConnectorPage");
 const PosturePage = screen(() => import("./screens/admin-overview"), "PosturePage");
 const RedTeamPage = screen(() => import("./screens/admin-quality-security"), "RedTeamPage");
@@ -137,6 +138,7 @@ const ReadSetupPage = screen(() => import("./views/admin/governance/ReadSetupPag
 const EntitlementLinksPage = screen(() => import("./views/admin/governance/EntitlementLinksPage"), "default");
 const EntitlementFindingsPage = screen(() => import("./views/admin/governance/EntitlementFindingsPage"), "default");
 const ProcessAnalyticsPage = screen(() => import("./views/admin/governance/ProcessAnalyticsPage"), "default");
+const WorkflowSchedulesPage = screen(() => import("./views/admin/governance/WorkflowSchedulesPage"), "default");
 const WorkflowIncidentsPage = screen(() => import("./views/admin/governance/WorkflowIncidentsPage"), "default");
 // P3 (#453 c6527514889): each long operations/cost area is one lazy chunk whose module owns its nested <Routes> — the
 // overview at the index, each full list on its own page — so the sub-pages add nothing to the entry bundle.
@@ -151,6 +153,7 @@ const EnginesArea = screen(() => import("./screens/admin-integrations"), "Engine
 const CostDashboardPage = screen(() => import("./screens/admin-cost-optimization"), "CostDashboardPage");
 const CostConsolidationArea = screen(() => import("./screens/admin-cost-optimization"), "CostConsolidationArea");
 const AdoptionPage = screen(() => import("./screens/admin-adoption"), "AdoptionPage");
+const CmdbPage = screen(() => import("./screens/admin-cmdb"), "CmdbPage");
 const SpendMonitorPage = screen(() => import("./screens/admin-cost-optimization"), "SpendMonitorPage");
 const BillingPage = screen(() => import("./screens/admin-cost-optimization"), "BillingPage");
 const OptimizationPage = screen(() => import("./screens/admin-cost-optimization"), "OptimizationPage");
@@ -373,6 +376,7 @@ function ApplicationRoutes() {
                 <Route path="shadow-ai" element={<ShadowAiPage />} />
                 {/* ADR-0361 */}
                 <Route path="ai-saas-monitoring" element={<AiSaasMonitoringPage />} />
+                <Route path="ai-saas-monitoring/remediation" element={<AiSaasRemediationPage />} />
                 <Route path="ai-saas-monitoring/:connectorId" element={<AiSaasConnectorPage />} />
                 {/* ADR-0195 SD0 */}
                 {/* P3 (#453): one lazy chunk owns the overview and its full lists (see DiscoveryListPages) */}
@@ -388,6 +392,7 @@ function ApplicationRoutes() {
                 <Route path="workflow-templates/sub-processes" element={<SubProcessesPage />} />
                 <Route path="workflow-templates/:templateId/builder" element={<PipelineBuilderPage />} />
                 <Route path="process-analytics" element={<ProcessAnalyticsPage />} />
+                <Route path="workflow-schedules" element={<WorkflowSchedulesPage />} />
                 <Route path="workflow-incidents" element={<WorkflowIncidentsPage />} />
                 <Route path="agents/*" element={<AgentsArea />} />
                 <Route path="model-credentials" element={<ModelCredentialsPage />} />
@@ -416,6 +421,8 @@ function ApplicationRoutes() {
                 <Route path="cost-consolidation/*" element={<CostConsolidationArea />} />
                 {/* ADR-0358 (E39) */}
                 <Route path="adoption" element={<AdoptionPage />} />
+                {/* ADR-0358 (E39) */}
+                <Route path="cmdb" element={<CmdbPage />} />
                 <Route path="spend-monitor" element={<SpendMonitorPage />} />
                 <Route path="billing" element={<BillingPage />} />
                 <Route path="optimization" element={<OptimizationPage />} />

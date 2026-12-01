@@ -123,6 +123,7 @@ export default function WorkflowTemplatesPage() {
           <>
             <Link to="/admin/workflow-templates/sub-processes">Sub-process catalogue</Link>
             <Link to="/admin/process-analytics">Process analytics</Link>
+            <Link to="/admin/workflow-schedules">Workflow schedules</Link>
             <Link to="/admin/workflow-incidents">Workflow incidents</Link>
           </>
         }

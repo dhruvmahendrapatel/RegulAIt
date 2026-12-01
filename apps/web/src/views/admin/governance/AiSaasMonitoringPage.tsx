@@ -10,6 +10,7 @@
  * Every write names a reason (kept in the audit trail) and goes through the step-up prompt where the gateway asks.
  */
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../../api/client";
 import { ago, plural } from "../../../api/format";
@@ -24,9 +25,11 @@ import {
   AI_SAAS_VENDORS,
   CAPTURE_LABEL,
   EMPTY_CONFIG_FORM,
+  POSTURE_KEY,
   POSTURE_LABEL,
   POSTURE_TONE,
   configFormProblem,
+  connectorPath,
   configFromForm,
   scopeSummary,
   vendorLabels,
@@ -38,8 +41,6 @@ import {
 } from "./aiSaasModel";
 import v from "../../views.module.css";
 
-export const POSTURE_KEY = ["admin", "ai-saas", "posture"] as const;
-export const connectorPath = (id: string) => `/admin/ai-saas-monitoring/${id}`;
 
 export default function AiSaasMonitoringPage() {
   const q = useQuery({ queryKey: POSTURE_KEY, queryFn: () => api.get<PostureResponse>("/v1/ai-saas-monitoring") });
@@ -129,6 +130,9 @@ function PolicyCard({ posture }: { posture: PostureResponse }) {
             ))}
           </Select>
         </Field>
+        <div>
+          <Link to="/admin/ai-saas-monitoring/remediation">Set up conversation deletion</Link>
+        </div>
         <RefusalNotice guidance={act.guidance} />
         {!change && act.error ? (
           <div className={v.errLine} role="alert">

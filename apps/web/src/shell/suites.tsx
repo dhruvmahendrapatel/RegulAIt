@@ -255,6 +255,8 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       { label: "Annotation queues", to: "/admin/annotation-queues" }, // ADR-0173 batch 2c: rubric review by named people, worked from the Inbox
       // ADR-0361 — read the conversations in your own AI SaaS tenants, read-only, off until an admin turns it on
       { label: "AI SaaS monitoring", to: "/admin/ai-saas-monitoring" },
+      // ADR-0361 slice 3 — delete a monitored conversation at the vendor: off by default, a second admin approves
+      { label: "AI SaaS conversation deletion", to: "/admin/ai-saas-monitoring/remediation" },
     ],
   },
   {
@@ -310,6 +312,8 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       { label: "Admission review", to: "/admin/admission" },
       { label: "Git connections", to: "/admin/git-connections" },
       { label: "PM connections", to: "/admin/pm-connections" },
+      // ADR-0358 (E39) — export the AI asset inventory to a ServiceNow CMDB, next to the other outbound connections
+      { label: "CMDB connectors", to: "/admin/cmdb" },
       { label: "Deploy targets", to: "/admin/deploy-targets" },
       // ADR-0173 batch 2b — signed outbound notifications: what leaves this
       // deployment and to where, under the same egress guard as the endpoints

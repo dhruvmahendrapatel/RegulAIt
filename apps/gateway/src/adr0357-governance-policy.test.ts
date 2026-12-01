@@ -101,7 +101,7 @@ const effective = async (level: string, id?: string) => {
   return r.json() as { chain: Array<{ level: string; name: string | null }>; rules: Array<{ rule: string; value: unknown; setBy: { level: string; name: string | null } | null }> };
 };
 const rule = (e: Awaited<ReturnType<typeof effective>>, name: string) => e.rules.find((r) => r.rule === name)!;
-const NOT_ENFORCED = { enforced: false, status: "not_enforced" };
+const NOT_ENFORCED = { enforced: false, status: "partially_enforced", enforcedRules: ["allowedAgents", "allowedConnectors", "allowedMcpServers", "deniedTools"] };
 const relaxGrant = (facts: Record<string, unknown>) => grantStepUpForTest(db, adminId, { kind: "settings_relax", facts });
 
 describe("layers and the effective view", () => {

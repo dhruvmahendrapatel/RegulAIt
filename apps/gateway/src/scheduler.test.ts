@@ -880,6 +880,8 @@ describe("every sweep is registered", () => {
         // zz-adr0365-context-graph-sync.test.ts (with no source bound it does nothing)
         SCHEDULER_JOB_NAMES.contextGraphSync,
         SCHEDULER_JOB_NAMES.contextGraphFullSync,
+        // ADR-0327: the scheduled rule-like step scan; driven end to end in zz-adr0327-rule-steps.test.ts
+        SCHEDULER_JOB_NAMES.ruleStepScanSweep,
       ].sort(),
     );
     const discovery = registry.get(SCHEDULER_JOB_NAMES.discoveryScanSweep)!;

@@ -25,7 +25,22 @@ import { AgentCard, Role, type Message } from "@a2a-js/sdk";
 import { AgentEvent, DefaultRequestHandler, InMemoryTaskStore, type AgentExecutor } from "@a2a-js/sdk/server";
 import { UserBuilder } from "@a2a-js/sdk/server/express";
 import { legacyRestRouter } from "@a2a-js/sdk/compat/v0_3/server/express";
-import { a2aAgentSkillAcceptances, a2aAgents, a2aGatewayConnections, and, auditLog, createDb, desc, eq, inArray, ORG_SETTINGS_ID, orgSettings, runMigrations, type Db } from "@regulait/db";
+import {
+  a2aAgentSkillAcceptances,
+  a2aAgents,
+  a2aGatewayConnections,
+  and,
+  auditLog,
+  createDb,
+  desc,
+  eq,
+  inArray,
+  ORG_SETTINGS_ID,
+  orgSettings,
+  resourceRateLimits,
+  runMigrations,
+  type Db,
+} from "@regulait/db";
 import { buildApp } from "./app.js";
 import { A2A_RULE_IDS } from "./a2a.js";
 import { A2A_GATEWAY_RULE_IDS, clearGatewayTokenCacheForTest, parseArdManifest, PENDING_CARD_TRANSITIONS, pendingCardNext } from "./a2a-gateway.js";
@@ -171,6 +186,12 @@ let elsewhere: Awaited<ReturnType<typeof startGateway>>;
 const req = (method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, payload?: unknown, headers: Record<string, string> = AUTH) =>
   app.inject({ method, url, headers, ...(payload !== undefined ? { payload: payload as object } : {}) });
 const setOrg = (patch: { a2aEnabled?: boolean; sapAgentGatewayEnabled?: boolean }) => db.update(orgSettings).set(patch).where(eq(orgSettings.id, ORG_SETTINGS_ID));
+/** ADR-0231 B4: an imported SAP agent holds every call for approval; the B3 wire tests relax that (a step-up, audited) */
+const relaxApprovalPerCall = async (agentId: string) => {
+  const r = await req("PATCH", `/v1/a2a/agents/${agentId}`, { requiresApproval: false });
+  expect(r.statusCode, r.body).toBe(200);
+  expect(r.json()).toMatchObject({ requiresApproval: false });
+};
 const lastAudit = async (ruleId: string, objectId?: string) =>
   (await db.select().from(auditLog).where(objectId ? and(eq(auditLog.ruleId, ruleId), eq(auditLog.objectId, objectId)) : eq(auditLog.ruleId, ruleId)).orderBy(desc(auditLog.seq)).limit(1))[0];
 const connBody = (extra: Record<string, unknown> = {}) => ({
@@ -313,6 +334,11 @@ describe("B3: import lists, the admin registers", () => {
     expect(r.statusCode, r.body).toBe(201);
     expect(r.json()).toMatchObject({ gatewayConnectionId: connectionId, ardIdentifier: "urn:air:sap.com:joule:orders", cardProtocolVersion: "0.3.0", pendingCard: null });
     const id = r.json().id as string;
+    // ADR-0231 B4: an approval for every call (no person behind the boot credential, so nobody is named yet) and the
+    // per-person rate bucket of 30 calls an hour
+    expect(r.json()).toMatchObject({ requiresApproval: true, approverUserId: null });
+    const buckets = await db.select().from(resourceRateLimits).where(eq(resourceRateLimits.a2aAgentId, id));
+    expect(buckets).toEqual([expect.objectContaining({ resourceType: "a2a", scope: "fleet", maxCalls: 30, windowSeconds: 3600 })]);
     const denied = await req("POST", `/v1/a2a/agents/${id}/messages`, { text: "hi", skillId: "status" }, userKey);
     expect(denied.statusCode, denied.body).toBe(403);
     expect((await req("POST", `/v1/a2a/gateway-connections/${connectionId}/agents`, { identifier: "urn:air:sap.com:joule:orders", name: `b3-orders-2-${RUN}` })).statusCode).toBe(409);
@@ -322,6 +348,13 @@ describe("B3: import lists, the admin registers", () => {
     const [agent] = await db.select().from(a2aAgents).where(and(eq(a2aAgents.gatewayConnectionId, connectionId), eq(a2aAgents.name, `b3-orders-${RUN}`)));
     const g = await req("POST", `/v1/a2a/agents/${agent!.id}/grants`, { userId, skillId: "status" });
     expect(g.statusCode, g.body).toBe(201);
+    // ADR-0231 B4: granted, but no approver is named, so the call is refused before anything is sent
+    const seenBefore = gw.seen.length;
+    const held = await req("POST", `/v1/a2a/agents/${agent!.id}/messages`, { text: "order 42?", skillId: "status" }, userKey);
+    expect(held.statusCode, held.body).toBe(403);
+    expect(held.json()).toMatchObject({ error: "approval_required", ruleId: A2A_RULE_IDS.approvalUnroutable });
+    expect(gw.seen.length).toBe(seenBefore);
+    await relaxApprovalPerCall(agent!.id);
     const c = await req("POST", `/v1/a2a/agents/${agent!.id}/messages`, { text: "order 42?", skillId: "status" }, userKey);
     expect(c.statusCode, c.body).toBe(200);
     expect(c.json().reply).toBe("joule: order 42?");
@@ -452,6 +485,7 @@ describe("B3: switching it off", () => {
     const reg = await req("POST", `/v1/a2a/gateway-connections/${connectionId}/agents`, { identifier: "urn:air:sap.com:joule:finance", name: `b3-finance-${RUN}` });
     expect(reg.statusCode, reg.body).toBe(201);
     const id = reg.json().id as string;
+    await relaxApprovalPerCall(id);
     await req("POST", `/v1/a2a/agents/${id}/grants`, { userId });
     const call = () => req("POST", `/v1/a2a/agents/${id}/messages`, { text: "q3?" }, userKey);
     expect((await call()).statusCode).toBe(200);
