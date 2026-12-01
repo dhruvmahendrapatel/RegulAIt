@@ -1,7 +1,7 @@
 /**
  * ADR-0186 A (dual control) and B (passkey-signed approvals) — slice A2+B.
  *
- * A TOOL-CALL APPROVAL (`mcp_tool`, `connector_call`, `model_call`) is decided here, not by
+ * A TOOL-CALL APPROVAL (`mcp_tool`, `connector_call`, `model_call`, `a2a_call`) is decided here, not by
  * the generic one-row-one-decision write in `decideOneApproval` (app.ts calls
  * `decideToolCallApproval` for these kinds; every other kind is unchanged).
  *
@@ -124,13 +124,15 @@ type Q = Pick<Db, "select" | "update" | "insert">;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** the one call target a tool-call approval's signed payload names: an MCP server, a connector or (ADR-0251) a model */
+/** the one call target a tool-call approval's signed payload names: an MCP server, a connector, (ADR-0251) a model or
+ * (ADR-0231 B4) a remote agent */
 export function signingTargetOf(
   objectType: string,
-  ids: { serverId?: string | null; connectorId?: string | null; agentId?: string | null },
-): { serverId?: string | null; connectorId?: string | null; agentId?: string | null } {
+  ids: { serverId?: string | null; connectorId?: string | null; agentId?: string | null; a2aAgentId?: string | null },
+): { serverId?: string | null; connectorId?: string | null; agentId?: string | null; a2aAgentId?: string | null } {
   if (objectType === "connector_call") return { connectorId: ids.connectorId ?? null };
   if (objectType === "model_call") return { agentId: ids.agentId ?? null };
+  if (objectType === "a2a_call") return { a2aAgentId: ids.a2aAgentId ?? null };
   return { serverId: ids.serverId ?? null };
 }
 
@@ -438,7 +440,11 @@ export async function auditQuorumUnsatisfiableAtQueue(
     userId: string;
     req: ToolApprovalRequirements;
     projectId: string | null;
-    target: { serverId: string; toolName: string } | { connectorId: string; toolName: string } | { agentId: string; toolName: string };
+    target:
+      | { serverId: string; toolName: string }
+      | { connectorId: string; toolName: string }
+      | { agentId: string; toolName: string }
+      | { a2aAgentId: string; toolName: string };
   },
 ): Promise<string> {
   const reason = quorumUnsatisfiableReason(input.req, input.target.toolName);
@@ -448,7 +454,9 @@ export async function auditQuorumUnsatisfiableAtQueue(
       ? { objectType: "mcp_tool" as const, serverId: input.target.serverId, toolName: input.target.toolName }
       : "connectorId" in input.target
         ? { objectType: "connector" as const, objectId: input.target.connectorId, toolName: input.target.toolName }
-        : { objectType: "agent" as const, objectId: input.target.agentId, toolName: input.target.toolName }),
+        : "agentId" in input.target
+          ? { objectType: "agent" as const, objectId: input.target.agentId, toolName: input.target.toolName }
+          : { objectType: "a2a_agent" as const, objectId: input.target.a2aAgentId, toolName: input.target.toolName }),
     detail: {
       phase: "approval-quorum", receiptClass:"decision",
       quorum: input.req.quorum,
@@ -472,7 +480,7 @@ export async function auditQuorumUnsatisfiableAtQueue(
 
 /** the payload an approver signs for `row` (throws when the row cannot be bound: a legacy row) */
 export function signingPayloadForRow(
-  row: Pick<ApprovalRow, "id" | "argumentsDigest" | "contextDigest" | "serverId" | "connectorId" | "agentId" | "toolName" | "objectType" | "approvalScope">,
+  row: Pick<ApprovalRow, "id" | "argumentsDigest" | "contextDigest" | "serverId" | "connectorId" | "agentId" | "a2aAgentId" | "toolName" | "objectType" | "approvalScope">,
   decision: "approved" | "denied",
   nonce: string,
 ): ApprovalSigningPayload {
@@ -1015,6 +1023,8 @@ export interface CallFacts {
   connectorId?: string | null;
   /** ADR-0251: the model a `model_call` consent is spent against */
   agentId?: string | null;
+  /** ADR-0231 B4: the remote agent an `a2a_call` consent is spent against */
+  a2aAgentId?: string | null;
   toolName: string;
 }
 

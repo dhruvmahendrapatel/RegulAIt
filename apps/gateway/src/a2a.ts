@@ -67,6 +67,7 @@ import {
   asc,
   auditLog,
   eq,
+  isNull,
   sql,
   usageEvents,
   users,
@@ -88,10 +89,28 @@ import { insertRoleGrantLocked, lockPersonForRevocation, roleNotFoundBody } from
 import { answerListExport, answerListPage, noListFilters } from "./identity-lists.js";
 import type { ListReader, ListSpec } from "./list-contract.js";
 import { timeouts } from "./timeouts.js";
-import { agentResponseAuditFacts, evaluateA2a, governedCoreErrorDecision, RESOURCE_RULE_IDS, type GovernedResource, type GovernedResourceDecision } from "@regulait/policy-kernel";
+import {
+  agentResponseAuditFacts,
+  evaluateA2a,
+  governedCoreErrorDecision,
+  matchingResourceApprovalRulesWith,
+  RESOURCE_RULE_IDS,
+  type EntitlementDecision,
+  type GovernedResource,
+  type GovernedResourceDecision,
+} from "@regulait/policy-kernel";
 import { applyAgentResponseEffectsInTx, finishAgentResponse } from "./agent-response-effects.js";
 import { abacPrincipalFromRequest, type AbacPrincipalContext } from "./abac-principal.js";
-import { governedEvaluateResource, governedProcessingLimit } from "./governed-core.js";
+import { governedEvaluateResource, governedProcessingLimit, loadResourceRestrictions } from "./governed-core.js";
+import {
+  abacHoldOf,
+  modelConsentState,
+  queueModelConsent,
+  spendModelConsents,
+  type A2aCallTarget,
+  type A2aInvocation,
+  type ModelConsentState,
+} from "./model-call-consent.js";
 import { PRIVACY_RULE_IDS } from "./privacy-ops.js";
 import { loadExecutionDial, postureOf } from "./execution-posture.js";
 import { literacySlot } from "./ai-literacy.js";
@@ -151,6 +170,9 @@ export const A2A_RULE_IDS = Object.freeze({
   piiUnsupported: "a2a-pii-unsupported",
   gatewayDisabled: "a2a-gateway-disabled",
   guardrailBlocked: "guardrail-blocked",
+  // ADR-0231 B4: the agent's own hold (an approval for every call), and that hold with nobody named to sign it
+  approvalPerCall: "a2a-approval-per-call",
+  approvalUnroutable: "a2a-approval-unroutable",
 });
 
 // ---------------------------------------------------------------------------
@@ -461,7 +483,11 @@ export type GovernedA2aCallOutcome =
       pii: { mode: string; action: string; outputHits: unknown[] } | null;
       guardrails: DispatchGuardrails | null;
     }
-  | { kind: "denied"; status: number; error: string; ruleId: string; reason: string; auditId: string; agentResponse?: NonNullable<Awaited<ReturnType<typeof finishAgentResponse>>> }
+  /** ADR-0231 B4: held in the approvals queue; nothing was sent and nothing was billed. Re-submit the identical call
+   * once it is approved. */
+  | { kind: "pending"; status: 202; error: "approval_pending"; approvalId: string; reason: string; auditId: string | null }
+  /** `auditId` is null only when the refusal's audit row is written by a shared helper that does not return its id */
+  | { kind: "denied"; status: number; error: string; ruleId: string; reason: string; auditId: string | null; agentResponse?: NonNullable<Awaited<ReturnType<typeof finishAgentResponse>>> }
   | { kind: "upstream_error"; status: 502; error: "a2a_upstream_error"; reason: string; auditId: string };
 
 /** the text of a reply: a message's text parts, or a task's artifacts and status message, capped */
@@ -477,11 +503,13 @@ export function replyText(result: Message | Task): { text: string; taskState: st
  * ADR-0251 (lead ceiling, no grant) keep their 403 `forbidden`. */
 function a2aRefusalStatus(d: GovernedResourceDecision): [number, string] {
   if (d.ruleId === A2A_RULE_IDS.leadCeiling || d.ruleId === A2A_RULE_IDS.noGrant) return [403, "forbidden"];
+  // ADR-0231 B4: the agent's own hold that could not be queued (no approver named)
+  if (d.ruleId === A2A_RULE_IDS.approvalPerCall) return [403, "approval_required"];
   if (d.ruleId.startsWith("execution-") || d.ruleId.startsWith("ai-literacy")) return [403, "execution_refused"];
   if (d.ruleId === RESOURCE_RULE_IDS.attribution) return [409, "attribution_required"];
   if (d.ruleId === RESOURCE_RULE_IDS.coreError) return [503, "governed_core_error"];
   if (d.ruleChain.some((t) => t.rule === RESOURCE_RULE_IDS.rateLimit && t.outcome === "deny")) return [429, "rate_limited"];
-  // an approval rule, or (ADR-0251 slice 4c) an ABAC hold: A2A has no approval queue yet, so it refuses (fail closed)
+  // an approval rule, or (ADR-0251 slice 4c) an ABAC hold, that could not be queued (fail closed)
   if (d.matchedApprovalRuleIds.length || d.ruleChain.some((t) => t.rule === RESOURCE_RULE_IDS.abacApproval)) return [403, "approval_required"];
   return [403, "forbidden"];
 }
@@ -522,11 +550,19 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
   // 3-4. ADR-0251 slice 3 (review S-05): the ONE GOVERNED CORE. The kernel's `evaluateA2a` decides the posture (kill
   //    switch, safe modes, AI literacy), the lead ceiling (only ever narrows) and the person's grant (default-deny);
   //    the core then adds the attribution mandate (`a2a_attribution_required`, on by default), the A2A rate limits and
-  //    approval rules (no A2A approval queue yet, so a matching rule refuses). An error is a deny.
+  //    the holds. An error is a deny.
+  //    ADR-0231 B4: a hold is QUEUED in the one approvals queue (an `a2a_call` approval per required approver, bound to
+  //    the message, the skill and the project), as a model call's is (`model-call-consent.ts`). The holds are the
+  //    agent's own (`requires_approval`, on for SAP Agent Gateway agents, named to `approver_user_id`), an ABAC hold
+  //    and every matching approval rule. The identical re-submitted call is released once every consent is approved,
+  //    and each consent is spent once, right before the message is sent.
   const resource: GovernedResource = { type: "a2a", id: agent.id, name: agent.name, skillId };
+  const target: A2aCallTarget = { kind: "a2a", a2aAgentId: agent.id, agentName: agent.name, url: agent.url, skillId };
+  const invocation: A2aInvocation = { mode: skillId ?? "message", skillId, text: args.text };
   let core: GovernedResourceDecision;
   let grantId: string | null = null;
   let grantSource: "direct" | "role" | null = null;
+  let consent: ModelConsentState | null = null;
   try {
     const [grants, dial, literacy] = await Promise.all([a2aGrantsFor(db, agent.id, args.userId, skillId), loadExecutionDial(db), literacySlot(db, args.userId)]);
     const entitlement = evaluateA2a({
@@ -537,33 +573,80 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
       grants,
       ceilingAgentIds: args.ceilingAgentIds ?? null,
     });
+    let held: EntitlementDecision = entitlement;
+    // A2A has no delegated path yet (no grant id reaches it), so the actor is the person: an empty chain
+    const restrictions = await loadResourceRestrictions(db, { userId: args.userId, resource, projectId, counts: false, facts: { principal: args.principal ?? null, actor: null } });
     if (entitlement.effect === "allow") {
       grantId = entitlement.ruleId;
       grantSource = grants.find((g) => g.id === grantId)?.source ?? null;
+      // the consents this call needs: the agent's own hold first, then an ABAC hold, then each matching rule's approver
+      // (an engine error binds nothing here; the kernel refuses the call on the same error)
+      const verdict = matchingResourceApprovalRulesWith(restrictions.approvalRuleEvaluator, resource, restrictions.approvalRules);
+      const matched = verdict.kind === "matched" ? verdict.rules : [];
+      const abacHold = abacHoldOf(restrictions.abacDecision);
+      const targetHold = agent.requiresApproval && agent.approverUserId ? { approverUserId: agent.approverUserId, ruleId: A2A_RULE_IDS.approvalPerCall } : null;
+      // the agent's own hold with nobody named binds no consent at all: no other approver's consent may release it
+      // (review #1387 finding 1), so the kernel refuses it below
+      const unroutable = agent.requiresApproval && !agent.approverUserId;
+      if (!unroutable && (matched.length || abacHold || targetHold)) {
+        consent = await modelConsentState(db, { userId: args.userId, target, projectId, invocation, matchedRules: matched, abacHold, targetHold });
+      }
+      // the agent's own hold stands until EVERY required consent is in hand; with nobody named to sign it, the kernel
+      // refuses it (a hold that can never be released is never queued)
+      if (agent.requiresApproval && (unroutable || !consent?.allConsented)) {
+        held = {
+          effect: "require_approval",
+          ruleId: A2A_RULE_IDS.approvalPerCall,
+          ...(agent.approverUserId ? { approverUserId: agent.approverUserId } : {}),
+          reason: `remote agent '${agent.name}' requires an approval for every call; the call is queued, not refused`,
+          ruleChain: [...entitlement.ruleChain, { rule: A2A_RULE_IDS.approvalPerCall, outcome: "require-approval" }],
+        };
+      }
     }
     core = await governedEvaluateResource(db, {
       userId: args.userId,
       resource,
       projectId,
-      base: entitlement,
-      canQueue: false,
-      // A2A has no delegated path yet (no grant id reaches it), so the actor is the person: an empty chain
-      facts: { principal: args.principal ?? null, actor: null },
+      base: held,
+      approvedApprovalId: consent?.allConsented ? consent.bindings[0]!.approvedApprovalId : null,
+      canQueue: true,
+      restrictions,
     });
   } catch (err) {
     core = governedCoreErrorDecision(resource, err);
   }
+  if (core.effect === "require_approval" && grantId && consent?.missing) {
+    // THE HOLD: one consent per required approver, each asked in turn (the one still missing)
+    const decision = { ...core, approverUserId: consent.missing.approverUserId };
+    try {
+      const q = await queueModelConsent(db, { userId: args.userId, target, projectId, mode: invocation.mode, decision, state: consent });
+      if (q.status === 202 && q.approvalId) return { kind: "pending", status: 202, error: "approval_pending", approvalId: q.approvalId, reason: q.detail, auditId: q.auditLogId ?? null };
+      return { kind: "denied", status: q.status, error: q.error, ruleId: q.ruleId, reason: q.detail, auditId: q.auditLogId ?? null };
+    } catch (err) {
+      core = governedCoreErrorDecision(resource, err);
+    }
+  }
   if (core.effect !== "allow" || !grantId) {
     const [status, error] = a2aRefusalStatus(core);
+    // ADR-0231 B4: the agent's own hold with nobody named to sign it is refused under its own rule id
+    const unroutable = core.ruleId === A2A_RULE_IDS.approvalPerCall;
     // ADR-0354 slice 2b: A2A has no delegated path yet (the actor is the person), so a block_session / disable
     // response has no agent to quarantine and no run to end: it is a deny whose row records exactly that
     const decisionAuditId = randomUUID();
     const effects = await applyAgentResponseEffectsInTx(db, { response: core.response, userId: args.userId, actor: null, decisionAuditId, surface: "a2a" });
-    const denied = await deny(status, error, core.ruleId, core.reason, label, {
-      ...(core.matchedApprovalRuleIds.length ? { matchedApprovalRuleIds: core.matchedApprovalRuleIds } : {}),
-      agentResponse: agentResponseAuditFacts(core),
-      ...(effects ? { responseEffects: effects.facts } : {}),
-    }, decisionAuditId);
+    const denied = await deny(
+      status,
+      error,
+      unroutable ? A2A_RULE_IDS.approvalUnroutable : core.ruleId,
+      unroutable ? "every call to it needs an approval, but no approver is named for it; nothing was sent" : core.reason,
+      label,
+      {
+        ...(core.matchedApprovalRuleIds.length ? { matchedApprovalRuleIds: core.matchedApprovalRuleIds } : {}),
+        agentResponse: agentResponseAuditFacts(core),
+        ...(effects ? { responseEffects: effects.facts } : {}),
+      },
+      decisionAuditId,
+    );
     const told = await finishAgentResponse(db, core.response, effects);
     return told && denied.kind === "denied" ? { ...denied, agentResponse: told } : denied;
   }
@@ -635,8 +718,25 @@ export async function executeGovernedA2aCall(db: Db, args: GovernedA2aCallArgs, 
   const opened = await openCredential(db, agent.id);
   if (!opened.ok) return deny(503, opened.reason, A2A_RULE_IDS.credentialUnavailable, "its credential could not be opened, so nothing was sent", label);
 
-  // ADR-0354: an `advise` policy's response is recorded on the allowed row
-  const grantDetail = { ...base, grantId: grant.id, grantSource, url: agent.url, ...(piiDetail ? { pii: piiDetail } : {}), agentResponse: agentResponseAuditFacts(core) };
+  // ADR-0231 B4 THE REPLAY: every required consent is spent once, after every other check and right before the
+  //    message is sent; a consent that went stale, lost a race or fails its signature recheck sends nothing (the helper
+  //    writes the refusal's audit row and retires the stale consent, all or nothing)
+  const approvedApprovalIds = consent?.allConsented ? consent.bindings.map((b) => b.approvedApprovalId!) : [];
+  if (consent?.allConsented) {
+    const spent = await spendModelConsents(db, { userId: args.userId, target, projectId, mode: invocation.mode, state: consent, decision: core });
+    if (spent) return { kind: "denied", status: spent.status, error: spent.error, ruleId: spent.ruleId, reason: spent.detail, auditId: spent.auditLogId ?? null };
+  }
+
+  const grantDetail = {
+    ...base,
+    grantId: grant.id,
+    grantSource,
+    url: agent.url,
+    ...(piiDetail ? { pii: piiDetail } : {}),
+    ...(approvedApprovalIds.length ? { approvedApprovalIds } : {}),
+    // ADR-0354: an `advise` policy's response is recorded on the allowed row
+    agentResponse: agentResponseAuditFacts(core),
+  };
   let result: Message | Task;
   try {
     const fetchImpl = await agentFetch(db, agent, opened.credential, A2A_RPC_RESPONSE_MAX_BYTES, deps);
@@ -740,7 +840,15 @@ const registerSchema = z
     pricePerCallUsd: z.number().min(0).max(1000).nullable().optional(),
   })
   .strict();
-const updateSchema = z.object({ enabled: z.boolean().optional(), pricePerCallUsd: z.number().min(0).max(1000).nullable().optional() }).strict();
+const updateSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    pricePerCallUsd: z.number().min(0).max(1000).nullable().optional(),
+    // ADR-0231 B4: the approval per call and who signs it
+    requiresApproval: z.boolean().optional(),
+    approverUserId: z.string().uuid().nullable().optional(),
+  })
+  .strict();
 const grantSchema = z.object({ userId: z.string().uuid(), skillId: z.string().min(1).max(128).nullable().optional() }).strict();
 const roleGrantSchema = z.object({ roleId: z.string().uuid(), skillId: z.string().min(1).max(128).nullable().optional() }).strict();
 const revocationSchema = z.object({ userId: z.string().uuid(), reason: z.string().min(1).max(500).nullable().optional() }).strict();
@@ -862,6 +970,8 @@ export function a2aAgentView(row: A2aAgentRow, credential: A2aAgentCredentialRow
     ardIdentifier: row.ardIdentifier,
     cardProtocolVersion: row.cardProtocolVersion,
     pendingCard: row.pendingCard ? { fetchedAt: row.pendingCardFetchedAt?.toISOString() ?? null, diff: cardDiff(row.card, row.pendingCard) } : null,
+    requiresApproval: row.requiresApproval,
+    approverUserId: row.approverUserId,
   };
 }
 
@@ -969,17 +1079,39 @@ export function registerA2aRoutes(app: FastifyInstance, db: Db, opts: { dataKey?
   app.patch("/v1/a2a/agents/:agentId", async (req, reply) => {
     const { agentId } = agentParam.parse(req.params);
     const parsed = updateSchema.safeParse(req.body);
-    if (!parsed.success || Object.keys(parsed.data).length === 0) return reply.status(400).send({ error: "invalid_request", detail: "expected { enabled?, pricePerCallUsd? }" });
+    if (!parsed.success || Object.keys(parsed.data).length === 0) {
+      return reply.status(400).send({ error: "invalid_request", detail: "expected { enabled?, pricePerCallUsd?, requiresApproval?, approverUserId? }" });
+    }
     const agent = await loadAgent(agentId);
     if (!agent) return reply.status(404).send({ error: "unknown_agent" });
     const changes = parsed.data;
+    if (changes.approverUserId) {
+      const [approver] = await db.select({ id: users.id }).from(users).where(and(eq(users.id, changes.approverUserId), isNull(users.disabledAt)));
+      if (!approver) return reply.status(400).send({ error: "invalid_reference", detail: "the approver must be an active person" });
+    }
+    // ADR-0231 B4 (ADR-0180): turning the approval per call off, or naming someone else to sign it, is a relaxation.
+    // Clearing the approver is not: with nobody to sign, every call is refused.
+    const next = {
+      requiresApproval: changes.requiresApproval ?? agent.requiresApproval,
+      approverUserId: changes.approverUserId !== undefined ? changes.approverUserId : agent.approverUserId,
+    };
+    const relaxed = [
+      ...(agent.requiresApproval && !next.requiresApproval ? ["requiresApproval"] : []),
+      ...(next.approverUserId !== null && next.approverUserId !== agent.approverUserId ? ["approverUserId"] : []),
+    ];
+    if (relaxed.length) {
+      const su = await requireStepUp(db, req, reply, { kind: "settings_relax", facts: { op: "a2a_agent_approval", agentId, values: next } });
+      if (!su.ok) return reply;
+    }
     const row = await db.transaction(async (tx) => {
       const [updated] = await tx.update(a2aAgents).set({ ...changes, updatedAt: new Date() }).where(eq(a2aAgents.id, agentId)).returning();
       if (!updated) return null;
-      await audit(tx as unknown as Db, req, agentId, A2A_RULE_IDS.updated, "allow", `Remote agent '${agent.name}' updated`, {
+      const shape = (a: A2aAgentRow) => ({ enabled: a.enabled, pricePerCallUsd: a.pricePerCallUsd, requiresApproval: a.requiresApproval, approverUserId: a.approverUserId });
+      await audit(tx as unknown as Db, req, agentId, A2A_RULE_IDS.updated, "allow", `Remote agent '${agent.name}' updated${relaxed.length ? ` — RELAXED: ${relaxed.join(", ")}` : ""}`, {
         phase: "update",
-        before: { enabled: agent.enabled, pricePerCallUsd: agent.pricePerCallUsd },
-        after: { enabled: updated.enabled, pricePerCallUsd: updated.pricePerCallUsd },
+        before: shape(agent),
+        after: shape(updated),
+        ...(relaxed.length ? { relaxed, stepUp: "settings_relax" } : {}),
       });
       return updated;
     });
@@ -1265,6 +1397,8 @@ export function registerA2aRoutes(app: FastifyInstance, db: Db, opts: { dataKey?
     const out = await executeGovernedA2aCall(db, { userId, agentId, skillId: parsed.data.skillId ?? null, text: parsed.data.text, projectId: parsed.data.projectId ?? null, callerIsAdmin: req.authCtx.isAdmin === true, principal: abacPrincipalFromRequest(req) }, deps);
     if (out.kind === "allowed")
       return { reply: out.reply, taskState: out.taskState, costUsd: out.costUsd, auditId: out.auditId, withheld: out.withheld, ...(out.pii ? { pii: out.pii } : {}), ...(out.guardrails ? { guardrails: out.guardrails } : {}) };
+    // ADR-0231 B4: held for approval; re-submit the identical call once it is approved
+    if (out.kind === "pending") return reply.status(202).send({ error: out.error, detail: out.reason, approvalId: out.approvalId, auditId: out.auditId });
     return reply.status(out.status).send({ error: out.error, detail: out.reason, auditId: out.auditId, ...(out.kind === "denied" ? { ruleId: out.ruleId, ...(out.agentResponse ? { agentResponse: out.agentResponse } : {}) } : {}) });
   });
 }

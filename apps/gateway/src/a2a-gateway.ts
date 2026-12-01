@@ -34,7 +34,21 @@ import { z } from "zod";
 import * as oauth from "oauth4webapi";
 import { AgentCard } from "@a2a-js/sdk";
 import { DefaultAgentCardResolver } from "@a2a-js/sdk/client";
-import { a2aAgentCredentials, a2aAgentSkillAcceptances, a2aAgents, a2aGatewayConnections, and, asc, auditLog, eq, isNull, sql, type A2aGatewayConnectionRow, type Db } from "@regulait/db";
+import {
+  a2aAgentCredentials,
+  a2aAgentSkillAcceptances,
+  a2aAgents,
+  a2aGatewayConnections,
+  and,
+  asc,
+  auditLog,
+  eq,
+  isNull,
+  resourceRateLimits,
+  sql,
+  type A2aGatewayConnectionRow,
+  type Db,
+} from "@regulait/db";
 import { createGuardedFetch, EGRESS_REDIRECT_REASON, egressRedirectRefused, egressRefusal, egressResponseTooLarge } from "./egress-guard.js";
 import { checkMcpServerUrl, loadMcpEgressPosture } from "./mcp-egress.js";
 import { loadOrgSettings } from "./org-settings.js";
@@ -70,6 +84,9 @@ export const pendingCardState = (agent: { pendingCard: unknown }): PendingCardSt
 export function pendingCardNext(state: PendingCardState, event: PendingCardEvent): PendingCardState | null {
   return PENDING_CARD_TRANSITIONS[state][event] ?? null;
 }
+
+/** ADR-0231 B4: the rate bucket seeded on every SAP Agent Gateway agent, per person (the migration seeds the same) */
+export const SAP_AGENT_RATE_BUCKET = Object.freeze({ maxCalls: 30, windowSeconds: 3600 });
 
 export const A2A_GATEWAY_RULE_IDS = Object.freeze({
   connectionCreated: "a2a-gateway-connection-created",
@@ -490,6 +507,7 @@ export function registerA2aGatewayRoutes(app: FastifyInstance, db: Db, opts: { d
     if (!entry) return refuse(404, "not_in_catalogue", "the gateway's catalogue does not list this agent for this client");
     const card = await readCard(db, conn, entry.url, deps);
     if (!card.ok) return refuse(card.code === "card_refused" ? 400 : 502, card.code, card.detail);
+    const sapGateway = conn.provider === "sap_agent_gateway";
     const row = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(a2aAgents)
@@ -504,10 +522,24 @@ export function registerA2aGatewayRoutes(app: FastifyInstance, db: Db, opts: { d
           ardIdentifier: entry.identifier,
           cardProtocolVersion: card.protocolVersion,
           cardRawSha256: card.rawSha256,
+          // ADR-0231 B4: an SAP Agent Gateway agent can write in SAP, so every call waits for an approval, named to the
+          // admin who imported it (no person behind the credential = nobody, and every call is refused until one is set)
+          ...(sapGateway ? { requiresApproval: true, approverUserId: req.authCtx.userId ?? null } : {}),
         })
         .onConflictDoNothing()
         .returning();
       if (!created) return null;
+      // ADR-0231 B4: the per-agent rate bucket, counted per person; raising or removing it is a relaxation (step-up)
+      if (sapGateway) {
+        await tx.insert(resourceRateLimits).values({
+          resourceType: "a2a",
+          a2aAgentId: created.id,
+          scope: "fleet",
+          maxCalls: SAP_AGENT_RATE_BUCKET.maxCalls,
+          windowSeconds: SAP_AGENT_RATE_BUCKET.windowSeconds,
+          createdBy: req.authCtx.userId ?? null,
+        });
+      }
       await audit(tx as unknown as Db, req, "a2a_agent", created.id, A2A_GATEWAY_RULE_IDS.imported, "allow", `Remote agent '${created.name}' imported from agent gateway '${conn.name}' (${entry.identifier}) with ${cardSkills(card.card).length} skill(s); nobody may call it until granted`, {
         phase: "import",
         connectionId,
@@ -517,6 +549,7 @@ export function registerA2aGatewayRoutes(app: FastifyInstance, db: Db, opts: { d
         cardRawSha256: card.rawSha256,
         skills: cardSkills(card.card).map((s) => s.id),
         bindings: cardBindings(card.card),
+        ...(sapGateway ? { requiresApproval: true, approverUserId: created.approverUserId, rateBucket: SAP_AGENT_RATE_BUCKET } : {}),
       });
       return created;
     });

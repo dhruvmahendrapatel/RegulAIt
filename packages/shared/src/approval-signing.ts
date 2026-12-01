@@ -60,11 +60,13 @@ export interface ApprovalSigningFacts {
   argumentsDigest: string;
   /** ADR-0105 policy fingerprint (sha256 hex) */
   contextDigest: string;
-  /** exactly one of serverId (an MCP tool call), connectorId (a connector call) and agentId (a model call, ADR-0251).
-   * A payload names only the one it has, so MCP and connector payloads stay byte-identical to before agentId existed. */
+  /** exactly one of serverId (an MCP tool call), connectorId (a connector call), agentId (a model call, ADR-0251) and
+   * a2aAgentId (a remote agent call, ADR-0231 B4). A payload names only the one it has, so every older payload stays
+   * byte-identical. */
   serverId?: string | null;
   connectorId?: string | null;
   agentId?: string | null;
+  a2aAgentId?: string | null;
   toolName: string;
   /** the server's single-use nonce (base64url, at least 16 bytes of entropy) */
   nonce: string;
@@ -79,6 +81,7 @@ export interface ApprovalSigningPayload {
   serverId?: string;
   connectorId?: string;
   agentId?: string;
+  a2aAgentId?: string;
   toolName: string;
   nonce: string;
 }
@@ -94,8 +97,9 @@ export function approvalSigningPayload(f: ApprovalSigningFacts): ApprovalSigning
   const hasServer = typeof f.serverId === "string" && f.serverId.length > 0;
   const hasConnector = typeof f.connectorId === "string" && f.connectorId.length > 0;
   const hasAgent = typeof f.agentId === "string" && f.agentId.length > 0;
-  if (Number(hasServer) + Number(hasConnector) + Number(hasAgent) !== 1) {
-    throw new TypeError("approvalSigningPayload: exactly one of serverId, connectorId and agentId");
+  const hasA2aAgent = typeof f.a2aAgentId === "string" && f.a2aAgentId.length > 0;
+  if (Number(hasServer) + Number(hasConnector) + Number(hasAgent) + Number(hasA2aAgent) !== 1) {
+    throw new TypeError("approvalSigningPayload: exactly one of serverId, connectorId, agentId and a2aAgentId");
   }
   if (!f.toolName) throw new TypeError("approvalSigningPayload: toolName is required");
   if (!/^[A-Za-z0-9_-]{22,}$/.test(f.nonce)) {
@@ -107,7 +111,7 @@ export function approvalSigningPayload(f: ApprovalSigningFacts): ApprovalSigning
     decision: f.decision,
     argumentsDigest: f.argumentsDigest,
     contextDigest: f.contextDigest,
-    ...(hasServer ? { serverId: f.serverId! } : hasConnector ? { connectorId: f.connectorId! } : { agentId: f.agentId! }),
+    ...(hasServer ? { serverId: f.serverId! } : hasConnector ? { connectorId: f.connectorId! } : hasAgent ? { agentId: f.agentId! } : { a2aAgentId: f.a2aAgentId! }),
     toolName: f.toolName,
     nonce: f.nonce,
   };

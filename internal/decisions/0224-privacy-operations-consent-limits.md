@@ -256,3 +256,46 @@ erases and is spent; a rejection needs no step-up; an API key refused; the share
 both carry the kind).
 
 Still open: per-call declared purpose; per-subject objection enforcement.
+
+## Addendum, 2026-12-01: upheld objections enforced per subject (lane E47, slice 4)
+
+A second follow-up is closed: an upheld objection is now enforced at call time, for each person.
+
+1. **What is enforced.** An objection request closed with outcome `completed` is an upheld objection. While the
+   processing limit is on (`privacy_ops_enabled`), every governed call that goes through `processingLimitGate` is
+   checked: model dispatch, connector calls, MCP calls, A2A calls and every training-corpus path. A call whose input
+   names an objector by email or phone is refused 409 `processing_not_permitted`, with a sentence that names no one,
+   before any provider, upstream or storage work. The check runs before the records of processing are consulted,
+   because an objection is categorical: no record permits that person's data. An open or rejected objection refuses
+   nothing.
+2. **How a person is matched, without storing them.** The emails and phone numbers in the input are found by the
+   detector's own email and phone matchers (`visitEmails`, `visitPhones`). Each is normalised as a request's
+   identifier is, digested with the same HMAC key (HKDF from the data key), and compared with the digests of upheld
+   objections. A phone number is also tried with and without the North American country code, since the request may
+   have been recorded either way; a wider match can only refuse more. Every identifier in the input is checked, with
+   no cap: a cap would let an objector named after it pass (review R9 [1], ADR-0180). The digests are looked up in
+   the database in chunks of 500, through a partial index on upheld objections (pending migration
+   `dsr_upheld_objection_digest_idx`), so the cost grows with the input, not with the number of requests. Nothing
+   about the person is stored, logged or returned: the audit row carries `objectedSubjects` (a count) and the usual
+   categories.
+3. **Fail closed.** If upheld objections exist but no data key is configured to digest under, every email or phone in
+   a call counts as an objector's, so such calls are refused.
+4. **Secure by default (ADR-0180).** The enforcement has no switch of its own. It follows the processing limit, which
+   still ships off under the owner's 2026-10-30 rule (the open owner question above).
+5. **Open source first (ADR-0176).** No new capability: the detector's matchers, node's HMAC and HKDF, and the existing
+   gate and audit shape are reused. No dependency added and no new route; one migration adds the lookup's index.
+
+Honest limits: only emails and phone numbers are matched, because those are the identifiers a request records. A
+person named only by other details is not found. Phone numbers are matched by the detector's North American pattern.
+
+Tests: `zz-adr0224-objection-enforcement.test.ts`. They cover:
+- a call that goes through before the objection is upheld, and is refused after it, case-insensitively;
+- no subject in the response or the audit row;
+- another person not refused;
+- phone formatting with and without the country code;
+- a rejected objection refusing nothing;
+- the processing limit off refusing nothing;
+- an objector named after 1,200 other addresses is still refused;
+- the candidate extractor, with no cap.
+
+Still open: per-call declared purpose.

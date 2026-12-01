@@ -648,6 +648,9 @@ function Loaded(props: { settings: Record<string, unknown> }) {
           {/* ADR-0117: which international national identifiers are detected (ships empty) */}
           <OrgSettingsCard title="2a · International identifiers" keys={["piiInternationalCategories"]} testId="org-pii-international" />
 
+          {/* ADR-0352 slice 3: how a stream is released under an output block policy (strict default: buffer) */}
+          <OrgSettingsCard title="2a-i · Streaming under a block policy" keys={["streamOutputInspection"]} testId="org-stream-inspection" />
+
           {/* ADR-0224 addendum: the processing limit and the data-subject request due date */}
           <OrgSettingsCard title="2b · Privacy" keys={["privacyOpsEnabled", "dsrSlaDays"]} testId="org-privacy" />
 

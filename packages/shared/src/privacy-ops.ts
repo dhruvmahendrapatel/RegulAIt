@@ -16,7 +16,7 @@
  * The identifier itself is typed again whenever the subject's data is located, compared with the digest, and dropped.
  */
 import { z } from "zod";
-import type { BasePiiCategory, PiiCategory } from "./pii.js";
+import { visitEmails, visitPhones, type BasePiiCategory, type PiiCategory } from "./pii.js";
 import { INTERNATIONAL_PII_CATEGORIES } from "./pii-international.js";
 
 /** the categories a record of processing can permit: every category the PII detector can report */
@@ -231,6 +231,39 @@ export function normaliseDsrIdentifier(kind: DsrIdentifierKind, identifier: stri
   const t = identifier.trim();
   if (kind === "email") return t.toLowerCase();
   return t.replace(/[^\d+]/g, "");
+}
+
+/**
+ * ADR-0224 addendum 2026-12-01: the emails and phone numbers in a call's input, normalised as a request's identifier
+ * is, so each can be digested and compared with the upheld objections. Found by the detector's own email and phone
+ * matchers. A phone number is also offered with and without the North American country code, because the request may
+ * have been recorded either way (a wider match only ever refuses more). Distinct and uncapped: a cap would let an
+ * objector named after the cap pass unchecked (R9 [1], ADR-0180). The values never leave the gateway process.
+ */
+export function subjectIdentifierCandidates(text: string): Array<{ kind: DsrIdentifierKind; value: string }> {
+  const seen = new Set<string>();
+  const out: Array<{ kind: DsrIdentifierKind; value: string }> = [];
+  const add = (kind: DsrIdentifierKind, value: string) => {
+    const key = `${kind}\u0000${value}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ kind, value });
+  };
+  visitEmails(text, (start, end) => add("email", normaliseDsrIdentifier("email", text.slice(start, end))));
+  visitPhones(text, (start, end) => {
+    const n = normaliseDsrIdentifier("phone", text.slice(start, end));
+    const digits = n.replace(/^\+/, "");
+    add("phone", n);
+    if (digits.length === 10) {
+      add("phone", `1${digits}`);
+      add("phone", `+1${digits}`);
+    } else if (digits.length === 11 && digits.startsWith("1")) {
+      add("phone", digits);
+      add("phone", `+${digits}`);
+      add("phone", digits.slice(1));
+    }
+  });
+  return out;
 }
 
 /** the shape check the gateway runs before anything is digested; returns a sentence, never the identifier */
