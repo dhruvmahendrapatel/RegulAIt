@@ -195,6 +195,9 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       { label: "SoD rules", to: "/admin/sod" },
       // ADR-0339 — each agent's risk score (factors, dangerous combinations, ranked fixes) and who wrote, owns and runs it
       { label: "Agent risk", to: "/admin/agent-risk" },
+      // ADR-0310 — what the endpoint hook decided on devices, and MCP servers outside the managed allowlist
+      { label: "Endpoint decisions", to: "/admin/endpoint-decisions" },
+      { label: "Managed-settings drift", to: "/admin/managed-settings-drift" },
     ],
   },
   {
@@ -298,6 +301,8 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       { label: "regulAIt-LLM", to: "/admin/regulait-llm" },
       { label: "Connectors", to: "/admin/connectors" },
       { label: "MCP servers", to: "/admin/mcp-servers" },
+      // ADR-0353 — an API's OpenAPI document imported as governed tools, each operation reviewed before it is served
+      { label: "API tools", to: "/admin/openapi-tools" },
       // ADR-0175 A6/A5 — flagged builder skills, share requests and the
       // release waiting period, beside the MCP servers they also cover.
       { label: "Admission review", to: "/admin/admission" },
