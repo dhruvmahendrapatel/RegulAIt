@@ -138,6 +138,7 @@ const BY_ROUTE: Record<string, keyof typeof G> = {
   "/admin/shadow-ai": "eye",
   "/admin/shadow-ai/discovery-sources": "radar", // ADR-0195 SD0
   "/admin/ai-saas-monitoring": "eye", // ADR-0361
+  "/admin/ai-saas-monitoring/remediation": "rails", // ADR-0361 slice 3
   "/admin/inventory": "robot",
   "/admin/recommendations": "bulb",
   "/admin/certification": "ribbon",

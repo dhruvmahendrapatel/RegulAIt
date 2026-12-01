@@ -69,9 +69,9 @@ interface State {
   runQueries: string[];
 }
 
-async function mock(page: Page, opts: { airGapped?: boolean; runOutcome?: "refused" | "succeeded" } = {}): Promise<State> {
+async function mock(page: Page, opts: { airGapped?: boolean; runOutcome?: "refused" | "succeeded"; capture?: boolean } = {}): Promise<State> {
   const state: State = { policyWrites: [], creates: [], enables: [], credentials: [], runs: [], interactionQueries: [], runQueries: [] };
-  const policy = { enabled: false, contentCapture: "none", remediationEnabled: false, deployMode: opts.airGapped ? "air_gapped" : "hosted", airGapped: opts.airGapped === true };
+  const policy = { enabled: false, contentCapture: opts.capture ? "redacted" : "none", remediationEnabled: false, deployMode: opts.airGapped ? "air_gapped" : "hosted", airGapped: opts.airGapped === true };
   const connectors: Array<Record<string, unknown>> = [
     {
       id: C1,
@@ -308,5 +308,16 @@ test.describe("ADR-0361: AI SaaS monitoring", () => {
     await expect(dialog.getByLabel("Secret")).toHaveAttribute("type", "password");
     await expect(dialog.getByRole("button", { name: "Replace credential" })).not.toHaveAttribute("aria-disabled", "true");
     expect(state.credentials).toEqual([]);
+  });
+
+  test("with a redacted copy kept, interactions are read only when the admin chooses to show them", async ({ page }) => {
+    const state = await mock(page, { capture: true });
+    await page.goto(`/ui/admin/ai-saas-monitoring/${C1}`);
+    await expect(page.getByRole("heading", { name: "Contoso Copilot", level: 1 })).toBeVisible();
+    await expect(page.getByText(/Showing interactions reads it/)).toBeVisible();
+    expect(state.interactionQueries).toEqual([]);
+    await page.getByRole("button", { name: "Show interactions" }).click();
+    await expect.poll(() => state.interactionQueries.length).toBe(1);
+    await expect(page.getByText("Payment card × 2")).toBeVisible();
   });
 });

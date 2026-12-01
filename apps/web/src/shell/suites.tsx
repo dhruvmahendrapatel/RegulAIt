@@ -253,6 +253,8 @@ export const ADMIN_GROUPS: Array<{ group: string; items: NavEntry[] }> = [
       { label: "Annotation queues", to: "/admin/annotation-queues" }, // ADR-0173 batch 2c: rubric review by named people, worked from the Inbox
       // ADR-0361 — read the conversations in your own AI SaaS tenants, read-only, off until an admin turns it on
       { label: "AI SaaS monitoring", to: "/admin/ai-saas-monitoring" },
+      // ADR-0361 slice 3 — delete a monitored conversation at the vendor: off by default, a second admin approves
+      { label: "AI SaaS conversation deletion", to: "/admin/ai-saas-monitoring/remediation" },
     ],
   },
   {
