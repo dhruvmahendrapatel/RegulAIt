@@ -26,6 +26,7 @@ import {
   Card,
   ConfirmModal,
   EmptyState,
+  ErrorState,
   Field,
   Input,
   Select,
@@ -106,9 +107,9 @@ export default function EndpointFleetPage() {
       {sources.isPending ? (
         <SkeletonBlock lines={3} />
       ) : sources.error ? (
-        <EmptyState
-          title="Could not read the discovery sources"
-          body="Reload the page, or check that you are signed in as an admin."
+        <ErrorState
+          message="The discovery sources could not be read. Reload the page, or check that you are signed in as an admin."
+          onRetry={() => void sources.refetch()}
         />
       ) : !source ? (
         <EmptyState
