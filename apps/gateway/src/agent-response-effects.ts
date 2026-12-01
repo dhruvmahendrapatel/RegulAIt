@@ -17,7 +17,7 @@
  * anything: it is recorded on the decision row (`responseEffects`) and, for a failed session end, in its own audit row.
  */
 import { and, auditLog, delegationGrants, eq, workloadIdentities, type Db } from "@regulait/db";
-import type { AgentResponse, GovernedActor } from "@regulait/policy-kernel";
+import { agentResponseBody, type AgentResponse, type GovernedActor } from "@regulait/policy-kernel";
 import { errMessage } from "./err-serializer.js";
 import { haltAgentInTx } from "./execution-control.js";
 import { haltBuilderAgentInTx } from "./rogue-containment.js";
@@ -40,8 +40,11 @@ export interface AgentResponseEffectFacts {
 
 export interface AgentResponseEffects {
   facts: AgentResponseEffectFacts;
-  /** run after the decision transaction has committed: ends the session (aborts the run). Never throws. */
-  afterCommit: ((db: Db) => Promise<void>) | null;
+  /**
+   * run after the decision transaction has committed: ends the session (aborts the run). Never throws. Resolves true
+   * when the run is no longer running afterwards (ended now, or already ended), false when it could not be ended.
+   */
+  afterCommit: ((db: Db) => Promise<boolean>) | null;
 }
 
 /**
@@ -56,7 +59,7 @@ export async function applyAgentResponseEffectsInTx(
     userId: string;
     actor: GovernedActor | null;
     decisionAuditId: string;
-    surface: "mcp_tool" | "mcp_protocol";
+    surface: "mcp_tool" | "mcp_protocol" | "model" | "connector" | "a2a";
   },
 ): Promise<AgentResponseEffects | null> {
   const r = input.response;
@@ -104,6 +107,7 @@ export async function applyAgentResponseEffectsInTx(
           // loaded lazily: orchestration imports the MCP proxy, which imports this module
           const { endRunForAgentResponse } = await import("./orchestration.js");
           await endRunForAgentResponse(db, runId, input.userId);
+          return true;
         } catch (err) {
           // the call is already refused; record that the session could not be ended, never throw into the caller
           await db
@@ -119,10 +123,28 @@ export async function applyAgentResponseEffectsInTx(
               reason: `${reason}: the run could not be ended (${errMessage(err)})`,
             })
             .catch(() => undefined);
+          return false;
         }
       }
     : null;
   return { facts, afterCommit };
+}
+
+/**
+ * Finish a decision's response effects after its row committed, and return what the agent is told: the response's
+ * structured body (`agentResponseBody`), with `sessionEnded` only when a session was in fact ended. A call with no
+ * session, or whose run could not be ended, is never told its session ended. Null when the decision has no graduated
+ * response. Never throws.
+ */
+export async function finishAgentResponse(
+  db: Db,
+  response: AgentResponse | undefined,
+  effects: AgentResponseEffects | null,
+): Promise<ReturnType<typeof agentResponseBody> | null> {
+  const ended = effects?.afterCommit ? await effects.afterCommit(db) : false;
+  if (!response) return null;
+  const { sessionEnded: _claimed, ...body } = agentResponseBody(response);
+  return ended ? { ...body, sessionEnded: true as const } : body;
 }
 
 /**

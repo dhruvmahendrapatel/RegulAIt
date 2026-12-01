@@ -70,7 +70,8 @@ import {
   settlementAmount,
   settlePaidCall,
 } from "./paid-calls.js";
-import { evaluateConnector, governedCoreErrorDecision, matchingResourceApprovalRulesWith, type GovernedResource } from "@regulait/policy-kernel";
+import { agentResponseAuditFacts, agentResponseBody, evaluateConnector, governedCoreErrorDecision, matchingResourceApprovalRulesWith, type GovernedResource } from "@regulait/policy-kernel";
+import { applyAgentResponseEffectsInTx, finishAgentResponse, type AgentResponseEffects } from "./agent-response-effects.js";
 import { governedEvaluateResource, governedProcessingLimit, loadResourceRestrictions, type ResourceRestrictions } from "./governed-core.js";
 import { CONNECTOR_PIECE_GATE_RULE_ID, refusePieceConnector } from "./connector-catalogue.js";
 import {
@@ -650,10 +651,19 @@ export async function executeGovernedConnectorCall(
     // Order evidence containing routing identity against policy activation.
     // ADR-0193 P0: the decision row's id, which the result's provenance record names
     const decisionAuditId = randomUUID();
+    // ADR-0354 slice 2b: block_session / disable side effects, applied with the decision row (see the MCP tool path)
+    let responseEffects: AgentResponseEffects | null = null;
     const audited = await db.transaction(async (tx) => {
       await runDecisionRecheckHookForTest();
       const [current] = await tx.select().from(governancePolicyEpoch).for("share");
       if (!admissionGeneration || current?.epoch !== admissionGeneration.epoch) return false;
+      responseEffects = await applyAgentResponseEffectsInTx(tx as unknown as Db, {
+        response: decision.response,
+        userId,
+        actor: delegatedActor,
+        decisionAuditId,
+        surface: "connector",
+      });
       await tx.insert(auditLog).values({
         id: decisionAuditId,
         userId,
@@ -679,6 +689,9 @@ export async function executeGovernedConnectorCall(
           ...(allConsented && bindings.length > 1 ? { approvedApprovalIds: bindings.map((h) => h.binding.approvedApprovalId) } : {}),
           policyEpoch: admissionGeneration.epoch,
           killSwitch: killSwitchState(postureOf(dial.mode, null)),
+          // ADR-0354: the response the call was answered with, and the side effects of block_session / disable
+          agentResponse: agentResponseAuditFacts(decision),
+          ...(responseEffects ? { responseEffects: (responseEffects as AgentResponseEffects).facts } : {}),
           receiptClass: "decision",
         },
         effect: decision.effect,
@@ -702,9 +715,13 @@ export async function executeGovernedConnectorCall(
       return out.status(409).send(policyChangedBody());
     }
 
+    // ADR-0354: the session end of block_session / disable runs after the decision row commits (never throws)
+    const told = await finishAgentResponse(db, decision.response, responseEffects as AgentResponseEffects | null);
+
     // A DENIED call bills nothing and executes nothing (mirror the model path).
     if (decision.effect === "deny") {
-      return out.status(403).send({ decision });
+      // ADR-0354 slice 2b: correct / block_session / disable tell the agent why and what next (structured data only)
+      return out.status(403).send({ decision, ...(told ? { agentResponse: told } : {}) });
     }
 
     // ADR-0193 P1 — CONTENT TRUST, connector path (as on the MCP path): a write whose causal context already holds
@@ -1568,6 +1585,8 @@ export async function executeGovernedConnectorCall(
       });
       return out.send({
         decision,
+        // ADR-0354 slice 2b: an `advise` policy's message rides on the allowed result
+        ...(decision.response?.kind === "advise" ? { advice: agentResponseBody(decision.response) } : {}),
         result: { status: result.status, body: respBody },
         costUsd,
         // D-2026-11-22-05: an over-budget paid call that the org's warn-only enforcement let through says so
