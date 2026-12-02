@@ -1,0 +1,47 @@
+{
+  "recorded_at": "2026-11-29T23:42:00.458732+00:00",
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "workspace_build": {
+    "result": "passed",
+    "exit_code": 0,
+    "node_heap_mb": 6144
+  },
+  "adr_index": {
+    "passed": 8,
+    "failed": 0
+  },
+  "migration_guard": "passed",
+  "bundle_budgets": {
+    "passed": 124,
+    "failed": 0,
+    "gzip_bytes": {
+      "entry JS (index)": 41231,
+      "entry CSS (index)": 6013,
+      "first-load JS": 135805,
+      "first-paint JS": 180156
+    }
+  },
+  "targeted_real_db_probe": "passed: separate normal/fault/replay Issue and Close, retained state and exact required-audit counts",
+  "numbered_feedback_cards": 81,
+  "uxp_proposals": 6,
+  "brn_topics": 18,
+  "wireframes": 18,
+  "mockup_documents_including_index": 19,
+  "new_numbered_defects": 1,
+  "limits": [
+    "Deliberate local DB fault; no production incidence",
+    "Bootstrapadmin and privileged DB; no member/RLS/prodboot assurance",
+    "Zero usage; no actual charge",
+    "All fixtures retained"
+  ],
+  "real_db_affected_callers": 2,
+  "document_checks": {
+    "mockup_documents": 19,
+    "feedback_headings": 87,
+    "duplicate_feedback_headings": 0,
+    "local_links": "passed",
+    "code_fences": "passed",
+    "json": "passed"
+  },
+  "billing_coverage_matrix_rows": 18
+}

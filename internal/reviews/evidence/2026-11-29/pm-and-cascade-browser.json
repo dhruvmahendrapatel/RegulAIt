@@ -1,0 +1,45 @@
+{
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "probes": [
+    {
+      "width": 1440,
+      "submittedInitialDraftOnly": true,
+      "laterDecisionAndRationaleErased": true,
+      "postMocked": true,
+      "realDecision": false
+    },
+    {
+      "width": 375,
+      "submittedInitialDraftOnly": true,
+      "laterDecisionAndRationaleErased": true,
+      "postMocked": true,
+      "realDecision": false
+    },
+    {
+      "width": 1440,
+      "selectedProject": "B",
+      "loadedProject": "A",
+      "aPolicyStillVisibleAfterSelectionAndBReadFailure": true,
+      "loadedProjectNameShown": false,
+      "allReadsMocked": true,
+      "realPolicyChange": false
+    },
+    {
+      "width": 375,
+      "selectedProject": "B",
+      "loadedProject": "A",
+      "aPolicyStillVisibleAfterSelectionAndBReadFailure": true,
+      "loadedProjectNameShown": false,
+      "allReadsMocked": true,
+      "realPolicyChange": false
+    }
+  ],
+  "passed_probes": 4,
+  "duration_seconds": 11.0,
+  "kind": "Controlled reproductions of current undesirable behaviour, not passing product acceptance",
+  "setup_note": "Earlier November24 probes used heading selectors for generic card titles; corrected before this complete rerun. No earlier failed fixture setup counted as product evidence.",
+  "limits": [
+    "All mutation/reads mocked",
+    "No real decision or classification change"
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "recorded_at": "2026-11-29T23:51:34.086208+00:00",
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "workspace_build": {
+    "result": "passed",
+    "exit_code": 0,
+    "node_heap_mb": 6144
+  },
+  "adr_index": {
+    "passed": 8,
+    "failed": 0
+  },
+  "migration_guard": "passed",
+  "bundle_budgets": {
+    "passed": 124,
+    "failed": 0,
+    "gzip_bytes": {
+      "entry JS (index)": 41231,
+      "entry CSS (index)": 6013,
+      "first-load JS": 135805,
+      "first-paint JS": 180156
+    }
+  },
+  "probes_passed": 8,
+  "existing_energy_cases_passed": 2,
+  "numbered_feedback_cards": 82,
+  "uxp_proposals": 6,
+  "brn_topics": 18,
+  "wireframes": 18,
+  "mockup_documents_including_index": 19,
+  "new_numbered_defects": 1,
+  "existing_family_consumers": [
+    "CST003 energy-region refusal",
+    "UIW01 factor later-edit clearing source-only"
+  ],
+  "limits": [
+    "Mocked API writes and pure calculator fixture only",
+    "No actual energy, provider, factor mutation or deletion",
+    "Scoped axe cases only, no native accessibility test"
+  ],
+  "document_checks": {
+    "mockup_documents": 19,
+    "feedback_headings": 88,
+    "duplicate_feedback_headings": 0,
+    "local_links": "passed",
+    "code_fences": "passed",
+    "json": "passed"
+  },
+  "energy_function_coverage_rows": 12
+}

@@ -1,0 +1,34 @@
+{
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "finding": "CXR-PM-002",
+  "probes": [
+    {
+      "width": 1440,
+      "liveReadResultMocked": true,
+      "failureBadgeVisible": true,
+      "reasonOnlyInTitle": true,
+      "titleElementTabIndex": -1,
+      "reasonVisibleInText": false,
+      "actualProviderContact": false,
+      "nativeScreenReaderTest": false
+    },
+    {
+      "width": 375,
+      "liveReadResultMocked": true,
+      "failureBadgeVisible": true,
+      "reasonOnlyInTitle": true,
+      "titleElementTabIndex": -1,
+      "reasonVisibleInText": false,
+      "actualProviderContact": false,
+      "nativeScreenReaderTest": false
+    }
+  ],
+  "passed_probes": 2,
+  "duration_seconds": 3.8,
+  "meaning": "Confirms current hover-only failure explanation, not acceptance success",
+  "limits": [
+    "No actual provider read",
+    "No native screen-reader/touch long-press test",
+    "No secret or raw provider error content used"
+  ]
+}

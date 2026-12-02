@@ -1,0 +1,72 @@
+{
+  "recorded_at": "2026-11-29T23:21:51.318217+00:00",
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "workspace_build": {
+    "result": "passed",
+    "node_heap_mb": 6144,
+    "prior_attempt": {
+      "node_default_heap": "exhausted during gateway TypeScript compile",
+      "exit_code": 134
+    },
+    "final_exit_code": 0
+  },
+  "adr_index": {
+    "passed": 8,
+    "failed": 0
+  },
+  "migration_guard": "passed",
+  "bundle_budgets": {
+    "passed": 124,
+    "failed": 0,
+    "gzip_bytes": {
+      "entry JS (index)": 41231,
+      "entry CSS (index)": 6013,
+      "first-load JS": 135805,
+      "first-paint JS": 180156
+    }
+  },
+  "keyboard_connector_cases": 8,
+  "audit_existing_cases": 5,
+  "audit_recheck_probes": 2,
+  "numbered_feedback_cards": 79,
+  "uxp_proposals": 6,
+  "brn_topics": 18,
+  "wireframes": 17,
+  "mockup_documents_including_index": 18,
+  "new_numbered_defects": 2,
+  "limits": [
+    "All new API outcomes mocked",
+    "Not every connector path keyboard-tested",
+    "No real cryptographic verification or native devices",
+    "No scheduler available"
+  ],
+  "pm_live_error_probes": {
+    "passed": 2,
+    "duration_seconds": 3.8,
+    "purpose": "Confirms hover-only explanation, not successful acceptance"
+  },
+  "navigation_page_identity_probes": {
+    "passed": 4,
+    "duration_ms": 14013.944,
+    "widths": [
+      375,
+      1440
+    ],
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "positive_counterevidence": "Skip link first and focused main on all8 arrivals"
+  },
+  "source_only_followups": [
+    "Profile-version binding/base-check precedent; project decision already transactional",
+    "Import unique constraint/global409/revoke transaction counterevidence; finalaudit/readinterleaving acceptance",
+    "Roster preview retains audit but no business-data edits"
+  ],
+  "document_checks": {
+    "local_links": "passed",
+    "balanced_code_fences": "passed",
+    "feedback_headings": 85,
+    "feedback_heading_duplicates": 0
+  }
+}

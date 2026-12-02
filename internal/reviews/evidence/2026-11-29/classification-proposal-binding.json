@@ -1,0 +1,137 @@
+{
+  "baseline_main": "af331b705d7fa5b867ed41608bf6d8d106859b2a",
+  "seam": "real PostgreSQL, compiled buildApp, HTTP injection",
+  "freshIsolatedDatabase": true,
+  "bootstrapAdminProposes": true,
+  "realMemberApiKeyNamedReviewerDecides": true,
+  "bootstrapFallbackSetsApprovalRequesterToNamedReviewer": true,
+  "selfReviewReasonSupplied": true,
+  "normalRouteAuthChecksNotMocked": true,
+  "normalProductionBootOrRlsRoleNotTested": true,
+  "profilesForSyntheticTagsAbsent": true,
+  "recordsDeleted": false,
+  "calls": [
+    {
+      "method": "POST",
+      "path": "/v1/users",
+      "status": 201,
+      "expected": 201
+    },
+    {
+      "method": "POST",
+      "path": "/v1/users/:id/keys",
+      "status": 201,
+      "expected": 201
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects",
+      "status": 201,
+      "expected": 201
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:id/classifications",
+      "status": 202,
+      "expected": 202
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:id/classifications",
+      "status": 202,
+      "expected": 202
+    },
+    {
+      "method": "POST",
+      "path": "/v1/approvals/:id/decide",
+      "status": 200,
+      "expected": 200
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects",
+      "status": 201,
+      "expected": 201
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:id/classifications",
+      "status": 202,
+      "expected": 202
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:id/classifications",
+      "status": 202,
+      "expected": 202
+    },
+    {
+      "method": "POST",
+      "path": "/v1/approvals/:id/decide",
+      "status": 200,
+      "expected": 200
+    }
+  ],
+  "results": [
+    {
+      "decisionOnOlderProposal": "approved",
+      "olderReviewedFrom": [
+        "baseline"
+      ],
+      "olderReviewedTo": [
+        "proposal-a"
+      ],
+      "newerReviewedTo": [
+        "proposal-b"
+      ],
+      "before": {
+        "current": [
+          "baseline"
+        ],
+        "pending": [
+          "proposal-b"
+        ]
+      },
+      "after": {
+        "current": [
+          "proposal-b"
+        ],
+        "pending": null
+      },
+      "olderApprovalStatus": "approved",
+      "newerApprovalStatus": "pending",
+      "responseStatus": "approved"
+    },
+    {
+      "decisionOnOlderProposal": "denied",
+      "olderReviewedFrom": [
+        "baseline"
+      ],
+      "olderReviewedTo": [
+        "proposal-a"
+      ],
+      "newerReviewedTo": [
+        "proposal-b"
+      ],
+      "before": {
+        "current": [
+          "baseline"
+        ],
+        "pending": [
+          "proposal-b"
+        ]
+      },
+      "after": {
+        "current": [
+          "baseline"
+        ],
+        "pending": null
+      },
+      "olderApprovalStatus": "denied",
+      "newerApprovalStatus": "pending",
+      "responseStatus": "denied"
+    }
+  ],
+  "rechecked_at": "2026-11-29",
+  "prior_reproduction": "Same sequences first captured2026-11-24; this record is a fresh run against the current compiled baseline."
+}
