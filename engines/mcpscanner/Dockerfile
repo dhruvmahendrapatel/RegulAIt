@@ -29,7 +29,7 @@
 # linux/amd64 ONLY: the hashes in requirements.txt are the cp312 manylinux x86_64 wheels.
 
 # ---- stage 1: yara-python from source, without OpenSSL ----------------------------------------------------
-FROM --platform=linux/amd64 python:3.12-trixie@sha256:cad37dd20c7cac861af9003af8796d03ea7a998ec1e3a664429740fc9d7d2691 AS yara
+FROM --platform=linux/amd64 python:3.12-trixie@sha256:9dd21fafb95870b99f9faa703a947d08feeb673048ad556e92ce503d0c086a95 AS yara
 WORKDIR /build
 COPY engines/mcpscanner/requirements-build.txt engines/mcpscanner/requirements-sdist.txt ./
 # the headers go first, so setup.py's OpenSSL probe fails and the HASH module is not compiled in. The sdist (sha256
