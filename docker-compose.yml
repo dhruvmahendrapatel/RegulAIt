@@ -47,7 +47,7 @@ x-caddy: &caddy
 # plain tag the bundle carries (scripts/install.sh override). CI's service
 # containers pin their own postgres:16 digest in .github/workflows/.
 x-postgres: &postgres
-  image: postgres:16@sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97
+  image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
 
 # --- Sidecar engine runners (profile: engines) — ADR-0187 --------------------
 #
