@@ -317,8 +317,8 @@ importers:
         specifier: 0.8.3
         version: 0.8.3
       simple-statistics:
-        specifier: 7.12.1
-        version: 7.12.1
+        specifier: 8.0.0
+        version: 8.0.0
       vitest:
         specifier: ^4.1.11
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
@@ -914,8 +914,8 @@ importers:
         specifier: 5.5.0
         version: 5.5.0
       simple-statistics:
-        specifier: 7.12.1
-        version: 7.12.1
+        specifier: 8.0.0
+        version: 8.0.0
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
@@ -4044,8 +4044,8 @@ packages:
     resolution: {integrity: sha512-bzyZ1e88w9O1iNJbKnOlvYTrWPDl46O1bG0D3XInv+9tkPrxrN8jUUTiFlDkkmKWgn1M6CfIA13SuGqOa9Korw==}
     engines: {node: '>=14'}
 
-  simple-statistics@7.12.1:
-    resolution: {integrity: sha512-LYRvHhZceO9MTzDw6ptt3PBoOHuiTqNU5Ew5MLjjcLwuzgfATMf1oMFdgDW7elVDGwZvi98pGoUoFhwuXTHTRA==}
+  simple-statistics@8.0.0:
+    resolution: {integrity: sha512-LiiSF7yROeA/ppntYUT4u1BiSgRPyDktmuNXX6fWFGKMgD69BM7lTwfA8IYProO9BBXlNJNxtm++dIYdrO09Uw==}
 
   sisteransi@1.0.5:
     resolution: {integrity: sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg==}
@@ -7757,7 +7757,7 @@ snapshots:
 
   signal-exit@4.1.0: {}
 
-  simple-statistics@7.12.1: {}
+  simple-statistics@8.0.0: {}
 
   sisteransi@1.0.5: {}
 
