@@ -30,7 +30,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@arizeai/openinference-genai": "0.4.3",
+    "@arizeai/openinference-genai": "0.4.5",
     "@arizeai/openinference-semantic-conventions": "2.18.0",
     "@cyclonedx/cyclonedx-library": "10.5.1",
     "@humanwhocodes/momoa": "3.3.13",
@@ -50,7 +50,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "vitest": "^4.1.11"
   }
 }
