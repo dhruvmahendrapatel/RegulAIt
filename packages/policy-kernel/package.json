@@ -42,7 +42,7 @@
     "test": "vitest run --dir src"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "fast-check": "4.10.2",
     "vitest": "^4.1.11"
   },
