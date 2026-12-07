@@ -45,7 +45,7 @@
     "fflate": "0.8.3",
     "re2js": "2.10.0",
     "rfc6902": "5.5.0",
-    "simple-statistics": "7.12.1",
+    "simple-statistics": "8.0.0",
     "smol-toml": "1.9.1",
     "zod": "4.6.7"
   },
