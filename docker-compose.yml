@@ -171,7 +171,7 @@ services:
     # CI starts THIS service (ci.yml, build-and-test), so CI tests exactly what
     # a `docker compose up` runs. Override with REGULAIT_OBJECTSTORE_IMAGE for
     # another SeaweedFS build that has the same /entrypoint.sh.
-    image: ${REGULAIT_OBJECTSTORE_IMAGE:-chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9}
+    image: ${REGULAIT_OBJECTSTORE_IMAGE:-chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d}
     # `server` runs master + volume + filer + S3 gateway in one process. The
     # image's entrypoint prepends `-dir=/data -master.volumeSizeLimitMB=1024`
     # (and `-volume.max=0` unless one is given); later flags win.
@@ -280,7 +280,7 @@ services:
     # The server image again: it carries curl, whose built-in SigV4 signing
     # (`--aws-sigv4`) speaks the three S3 calls this needs, so no separate
     # client image has to be pulled and pinned.
-    image: ${REGULAIT_OBJECTSTORE_IMAGE:-chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9}
+    image: ${REGULAIT_OBJECTSTORE_IMAGE:-chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d}
     depends_on:
       objectstore:
         condition: service_healthy
@@ -1275,7 +1275,7 @@ services:
   cloudflared:
     # pinned: cloudflare/cloudflared:2026.11.2 (Apache-2.0), the OCI index digest
     # resolved against Docker Hub on 2026-11-30. infra/THIRD_PARTY.md.
-    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     profiles: ["tunnel"]
     depends_on:
       - caddy-tunnel
